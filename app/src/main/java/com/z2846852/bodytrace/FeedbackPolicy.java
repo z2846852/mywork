@@ -24,6 +24,12 @@ final class FeedbackPolicy {
         return count<max&&(lastWall==0||now-lastWall>=60000);
     }
     static boolean reduced(int valid,int hits){return valid>=30&&hits<=3;}
+    // No causal claim: compare valid, contiguous pre/post acoustic windows.
+    static String observationResult(int beforeValid,int beforeHits,int afterValid,int afterHits){
+        if(beforeValid<10||beforeHits<3||beforeHits>beforeValid||afterValid<30||afterHits<0||afterHits>afterValid)return "incomplete";
+        if(afterHits==0)return "stopped";
+        return 2L*afterHits*beforeValid<=1L*beforeHits*afterValid?"reduced":"continued";
+    }
     static int[][] vibrationLadder(int lower,int upper,int durationCap){
         if(upper<1||durationCap<100)return new int[0][];
         int hi=Math.min(100,upper),lo=Math.max(1,Math.min(lower,hi)),base=Math.min(500,durationCap),end=Math.min(durationCap,1500);
@@ -46,15 +52,19 @@ final class FeedbackPolicy {
     static final class DirectGainState {
         private long epoch=-1,lastQuietSecond=Long.MIN_VALUE;
         private boolean sweep,locked,rejected,manual,awaiting,blocked,boutActive;
-        private int next=10,played,lower,quiet;
+        private int next=10,played,lower,quiet,seed=10,ceiling=100;
+        private String profile="";
         private String trial="";
         private final java.util.TreeSet<Integer> levels=new java.util.TreeSet<>();
         synchronized void ensure(long arm,boolean enabled){
-            if(epoch==arm&&sweep==enabled)return;
-            epoch=arm;sweep=enabled;trial="";played=lower=0;resetBout();
+            ensure(arm,enabled,"",10,100);
+        }
+        synchronized void ensure(long arm,boolean enabled,String key,int initial,int cap){
+            if(epoch==arm&&sweep==enabled&&profile.equals(key))return;
+            epoch=arm;sweep=enabled;profile=key;ceiling=Math.max(1,Math.min(100,cap));seed=Math.max(1,Math.min(ceiling,initial));trial="";played=lower=0;resetBout();
         }
         private void resetBout(){
-            locked=rejected=manual=awaiting=blocked=boutActive=false;next=sweep?10:100;
+            locked=rejected=manual=awaiting=blocked=boutActive=false;next=sweep?Math.min(seed,ceiling):ceiling;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;levels.clear();
         }
         synchronized int next(){return next;}
@@ -79,10 +89,12 @@ final class FeedbackPolicy {
             if(!matches(arm,id)||!awaiting)return;
             awaiting=false;
             if("incomplete".equals(result)||valid<30){blocked=true;return;}
-            if(hits==0){resetBout();return;}
-            if(locked||rejected){if(rejected)blocked=true;return;}
-            if(played>=100){blocked=true;return;}
-            next=sweep?Math.min(100,played+10):100;
+            if(rejected){blocked=true;return;}
+            if("stopped".equals(result)){if(sweep&&!manual)seed=Math.max(1,Math.min(ceiling,played-10));resetBout();return;}
+            if("reduced".equals(result)){next=Math.min(played,ceiling);return;}
+            if(!"continued".equals(result)||locked)return;
+            if(played>=ceiling){blocked=true;return;}
+            next=sweep?Math.min(ceiling,played+10):ceiling;
         }
         synchronized boolean observeQuiet(long second,boolean valid,boolean hit){
             // Only close a real feedback bout, not the idle listening state.
@@ -101,9 +113,9 @@ final class FeedbackPolicy {
             switch(action){
                 case "gain_too_strong":
                     next=manual?Math.max(1,next-10):Math.max(1,Math.min(played-1,(played+lower)/2));
-                    manual=true;locked=true;rejected=true;blocked=true;break;
+                    ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);manual=true;locked=true;rejected=true;blocked=true;break;
                 case "gain_too_weak":
-                    next=Math.min(100,(manual?next:played)+10);
+                    next=Math.min(ceiling,(manual?next:played)+10);
                     manual=true;locked=true;break;
                 case "gain_hold":
                     if(!manual&&!rejected)next=played;
