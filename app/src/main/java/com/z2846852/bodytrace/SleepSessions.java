@@ -184,10 +184,10 @@ final class SleepSessions {
         return doc;
     }
 
-    static synchronized void saveSnoreMetrics(Context context,String id,String windows,JSONArray changes)throws Exception{
+    static synchronized void saveSnoreMetrics(Context context,String id,String windows,JSONArray changes,JSONObject diagnostics)throws Exception{
         JSONObject meta=loadMetadata(context,id);
         JSONObject metrics=snoreSummary(windows,readFeedback(context,id));
-        meta.put("snore_windows_v1",windows).put("snore_settings_v1",changes).put("snore_metrics",metrics);
+        meta.put("snore_windows_v1",windows).put("snore_settings_v1",changes).put("snore_metrics",metrics).put("trigger_diagnostics_v1",diagnostics);
         write(context,meta);
     }
     private static JSONObject statsJson(SnoreMetrics.Stats s)throws Exception{
@@ -346,7 +346,7 @@ final class SleepSessions {
             .put("feedback_journal_version",meta.optInt("feedback_journal_version",0));
         JSONObject original=offlineSnoreMetrics(context,id);
         data.put("snore_metrics",original==null?JSONObject.NULL:original);
-        for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1"})
+        for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1","trigger_diagnostics_v1"})
             data.put(key,meta.has(key)?meta.get(key):JSONObject.NULL);
         double threshold=SnoreFeedbackController.Settings.load(context).threshold;
         JSONObject comparison=offlineSnoreMetrics(context,id,true,threshold);
