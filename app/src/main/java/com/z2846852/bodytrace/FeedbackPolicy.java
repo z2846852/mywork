@@ -51,7 +51,7 @@ final class FeedbackPolicy {
     // next scheduled level. No click does not prove absence of awareness.
     static final class DirectGainState {
         private long epoch=-1,lastQuietSecond=Long.MIN_VALUE;
-        private boolean sweep,locked,rejected,manual,awaiting,blocked,boutActive;
+        private boolean sweep,locked,rejected,manual,awaiting,blocked,boutActive,followup;
         private int next=10,played,lower,quiet,seed=10,ceiling=100;
         private String profile="";
         private String trial="";
@@ -64,18 +64,19 @@ final class FeedbackPolicy {
             epoch=arm;sweep=enabled;profile=key;ceiling=Math.max(0,Math.min(100,cap));seed=Math.max(0,Math.min(ceiling,Math.max(1,initial)));trial="";played=lower=0;resetBout();
         }
         private void resetBout(){
-            locked=rejected=manual=awaiting=blocked=boutActive=false;next=sweep?Math.min(seed,ceiling):ceiling;
+            locked=rejected=manual=awaiting=blocked=boutActive=followup=false;next=sweep?Math.min(seed,ceiling):ceiling;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;levels.clear();
         }
         synchronized int next(){return next;}
         synchronized boolean locked(){return locked;}
         synchronized boolean ready(){return ceiling>0&&!awaiting&&!blocked;}
+        synchronized boolean followup(){return followup&&ready();}
         synchronized boolean canExtend(){return false;}
         synchronized void extended(long arm,String id){}
         synchronized boolean matches(long arm,String id){return epoch==arm&&!trial.isEmpty()&&trial.equals(id);}
         synchronized void started(long arm,String id,int gain){
             if(epoch!=arm||id==null||id.isEmpty())return;
-            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;awaiting=true;boutActive=true;
+            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;awaiting=true;boutActive=true;followup=false;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;
             Integer previous=levels.lower(played);lower=previous==null?0:previous;
             levels.add(played);
@@ -88,14 +89,16 @@ final class FeedbackPolicy {
         synchronized void outcome(long arm,String id,String result,int valid,int hits){
             if(!matches(arm,id)||!awaiting)return;
             awaiting=false;
-            if("incomplete".equals(result)||valid<30){blocked=true;return;}
             if(rejected){blocked=true;return;}
-            if(locked){if("stopped".equals(result)){seed=Math.min(ceiling,next);resetBout();}return;}
-            if("stopped".equals(result)){if(sweep&&!manual)seed=Math.max(1,Math.min(ceiling,played-10));resetBout();return;}
-            if("reduced".equals(result)){next=Math.min(played,ceiling);return;}
-            if(!"continued".equals(result)||locked)return;
-            if(played>=ceiling){blocked=true;return;}
-            next=sweep?Math.min(ceiling,played+10):ceiling;
+            if("incomplete".equals(result)){blocked=true;return;}
+            if("stopped".equals(result)&&valid>=30&&hits==0){
+                seed=Math.min(ceiling,locked?next:played);resetBout();return;
+            }
+            if("continued".equals(result)&&valid>0&&hits>0){
+                if(!sweep||locked||played>=ceiling){blocked=true;return;}
+                next=Math.min(ceiling,played+10);followup=true;return;
+            }
+            blocked=true;
         }
         synchronized boolean observeQuiet(long second,boolean valid,boolean hit){
             // Only close a real feedback bout, not the idle listening state.
@@ -104,7 +107,7 @@ final class FeedbackPolicy {
             if(lastQuietSecond==Long.MIN_VALUE||second!=lastQuietSecond+1)quiet=0;
             lastQuietSecond=second;
             if(++quiet<30)return false;
-            resetBout();return true;
+            seed=Math.min(ceiling,locked?next:played);resetBout();return true;
         }
         synchronized int report(long arm,String id,boolean tooStrong){
             return adjust(arm,id,tooStrong?"gain_too_strong":"gain_hold");
