@@ -294,6 +294,7 @@
   if($("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
+    if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
     const sec=Number(event.offset_ms)/1000;
     if(!Number.isFinite(sec)||sec<windowStart||sec>windowStart+windowSpan)continue;
     const kind=event.kind==="cue"||event.kind==="preview"?(event.vibration?"vibrate":"cue"):event.kind==="manual"?"manual":"switch";
