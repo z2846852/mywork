@@ -9,7 +9,7 @@ public final class AiSnoreCounterTest {
         feed(c,0,0,0,0,0,0,0,0,.59,.08,.015,0,.74,.34,.055,.10,.58,.918);
         check(c.count()==3&&!c.ready(4),"screenshot replay = 3");
         c.update(18,true,.03,.5);c.update(19,true,.7,.5);
-        check(c.count()==4&&c.ready(4),"fourth triggers");c.consume();
+        check(c.count()==4&&c.peaksReady(4)&&c.ready(4),"fourth triggers");c.consume();
         c.update(20,true,.95,.5);check(c.count()==0&&c.secondsToDecay()==0,"consume preserves latch");
         c.update(21,true,.03,.5);c.update(22,true,.55,.5);check(c.count()==1,"new event after valley");
         c.reset();feed(c,.01,.03,.09,.2,.34,.01,.08,.15,.22,.04);check(c.count()==0,"low-score breathing");
@@ -34,7 +34,7 @@ public final class AiSnoreCounterTest {
         c.reset();c.update(0,true,.8,.5,5);quiet(c,1,5,5);check(c.count()==0,"five second setting");
         c.reset();c.update(0,true,.8,.5,60);quiet(c,1,59,60);check(c.count()==1&&c.secondsToDecay()==1,"60 second setting");quiet(c,60,60,60);check(c.count()==0,"60 second boundary");
         c.reset();for(int i=0;i<11;i++)c.update(i,true,.9,.5);check(!c.ready(4)&&c.count()==1,"sustained path not premature");
-        c.update(11,true,.9,.5);check(c.ready(4)&&c.sustainedReady(4)&&c.count()==1,"12 valid positive seconds trigger without inventing events");
+        c.update(11,true,.9,.5);check(!c.peaksReady(4),"continuous high score is not four distinct peaks");check(c.ready(4)&&c.sustainedReady(4)&&c.count()==1,"12 valid positive seconds trigger without inventing events");
         c.consume();check(!c.ready(4)&&c.sustainedSeconds()==0,"consumption resets sustained gate");
         for(int i=12;i<23;i++)c.update(i,true,.9,.5);c.update(23,false,.9,.5);
         check(!c.ready(4)&&c.sustainedSeconds()==0,"invalid window breaks sustained evidence");
