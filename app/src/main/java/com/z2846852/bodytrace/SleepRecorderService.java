@@ -496,6 +496,8 @@ public final class SleepRecorderService extends Service {
                 }
                 boolean stale=SystemClock.elapsedRealtime()-block.capturedElapsedMs>2000L;
                 boolean outputBusy=SnoreFeedbackController.suppressMicrophone()||(autoCueThread!=null&&autoCueThread.isAlive());
+                long now=SystemClock.elapsedRealtime();
+                boolean repeatCooling=previousCue!=0&&now-previousCue<(direct?60000L:settings.repeat*1000L);
                 boolean triggerValid=!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy;
                 // Use exactly the same acoustic candidate score as nightly metrics and outcome observation.
                 snoreTrigger.update(block.second,triggerValid,score,settings.threshold,settings.decaySeconds);
@@ -514,6 +516,7 @@ public final class SleepRecorderService extends Service {
                 else if(direct&&!directGainState.ready())triggerReason="等待30秒有效无鼾声后重置";
                 else if(direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues))
                     triggerReason="night_limit".equals(FeedbackExperiment.directBudgetReason(this,settings.maxCues))?"达到本晚刺激次数上限":"反馈冷却中";
+                else if(repeatCooling)triggerReason="反馈冷却中";
                 else if(snoreTrigger.sustainedReady(settings.minimum))triggerReason="持续阳性达到门槛，准备反馈";
                 else if(snoreTrigger.ready(settings.minimum))triggerReason="达到门槛，准备反馈";
                 else triggerReason="等待有效AI峰 "+snoreTriggerCount+"/"+settings.minimum+" 或连续阳性";
@@ -522,13 +525,12 @@ public final class SleepRecorderService extends Service {
                     outputBusy||block.muted?"output_or_washout":stale?"stale_inference":!triggerValid?"invalid_input":
                     experiment.hasPending()?"observing":direct&&directGainState.next()==0?"profile_excluded":direct&&!directGainState.ready()?"awaiting_quiet":
                     direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues)?FeedbackExperiment.directBudgetReason(this,settings.maxCues):
-                    snoreTrigger.sustainedReady(settings.minimum)?"sustained_ready":snoreTrigger.ready(settings.minimum)?"trigger_ready":snoreTrigger.waitingForLow()?"waiting_low":"below_trigger_count";
+                    repeatCooling?"cooldown":snoreTrigger.sustainedReady(settings.minimum)?"sustained_ready":snoreTrigger.ready(settings.minimum)?"trigger_ready":snoreTrigger.waitingForLow()?"waiting_low":"below_trigger_count";
                 countTriggerDiagnostic(diagnosticSession,diagnosticReason,snoreTriggerCount);
                 broadcast(new JSONObject().put("type","sleep_feedback_score")
                     .put("second",block.second).put("score",score)
                     .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("envelope_count",snoreEnvelopeCount).put("trigger_required",settings.minimum).put("sustained_positive_seconds",snoreTrigger.sustainedSeconds()).put("sustained_required_seconds",3*settings.minimum).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
                     .put("dropped_windows",droppedWindows));
-                long now=SystemClock.elapsedRealtime();
                 if(feedbackEnabled&&(!screenPaused||experiment.observingThreshold())){
                     experiment.observe(block.second,score,uncertain,block.capturedElapsedMs,settings.threshold,screenOn);
                     if(screenPaused)stopAutoCue();
