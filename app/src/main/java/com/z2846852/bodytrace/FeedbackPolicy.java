@@ -90,6 +90,7 @@ final class FeedbackPolicy {
             awaiting=false;
             if("incomplete".equals(result)||valid<30){blocked=true;return;}
             if(rejected){blocked=true;return;}
+            if(locked){if("stopped".equals(result)){seed=Math.min(ceiling,next);resetBout();}return;}
             if("stopped".equals(result)){if(sweep&&!manual)seed=Math.max(1,Math.min(ceiling,played-10));resetBout();return;}
             if("reduced".equals(result)){next=Math.min(played,ceiling);return;}
             if(!"continued".equals(result)||locked)return;
