@@ -29,6 +29,8 @@ final class FeedbackExperiment {
             .put("stopped",p.getInt("stopped",0)).put("controls",p.getInt("controls",0))
             .put("controlStopped",p.getInt("controlStopped",0)).put("controlObserved",p.getInt("controlObserved",0))
             .put("reduced",p.getInt("stimulus_result_reduced",0)).put("controlReduced",p.getInt("control_result_reduced",0))
+            .put("v2Stopped",p.getInt("stimulus_result_stopped",0)).put("v2Continued",p.getInt("stimulus_result_continued",0)).put("v2Incomplete",p.getInt("stimulus_result_incomplete",0))
+            .put("v2ControlStopped",p.getInt("control_result_stopped",0)).put("v2ControlContinued",p.getInt("control_result_continued",0)).put("v2ControlIncomplete",p.getInt("control_result_incomplete",0))
             .put("planned",p.getInt("trials",0)).put("outputExecuted",p.getInt("outputExecuted",0)).put("outputFailed",p.getInt("outputFailed",0))
             .put("soundLimit",p.getInt("soundLimit",100)).put("vibrationLimit",p.getInt("vibrationLimit",100))
             .put("last",new JSONObject(p.getString("last","{}"))).put("excluded",excluded(p))
@@ -51,7 +53,7 @@ final class FeedbackExperiment {
             .put("volume",settings.optInt("volume")).put("direct_gain_percent",settings.optInt("direct_gain_percent")).put("direct_repeats",settings.optInt("direct_repeats",1)).put("vibrationPattern",settings.optString("vibrationPattern"))
             .put("vibrationAmplitude",settings.optInt("vibrationAmplitude")).put("vibrationMs",settings.optInt("vibrationMs"))
             .put("actualVibrationMs",settings.optInt("actualVibrationMs")).put("actualSoundMs",settings.optInt("actualSoundMs"))
-            .put("level",settings.optInt("ladder_level",-1)+1).put("result",outcome)
+            .put("level",settings.optInt("ladder_level",-1)+1).put("result",outcome).put("observation_schema",settings.optInt("observation_schema",1))
             .put("screen_on",settings.optBoolean("screen_on_during_observation")).put("valid_seconds",valid).put("snore_seconds",hits);
         JSONObject reports=new JSONObject(p.getString("dashboard_reports","{}"));
         if(!night().equals(p.getString("dashboard_night","")))reports=new JSONObject();
@@ -86,7 +88,7 @@ final class FeedbackExperiment {
         SharedPreferences p=prefs(c);
         JSONObject last=new JSONObject(p.getString("last","{}"));
         String session=SleepRecorderService.currentSessionId();
-        boolean adjustable="direct".equals(last.optString("mode"))&&session.equals(last.optString("session_id"))&&SleepRecorderService.isCurrentDirectTrial(last.optString("id"));
+        boolean adjustable="direct".equals(last.optString("mode"))&&last.optBoolean("directGain")&&session.equals(last.optString("session_id"))&&SleepRecorderService.isCurrentDirectTrial(last.optString("id"));
         boolean linked=adjustable||FeedbackPolicy.reportLink(session,last.optString("session_id"),System.currentTimeMillis()-last.optLong("started_ms",last.optLong("time_ms",0)));
         String id=linked?last.optString("id"):"";
         JSONObject saved=new JSONObject(p.getString("self_report_latest","{}"));
@@ -122,7 +124,7 @@ final class FeedbackExperiment {
         if(!edit.commit())throw new IOException("自报状态保存失败");
         int next=-1;
         if(adjustable&&gainAction)next=SleepRecorderService.reportDirectGain(trial,kind);
-        if(next>0){
+        if(next>=0){
             JSONObject cue=state.optJSONObject("cue");
             String profile=cue==null?"":cue.optString("direct_profile");
             if(!profile.isEmpty()&&"gain_too_strong".equals(kind)){
@@ -271,9 +273,9 @@ final class FeedbackExperiment {
                 }
             }
         }
+        String resultKey=(control?"control_result_":"stimulus_result_")+result;
+        ed.putInt(resultKey,prefs.getInt(resultKey,0)+1);
         if(!"incomplete".equals(result)){
-            String resultKey=(control?"control_result_":"stimulus_result_")+result;
-            ed.putInt(resultKey,prefs.getInt(resultKey,0)+1);
             String observed=control?"controlObserved":"observed",stopped=control?"controlStopped":"stopped";
             ed.putInt(observed,prefs.getInt(observed,0)+1);
             if("stopped".equals(result))ed.putInt(stopped,prefs.getInt(stopped,0)+1);
@@ -308,7 +310,7 @@ final class FeedbackExperiment {
         if(!pending.optString("session_id").isEmpty()&&SleepRecorderService.isCurrentSession(pending.optString("session_id"))){
             try{SleepRecorderService.recordSelfReport(c,new JSONObject().put("kind","trial_outcome").put("session_id",pending.optString("session_id"))
                 .put("trial_id",pending.optString("id")).put("time_ms",System.currentTimeMillis()).put("result",result)
-                .put("control",control).put("valid_seconds",samples).put("snore_seconds",hits).put("screen_on",pending.optBoolean("screen_on_during_observation")));}
+                .put("control",control).put("observation_schema",pending.optInt("observation_schema",1)).put("valid_seconds",samples).put("snore_seconds",hits).put("screen_on",pending.optBoolean("screen_on_during_observation")));}
             catch(Exception ex){android.util.Log.w("SleepFeedback","session outcome journal",ex);}
         }
         if("direct".equals(pending.optString("mode"))&&!control)
@@ -441,7 +443,7 @@ final class FeedbackExperiment {
     synchronized boolean begin(SnoreFeedbackController.Settings x,long now,String session)throws Exception{
         if(pending!=null)return false;
         int trial=prefs.getInt("trials",0);boolean control=(("direct".equals(x.mode)&&x.directGain)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("control".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(3)==0)||("adaptive".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("vibration_threshold".equals(x.mode)&&prefs.getInt("vth_trials",0)%4==3);
-        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control);
+        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",2);
         if("vibration_threshold".equals(x.mode))pending.put("ladder_key",ladderKey).put("ladder_level",ladderLevel).put("ladder_length",ladderLength);
         double sum=0;int beforeHits=0;for(double value:baseline){sum+=value;if(value>=x.threshold)beforeHits++;}
         pending.put("baseline_seconds",baseline.size()).put("baseline_snore_seconds",beforeHits).put("baseline_mean_score",baseline.isEmpty()?0:sum/baseline.size());
