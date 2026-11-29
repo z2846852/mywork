@@ -67,7 +67,7 @@ final class SnoreFeedbackController {
             s.mode=json.has("directGain")?choice(json.optString("mode"),"direct","direct","fixed","limited","stairs","explore","adaptive","control","vibration_threshold"):"direct";
             s.directGain=json.optBoolean("directGain",true);
             s.directExtend=false; // no automatic doubled playback in direct feedback
-            if("direct".equals(s.mode)){s.minimum=4;s.pauseOnScreen=false;}
+            // All automatic modes honor configured trigger count and screen pause.
             s.soundRhythmPool=validateRhythms(json.optString("soundRhythmPool","single,triplet,rising,falling,shortlong"));
             s.soundPool=validatePool(json.optString("soundPool",""),true);
             s.vibrationPool=validatePool(json.optString("vibrationPool","continuous,triplet,rising,falling,shortlong"),false);
