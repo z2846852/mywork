@@ -556,7 +556,7 @@
    const sec=Math.max(0,Number(e.offset_ms)||0)/1000;
    const label=window.BodyTraceSleepVisual?.formatTime?.(sec,analysis.id)||clock(analysis.started_ms+sec*1000);
    const selfLabels={gain_hold:"保持强度",gain_too_strong:"太强/太吵",gain_too_weak:"太弱",felt_vibration:"感到振动",heard_snoring:"听到自己的鼾声",aware_snoring:"意识到自己在打鼾",turned_side:"已翻身侧睡",awake_unsure:"醒来原因不确定"};
-   const name=e.kind==="trial_outcome"?({stopped:e.observation_schema===2?"观察期未检出":"旧口径低鼾",reduced:"鼾声候选减少",continued:"未明显减少",incomplete:"观察不完整"}[e.result]||"试验结果"):e.kind==="self_report"?(selfLabels[e.report]||"夜间自报"):e.kind==="feedback_on"?"开启反馈":e.kind==="feedback_off"?"关闭反馈":e.kind==="manual"?"手动标记":e.kind==="preview"?"手动试听":e.kind==="control"?"无刺激对照":e.kind==="planned"?"计划反馈":e.kind==="execution_completed"?"输出完成":e.kind==="execution_failed"?"输出失败":e.kind==="gain_adjustment"?"强度调整":"自动"+(e.vibration&&e.sound_enabled?"声音＋震动":e.vibration?"震动":"提示音");
+   const name=e.kind==="trial_outcome"?({stopped:e.observation_schema>=2?"观察期未检出":"旧口径低鼾",reduced:"鼾声候选减少",continued:e.observation_schema===3?"播报后仍有鼾声":"未明显减少",incomplete:"观察不完整"}[e.result]||"试验结果"):e.kind==="self_report"?(selfLabels[e.report]||"夜间自报"):e.kind==="feedback_on"?"开启反馈":e.kind==="feedback_off"?"关闭反馈":e.kind==="manual"?"手动标记":e.kind==="preview"?"手动试听":e.kind==="control"?"无刺激对照":e.kind==="planned"?"计划反馈":e.kind==="execution_completed"?"输出完成":e.kind==="execution_failed"?"输出失败":e.kind==="gain_adjustment"?"强度调整":e.kind==="snore_detected"?"检测到鼾声":e.kind==="quiet_rearmed"?"安静后保留音量":"自动"+(e.vibration&&e.sound_enabled?"声音＋震动":e.vibration?"震动":"提示音");
    const sound=[...$("sleepFeedbackSound").options].find(o=>o.value===e.sound)?.textContent.split(" · ")[0]||e.sound||"";
    const meta=[];if(e.kind==="self_report")meta.push(e.linked?"关联近期刺激":"未关联刺激");if(e.kind==="trial_outcome")meta.push(`${e.snore_seconds||0}/${e.valid_seconds||0}s 鼾声候选`);if(e.kind!=="control"&&e.kind!=="self_report"&&e.kind!=="trial_outcome"){if(e.sound_enabled??!e.vibration){if(e.sound)meta.push(sound+" · "+e.volume+"%");}if(e.vibration)meta.push((e.parameters?.vibrationPattern||"震动")+" · "+(e.parameters?.vibrationAmplitude??"系统默认")+"%");}if(Number.isFinite(e.score))meta.push("AI "+e.score.toFixed(3));if(Number(e.planned_duration_ms)>0)meta.push((e.planned_duration_ms/1000).toFixed(2)+"s");
    if(Number.isFinite(e.detector_offset_ms))meta.push("检测 "+(window.BodyTraceSleepVisual?.formatTime?.(e.detector_offset_ms/1000,analysis.id)||duration(e.detector_offset_ms/1000)));
@@ -1177,54 +1177,29 @@
     const head=document.createElement("div");head.className="sleep-trial-head";
     const stimulus=t.control?"无刺激对照":[t.vibrate?"振动 "+t.vibrationAmplitude+"% / "+(t.actualVibrationMs||t.vibrationMs)+"ms":"",t.soundEnabled?"声音 "+t.volume+"%":""].filter(Boolean).join(" ＋ ");
     const left=document.createElement("strong");left.textContent=clock(t.time_ms)+" · "+stimulus;
-    const result=document.createElement("span");result.className="sleep-trial-result "+t.result;result.textContent=({pending:"待观察",stopped:t.observation_schema===2?"未检出":"旧口径低鼾",reduced:"减少",continued:"未明显减少",incomplete:"不完整"}[t.result]||"未知");head.append(left,result);row.append(head);
-    const info=document.createElement("small");info.textContent=t.result==="pending"?"等待30秒有效观测":(t.snore_seconds||0)+"/"+(t.valid_seconds||0)+"秒鼾声候选"+(t.screen_on?" · 亮屏":"");row.append(info);
+    const result=document.createElement("span");result.className="sleep-trial-result "+t.result;result.textContent=({pending:"待观察",stopped:t.observation_schema>=2?"未检出":"旧口径低鼾",reduced:"减少",continued:t.observation_schema===3?"仍有鼾声":"未明显减少",incomplete:"不完整"}[t.result]||"未知");head.append(left,result);row.append(head);
+    const info=document.createElement("small");info.textContent=t.result==="pending"?"监听后续鼾声":(t.snore_seconds||0)+"/"+(t.valid_seconds||0)+"秒鼾声候选"+(t.screen_on?" · 亮屏":"");row.append(info);
     const tags=document.createElement("div");tags.className="sleep-trial-tags";
     for(const [key,name] of Object.entries(reportLabels)){const tag=document.createElement("span");tag.className=t.reports?.[key]?"confirmed":"unknown";tag.textContent=(t.reports?.[key]?"✓ ":"? ")+name;tags.append(tag);}row.append(tags);root.append(row);
    }
   }
   function renderPlan(e=lastExperiment){
-   const c=cfg(),vt=e.vibration_threshold||{},mode=c.mode==="vibration_threshold",direct=c.mode==="direct";
-   $("sleepConsoleState").textContent=feedbackActive?"自动反馈已开启":recordActive?"录音中 · 反馈关闭":micActive?"检测测试中":"未开始实验";
-   $("sleepConsoleRecord").textContent=recordActive?"录音中 · 管理录音":"开始录音";
+   const c=cfg();
+   $("sleepConsoleState").textContent=feedbackActive?"自动反馈已开启":recordActive?"录音中 · 反馈关闭":micActive?"检测测试中":"等待开始录音";
+   $("sleepConsoleRecord").textContent=recordActive?"录音中 · 管理录音":"开始录音并自动反馈";
    $("sleepConsoleArm").textContent=feedbackActive?"关闭反馈":"开启反馈";
-   $("sleepConsoleArm").disabled=false;
-   $("sleepDirectGainRow").hidden=!direct;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=!direct;
-   $("sleepLadderLegend").textContent=direct?"单通道才自动调档；参考同配置历史响应。混合自适应固定低档，不同步升档；无刺激对照不调档。":"绿：观察期未检出；橙：未明显减少；灰：待测。";
-   if(direct){
-    const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound,vib=$("sleepFeedbackVibrationPattern").selectedOptions[0]?.textContent||c.vibrationPattern;
-    $("sleepConsoleConfig").textContent=c.minimum+"次曲线峰或连续"+(3*c.minimum)+"秒阳性 · 观察30秒 · "+c.delayMinutes+"分钟保护 · 至少60秒间隔 · 最多"+Math.min(12,c.maxCues)+"次/晚";
-    $("sleepDirectMaterials").textContent="声音："+(c.soundEnabled?sound+"（上限 "+c.volume+"%）":"关闭")+"；振动："+(c.vibrate?vib+"（上限 "+c.vibrationAmplitude+"%）":"关闭");
-    const sweep=c.directGain&&(c.soundEnabled!==c.vibrate);
-     const gain=feedbackActive?nextDirectGain:(c.directGain?10:100);
-    $("sleepConsoleNext").textContent=gain===0?"该配置已被人工拒绝":"下一次 · "+(c.soundEnabled?"声音 "+Math.max(1,Math.round(Math.min(c.volume,c.soundMax,e.soundLimit??100)*gain/100))+"% ":"")+(c.vibrate?"振动 "+Math.max(1,Math.round(Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100)*gain/100))+"%":"")+(c.soundEnabled||c.vibrate?" · "+gain+"%档"+(feedbackActive&&directLocked?" · 已锁定":feedbackActive&&directCanExtend&&c.directExtend&&c.soundEnabled?" · 下次双播":""):"请启用反馈通道");
-    const root=$("sleepThresholdLadder");root.replaceChildren();
-    const levels=[...new Set([...(sweep?[10,20,30,40,50,60,70,80,90,100]:[100]),gain])].sort((a,b)=>a-b);
-    for(const n of levels){const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);}
-    return;
-   }
-   $("sleepConsoleConfig").textContent=(mode?"阈值搜索 · 纯振动":$("sleepFeedbackMode").selectedOptions[0]?.textContent||c.mode)+" · "+c.minimum+"次曲线峰或连续"+(3*c.minimum)+"秒阳性 · "+c.decaySeconds+"秒退格 · "+Math.max(mode?30:0,c.delayMinutes)+"分钟保护 · 最多"+Math.min(mode?8:40,c.maxCues)+"次"+(mode?" · 冷却5分钟":"");
+   $("sleepConsoleArm").disabled=!recordActive;
+   $("sleepDirectGainRow").hidden=true;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=false;
+   $("sleepLadderLegend").textContent="播报后仍有鼾声就提高一档；连续30秒未检出则保留最后音量，重新累计4次。";
+   $("sleepConsoleConfig").textContent="录音自动开启 · 4次鼾声播报 · 最短间隔"+c.repeat+"秒 · 本晚最多"+c.maxCues+"次";
+   const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound;
+   const soundCap=Math.min(c.volume,c.soundMax,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
+   const gain=feedbackActive?nextDirectGain:10;
+   $("sleepDirectMaterials").textContent="播报素材："+(c.soundEnabled?sound+"（音量上限 "+soundCap+"%）":"未启用声音")+"；振动："+(c.vibrate?"固定低档":"关闭");
+   $("sleepConsoleNext").textContent=!c.soundEnabled?"请开启声音并选择录音":gain===0||soundCap===0?"该配置已被人工拒绝":"下次播报 · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%"+(c.vibrate?" · 固定振动 "+Math.max(1,Math.round(vibCap*.1))+"%":"")+(directLocked?" · 手动锁定":"");
    const root=$("sleepThresholdLadder");root.replaceChildren();
-   const liveLevels=mode&&Array.isArray(vt.levels)&&vt.levels.length?vt.levels:null;
-   const low=Math.min(c.vibrationMin,c.vibrationMax,e.vibrationLimit??100),high=Math.min(c.vibrationMax,e.vibrationLimit??100),cap=Math.min(c.vibrationMsMax,e.vibrationDurationLimit??2000,1500);
-   let planned=[];
-   if(mode&&!liveLevels&&high>=1&&cap>=100){
-    const base=Math.min(500,cap),a=Math.max(1,low);
-    for(let v=a;v<high;v+=20)planned.push({amplitude:v,duration_ms:base});
-    planned.push({amplitude:high,duration_ms:base});
-    for(const ms of [800,1200])if(ms>base&&ms<cap)planned.push({amplitude:high,duration_ms:ms});
-    if(cap>base)planned.push({amplitude:high,duration_ms:cap});
-    planned=planned.map((v,i)=>({...v,level:i+1,stopped:0,continued:0}));
-   }
-   const levels=liveLevels||planned,next=liveLevels?Number(vt.next_level):1;
-   const selected=levels.find(v=>v.level===next);
-   $("sleepConsoleNext").textContent=mode?(vt.upper_failures>=2?"最高档两次无响应 · 停止搜索":selected?"下一档 "+selected.amplitude+"% / "+selected.duration_ms+"ms · 第"+next+"/"+levels.length+"档":"无可用档位 · 检查排除限制"):"当前模式："+($("sleepFeedbackMode").selectedOptions[0]?.textContent||c.mode)+" · 应用今晚方案开启阶梯";
-   if(!mode){root.textContent="当前不是阈值搜索模式。点击上方「应用今晚方案」。";return;}
-   for(const level of levels){
-    const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(level.stopped?"passed":level.continued?"failed":"untested")+(level.level===next?" next":"");
-    const title=document.createElement("strong");title.textContent=(level.level===next?"▶ ":"")+level.amplitude+"%";
-    const detail=document.createElement("small");detail.textContent=level.duration_ms+"ms · "+(level.stopped||0)+"/"+((level.stopped||0)+(level.continued||0));
-    cell.append(title,detail);root.append(cell);
+   for(const n of [...new Set([10,20,30,40,50,60,70,80,90,100,gain])].sort((a,b)=>a-b)){
+    const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);
    }
   }
   const micHistory=[];
@@ -1235,7 +1210,7 @@
    sound:$("sleepFeedbackSound").value,
    volume:Number($("sleepFeedbackVolume").value),
    ai_curve_version:1,threshold:Number($("sleepFeedbackThreshold").value),
-   minimum:Math.max(3,Number($("sleepFeedbackMinimum").value)||4),trigger_episodes:Math.max(3,Number($("sleepFeedbackMinimum").value)||4),trigger_window_seconds:300,
+   minimum:4,trigger_episodes:4,trigger_window_seconds:300,
    repeat:Number($("sleepFeedbackRepeat").value),decaySeconds:Number($("sleepFeedbackDecaySeconds").value),
    vibrate:$("sleepFeedbackVibrate").checked,
    soundEnabled:$("sleepFeedbackSoundEnabled").checked,
@@ -1243,11 +1218,11 @@
    vibrationPool:[...$("sleepFeedbackVibrationPool").selectedOptions].map(o=>o.value).join(",")||"__none__",
    soundRhythm:$("sleepFeedbackSoundRhythm").value,soundMs:Number($("sleepFeedbackSoundMs").value),
    soundRhythmPool:[...$("sleepFeedbackSoundRhythmPool").selectedOptions].map(o=>o.value).join(",")||"__none__",
-   soundMin:Number($("sleepFeedbackSoundMin").value),vibrationMin:Number($("sleepFeedbackVibrationMin").value),soundMsMax:Number($("sleepFeedbackSoundMsMax").value),vibrationMsMax:Number($("sleepFeedbackVibrationMsMax").value),pauseOnScreen:$("sleepFeedbackPauseOnScreen").checked,
+   soundMin:Number($("sleepFeedbackSoundMin").value),vibrationMin:Number($("sleepFeedbackVibrationMin").value),soundMsMax:Number($("sleepFeedbackSoundMsMax").value),vibrationMsMax:Number($("sleepFeedbackVibrationMsMax").value),pauseOnScreen:false,
    soundMax:Number($("sleepFeedbackSoundMax").value),vibrationMax:Number($("sleepFeedbackVibrationMax").value),
    vibrationCompatibility:$("sleepFeedbackVibrationCompatibility").checked,
    vibrationPattern:$("sleepFeedbackVibrationPattern").value,vibrationAmplitude:Number($("sleepFeedbackVibrationAmplitude").value),vibrationMs:Number($("sleepFeedbackVibrationMs").value),
-   directGain:$("sleepFeedbackDirectGain").checked,directExtend:$("sleepFeedbackDirectExtend").checked,mode:$("sleepFeedbackMode").value,delayMinutes:Number($("sleepFeedbackDelayMinutes").value),maxCues:Number($("sleepFeedbackMaxCues").value)
+   directGain:true,directExtend:false,mode:"direct",delayMinutes:0,maxCues:Number($("sleepFeedbackMaxCues").value)
   });
   function labels(){
    renderPlan();
@@ -1358,9 +1333,9 @@
    if(evt.trigger_reason!==undefined)$("sleepTriggerReason").textContent=evt.trigger_reason;
    if(evt.ai_enter!==undefined)$("sleepPulseScores").textContent="AI 鼾声 "+Number(evt.score||0).toFixed(3)+" · 进入 "+Number(evt.ai_enter).toFixed(2)+" / 退出 "+Number(evt.ai_exit).toFixed(2)+" · "+(evt.ai_curve_wait_low?"等待有效低谷":evt.ai_curve_active?"已计入，等待下降":"等待下一个鼾声峰")+(Number(evt.trigger_count)>0&&evt.decay_remaining!==undefined?" · "+evt.decay_remaining+"秒后退格":"");
    if(evt.direct_next_gain!==undefined){const n=Number(evt.direct_next_gain),locked=!!evt.direct_gain_locked,extend=!!evt.direct_can_extend;if(nextDirectGain!==n||directLocked!==locked||directCanExtend!==extend){nextDirectGain=n;directLocked=locked;directCanExtend=extend;renderPlan();}}
-   const value="AI峰 "+(Number(evt.trigger_count)||0)+"/"+Math.max(3,Number(evt.trigger_required??evt.settings?.minimum)||4)+" · 持续阳性 "+(Number(evt.sustained_positive_seconds)||0)+"/"+(Number(evt.sustained_required_seconds)||3*Math.max(3,Number(evt.trigger_required??evt.settings?.minimum)||4))+"s";
+   const value=evt.direct_followup?"仍有鼾声 · 提高音量":"鼾声 "+Math.min(4,Number(evt.trigger_count)||0)+"/4";
    const node=$("sleepTriggerCount");
-   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=Math.max(3,Number(evt.trigger_required??evt.settings?.minimum)||4),count=Number(evt.trigger_count)||0;root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
+   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=4,count=evt.direct_followup?4:Math.min(4,Number(evt.trigger_count)||0);root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
   }
   function status(evt){
    const oldMic=micActive;
@@ -1384,7 +1359,8 @@
    renderEvents(evt.recent_events);
    $("sleepSpeakerBadge").textContent=feedbackActive?"● 自动反馈中":"自动反馈关闭";
    $("sleepSpeakerBadge").classList.toggle("active",feedbackActive);
-   $("sleepFeedbackEnabled").checked=feedbackActive;
+   $("sleepFeedbackEnabled").checked=feedbackActive;$("sleepFeedbackEnabled").disabled=!recordActive;
+   if(feedbackActive&&!evt.journal_error&&$("sleepFeedbackInfo").textContent.startsWith("正在"))$("sleepFeedbackInfo").textContent="反馈已开启 · 与录音同步";
    $("sleepFeedbackCount").textContent=String(evt.cues||0);
    const count=Number(evt.inferred_windows)||0;
    $("sleepFeedbackScore").textContent=micActive&&count>0?Number(evt.last_score||0).toFixed(3):"—";
@@ -1489,7 +1465,7 @@
   $("sleepFeedbackEnabled").onchange=()=>{
    if($("sleepFeedbackEnabled").checked){
     
-    if(!cfg().soundEnabled&&!cfg().vibrate){$("sleepFeedbackEnabled").checked=false;$("sleepFeedbackInfo").textContent="请先在素材库选择声音或振动";return;}
+    if(!cfg().soundEnabled){$("sleepFeedbackEnabled").checked=false;$("sleepFeedbackInfo").textContent="请先在素材库选择播报声音";return;}
    }
    if(!save()){
     $("sleepFeedbackEnabled").checked=feedbackActive;return;
