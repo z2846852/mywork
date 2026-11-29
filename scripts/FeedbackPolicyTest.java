@@ -99,6 +99,8 @@ public final class FeedbackPolicyTest {
         FeedbackPolicy.DirectGainState gains=new FeedbackPolicy.DirectGainState();
         gains.ensure(10,true);
         check(gains.next()==10&&gains.ready(),"initial gain");
+        for(int i=0;i<120;i++)check(!gains.observeQuiet(i,true,false),"idle quiet never resets trigger");
+
         gains.started(10,"a",10);gains.completed(10,"a",true);
         check(gains.next()==10&&!gains.ready(),"playback is not an outcome");
         gains.outcome(10,"a","continued",30,8);
@@ -114,6 +116,7 @@ public final class FeedbackPolicyTest {
         gains.observeQuiet(29,false,false);
         for(int i=30;i<60;i++)gains.observeQuiet(i,true,false);
         check(gains.ready()&&gains.next()==10,"quiet re-arms");
+        for(int i=60;i<120;i++)check(!gains.observeQuiet(i,true,false),"rearmed idle never repeatedly resets");
         gains.started(10,"d",10);gains.completed(10,"d",true);
         check(gains.report(10,"d",true)==5&&!gains.ready(),"explicit objection pauses bout");
         gains.outcome(10,"d","continued",30,5);
