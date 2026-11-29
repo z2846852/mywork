@@ -29,6 +29,7 @@ final class AiSnoreCounter {
     boolean waitingForLow(){return needLow;}
     int confirmedInSecond(long second){return count>0&&lastEvent==second?1:0;}
     int sustainedSeconds(){return sustained;}
+    boolean peaksReady(int required){return count>=Math.max(3,required)&&last-lastEvent<2;}
     boolean ready(int required){return (count>=Math.max(3,required)&&last-lastEvent<2)||sustained>=3*Math.max(3,required);}
     boolean sustainedReady(int required){return sustained>=3*Math.max(3,required);}
     void consume(){count=sustained=0;lastEvent=decayAnchor=Long.MIN_VALUE;} // preserve latch
