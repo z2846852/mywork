@@ -1190,20 +1190,20 @@
    $("sleepConsoleArm").textContent=feedbackActive?"关闭反馈":"开启反馈";
    $("sleepConsoleArm").disabled=false;
    $("sleepDirectGainRow").hidden=!direct;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=!direct;
-   $("sleepLadderLegend").textContent=direct?"单通道才自动调档；参考同配置历史响应。混合刺激不自动同步升档；无刺激对照不调档。":"绿：观察期未检出；橙：未明显减少；灰：待测。";
+   $("sleepLadderLegend").textContent=direct?"单通道才自动调档；参考同配置历史响应。混合自适应固定低档，不同步升档；无刺激对照不调档。":"绿：观察期未检出；橙：未明显减少；灰：待测。";
    if(direct){
     const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound,vib=$("sleepFeedbackVibrationPattern").selectedOptions[0]?.textContent||c.vibrationPattern;
     $("sleepConsoleConfig").textContent=c.minimum+"次曲线峰或连续"+(3*c.minimum)+"秒阳性 · 观察30秒 · "+c.delayMinutes+"分钟保护 · 至少60秒间隔 · 最多"+Math.min(12,c.maxCues)+"次/晚";
     $("sleepDirectMaterials").textContent="声音："+(c.soundEnabled?sound+"（上限 "+c.volume+"%）":"关闭")+"；振动："+(c.vibrate?vib+"（上限 "+c.vibrationAmplitude+"%）":"关闭");
     const sweep=c.directGain&&(c.soundEnabled!==c.vibrate);
-     const gain=feedbackActive?nextDirectGain:(sweep?10:100);
+     const gain=feedbackActive?nextDirectGain:(c.directGain?10:100);
     $("sleepConsoleNext").textContent=gain===0?"该配置已被人工拒绝":"下一次 · "+(c.soundEnabled?"声音 "+Math.max(1,Math.round(Math.min(c.volume,c.soundMax,e.soundLimit??100)*gain/100))+"% ":"")+(c.vibrate?"振动 "+Math.max(1,Math.round(Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100)*gain/100))+"%":"")+(c.soundEnabled||c.vibrate?" · "+gain+"%档"+(feedbackActive&&directLocked?" · 已锁定":feedbackActive&&directCanExtend&&c.directExtend&&c.soundEnabled?" · 下次双播":""):"请启用反馈通道");
     const root=$("sleepThresholdLadder");root.replaceChildren();
     const levels=[...new Set([...(sweep?[10,20,30,40,50,60,70,80,90,100]:[100]),gain])].sort((a,b)=>a-b);
     for(const n of levels){const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);}
     return;
    }
-   $("sleepConsoleConfig").textContent=(mode?"阈值搜索 · 纯振动":$("sleepFeedbackMode").selectedOptions[0]?.textContent||c.mode)+" · "+c.minimum+"声触发 · "+c.decaySeconds+"秒退格 · "+Math.max(mode?30:0,c.delayMinutes)+"分钟保护 · 最多"+Math.min(mode?8:40,c.maxCues)+"次"+(mode?" · 冷却5分钟":"");
+   $("sleepConsoleConfig").textContent=(mode?"阈值搜索 · 纯振动":$("sleepFeedbackMode").selectedOptions[0]?.textContent||c.mode)+" · "+c.minimum+"次曲线峰或连续"+(3*c.minimum)+"秒阳性 · "+c.decaySeconds+"秒退格 · "+Math.max(mode?30:0,c.delayMinutes)+"分钟保护 · 最多"+Math.min(mode?8:40,c.maxCues)+"次"+(mode?" · 冷却5分钟":"");
    const root=$("sleepThresholdLadder");root.replaceChildren();
    const liveLevels=mode&&Array.isArray(vt.levels)&&vt.levels.length?vt.levels:null;
    const low=Math.min(c.vibrationMin,c.vibrationMax,e.vibrationLimit??100),high=Math.min(c.vibrationMax,e.vibrationLimit??100),cap=Math.min(c.vibrationMsMax,e.vibrationDurationLimit??2000,1500);
@@ -1254,7 +1254,7 @@
    $("sleepFeedbackVolumeText").textContent=cfg().volume+"%";
    $("sleepDreamHint").hidden=!cfg().sound.startsWith("dream_");
    $("sleepFeedbackThresholdText").textContent=cfg().threshold.toFixed(2);
-   $("sleepFeedbackMinimumText").textContent=cfg().minimum+" 声";
+   $("sleepFeedbackMinimumText").textContent=cfg().minimum+" 峰";
    $("sleepFeedbackRepeatText").textContent=cfg().repeat+" 秒";
    $("sleepFeedbackDecaySecondsText").textContent=cfg().decaySeconds+" 秒";
    $("sleepLiveSensitivity").value=Object.keys(sensitivity).find(k=>Math.abs(sensitivity[k].threshold-cfg().threshold)<.0001&&sensitivity[k].minimum===cfg().minimum)||"custom";
