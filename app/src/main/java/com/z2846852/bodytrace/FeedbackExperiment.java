@@ -12,7 +12,7 @@ final class FeedbackExperiment {
     private JSONObject pending;
     private int samples, hits, quiet, attempts, sessionCues;
     private boolean observing;
-    private double afterSum;
+    private double afterSum,baselineThreshold=Double.NaN;
     private long outcomeRevision;
     synchronized long outcomeRevision(){return outcomeRevision;}
     private String ladderKey="";
@@ -123,6 +123,11 @@ final class FeedbackExperiment {
         int next=-1;
         if(adjustable&&gainAction)next=SleepRecorderService.reportDirectGain(trial,kind);
         if(next>0){
+            JSONObject cue=state.optJSONObject("cue");
+            String profile=cue==null?"":cue.optString("direct_profile");
+            if(!profile.isEmpty()&&"gain_too_strong".equals(kind)){
+                if(!p.edit().putInt("direct_cap_"+profile,Math.min(next,p.getInt("direct_cap_"+profile,100))).commit())throw new IOException("刺激上限保存失败");
+            }
             JSONObject adjustment=new JSONObject().put("kind","gain_adjustment").put("session_id",session).put("trial_id",trial).put("time_ms",now).put("reason",kind).put("next_gain",next);
             append(c,adjustment);
             if(!session.isEmpty())SleepRecorderService.recordSelfReport(c,adjustment);
@@ -221,10 +226,12 @@ final class FeedbackExperiment {
     }
     synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn)throws Exception{
         boolean gap=last>=0&&second!=last+1;last=second;
-        if(gap||muted||screenOn||!Double.isFinite(score))baseline.clear();
+        if(gap||muted||screenOn||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0)baseline.clear();
+        baselineThreshold=threshold;
         if(!muted&&!screenOn&&Double.isFinite(score)){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
         if(pending==null||!observing)return;
         if(screenOn)pending.put("screen_on_during_observation",true);
+        if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
         if(now<lastEnd)return;
         if(screenOn||muted||!Double.isFinite(score)||gap){if(samples>0||screenOn||gap)finish("incomplete");return;}
         samples++;afterSum+=score;if(score>=pending.optDouble("threshold",.15))hits++;
@@ -283,6 +290,19 @@ final class FeedbackExperiment {
                 ed.putInt("observed_"+channel,prefs.getInt("observed_"+channel,0)+1);
                 if("stopped".equals(result))ed.putInt("stopped_"+channel,prefs.getInt("stopped_"+channel,0)+1);}
         }
+        if(!control&&"direct".equals(pending.optString("mode"))&&pending.optBoolean("directGain")&&!"incomplete".equals(result)){
+            String profile=pending.optString("direct_profile");int gain=pending.optInt("direct_gain_percent");
+            if(!profile.isEmpty()&&gain>0&&gain<=100){
+                String k="direct_evidence_"+profile+"_"+gain+"_"+result;
+                int n=prefs.getInt(k,0)+1;ed.putInt(k,n);
+                // Observed acoustic response is not proof of efficacy or comfort.
+                // Only repeat observations influence a conservative next-night starting point.
+                if("stopped".equals(result)&&n>=2)
+                    ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),Math.max(1,gain-10)));
+                if("continued".equals(result)&&gain<=prefs.getInt("direct_seed_"+profile,10))
+                    ed.putInt("direct_seed_"+profile,Math.max(1,gain-10));
+            }
+        }
         if(!ed.commit())throw new IOException("实验统计保存失败");
         rememberTrial(prefs,pending,result,samples,hits);
         if(!pending.optString("session_id").isEmpty()&&SleepRecorderService.isCurrentSession(pending.optString("session_id"))){
@@ -296,6 +316,9 @@ final class FeedbackExperiment {
         outcomeRevision++;pending=null;observing=false;samples=hits=0;afterSum=0;
     }
     // Every automatic path uses the same final constraints, including direct and threshold modes.
+    static String directProfile(SnoreFeedbackController.Settings x){
+        return x.soundEnabled+":"+x.vibrate+":"+x.sound+":"+x.soundRhythm+":"+x.volume+":"+x.soundMs+":"+x.soundMax+":"+x.soundMsMax+":"+x.vibrationPattern+":"+x.vibrationAmplitude+":"+x.vibrationMs+":"+x.vibrationMax+":"+x.vibrationMsMax+":"+x.vibrationCompatibility+":"+x.threshold+":"+x.directGain;
+    }
     synchronized boolean enforceLimits(SnoreFeedbackController.Settings x)throws Exception{
         int soundCap=Math.min(x.soundMax,prefs.getInt("soundLimit",100));
         int vibCap=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
