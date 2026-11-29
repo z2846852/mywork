@@ -466,13 +466,17 @@ public final class SleepRecorderService extends Service {
                 SnoreFeedbackController.Settings settings=SnoreFeedbackController.Settings.load(this);
                 PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
                 boolean direct="direct".equals(settings.mode);
-                boolean screenPaused=!direct&&settings.pauseOnScreen&&power!=null&&power.isInteractive();
+                boolean screenOn=power!=null&&power.isInteractive();
+                boolean screenPaused=settings.pauseOnScreen&&screenOn;
+                boolean delayDone=System.currentTimeMillis()-feedbackStartedMs>=Math.max("vibration_threshold".equals(settings.mode)?30:0,settings.delayMinutes)*60000L;
+                boolean adaptiveDirect=settings.directGain&&(settings.soundEnabled!=settings.vibrate);
+                String profile=direct?FeedbackExperiment.directProfile(settings):"";
                 String diagnosticSession=currentId;
-                observeNight(this,block.second,score,uncertain,feedbackEnabled&&!screenPaused,settings);
+                observeNight(this,block.second,score,uncertain,feedbackEnabled&&!screenPaused&&delayDone,settings);
                 long arm=feedbackStartedMs;
-                boolean armed=feedbackEnabled&&!screenPaused;
+                boolean armed=feedbackEnabled&&!screenPaused&&delayDone;
                 if(direct){
-                    directGainState.ensure(arm,settings.directGain);
+                    directGainState.ensure(arm,adaptiveDirect,profile,FeedbackExperiment.prefs(this).getInt("direct_seed_"+profile,10),FeedbackExperiment.prefs(this).getInt("direct_cap_"+profile,100));
                     if(directGainState.observeQuiet(block.second,!uncertain&&Double.isFinite(score)&&!SnoreFeedbackController.suppressMicrophone(),score>=settings.threshold)){
                         snoreTrigger.reset();envelopeTrigger.reset();
                     }
@@ -480,40 +484,43 @@ public final class SleepRecorderService extends Service {
                 if(arm!=triggerArm||armed!=previousArmed||Double.compare(triggerThreshold,settings.threshold)!=0||triggerRequired!=settings.minimum){
                     snoreTrigger.reset();envelopeTrigger.reset();triggerArm=arm;previousArmed=armed;triggerThreshold=settings.threshold;triggerRequired=settings.minimum;
                 }
-                boolean triggerValid=!block.muted&&Double.isFinite(classifier.contextSnore())&&!SnoreFeedbackController.suppressMicrophone();
-                snoreTrigger.update(block.second,triggerValid,classifier.contextSnore(),settings.threshold,settings.decaySeconds);
+                boolean triggerValid=!uncertain&&Double.isFinite(score)&&!SnoreFeedbackController.suppressMicrophone();
+                // Use exactly the same acoustic candidate score as nightly metrics and outcome observation.
+                snoreTrigger.update(block.second,triggerValid,score,settings.threshold,settings.decaySeconds);
                 envelopeTrigger.updatePcm(block.second,triggerValid,block.pcm,SAMPLE_RATE,false);
                 snoreTriggerCount=snoreTrigger.count();snoreEnvelopeCount=envelopeTrigger.peaks();
 
                 if(!feedbackEnabled)triggerReason="自动反馈关闭";
                 else if(!settings.soundEnabled&&!settings.vibrate)triggerReason="未启用声音或振动";
                 else if(screenPaused)triggerReason="亮屏暂停";
-                else if(!direct&&System.currentTimeMillis()-feedbackStartedMs<Math.max("vibration_threshold".equals(settings.mode)?30:0,settings.delayMinutes)*60000L)triggerReason="入睡保护中";
+                else if(!delayDone)triggerReason="入睡保护中";
                 else if(!triggerValid||(autoCueThread!=null&&autoCueThread.isAlive()))triggerReason="反馈输出或防回录中";
-                else if(direct&&!directGainState.ready())triggerReason="观察反馈结果 / 等待30秒无鼾声后重置";
+                else if(experiment.hasPending())triggerReason="观察反馈结果";
+                else if(direct&&!directGainState.ready())triggerReason="等待30秒有效无鼾声后重置";
                 else if(direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues))
                     triggerReason="night_limit".equals(FeedbackExperiment.directBudgetReason(this,settings.maxCues))?"达到本晚刺激次数上限":"反馈冷却中";
+                else if(snoreTrigger.sustainedReady(settings.minimum))triggerReason="持续阳性达到门槛，准备反馈";
                 else if(snoreTrigger.ready(settings.minimum))triggerReason="达到门槛，准备反馈";
                 else triggerReason="等待新鼾声 "+snoreTriggerCount+"/"+settings.minimum;
                 String diagnosticReason=!feedbackEnabled?"disabled":!settings.soundEnabled&&!settings.vibrate?"no_channel":screenPaused?"screen_paused":
-                    !direct&&System.currentTimeMillis()-feedbackStartedMs<Math.max("vibration_threshold".equals(settings.mode)?30:0,settings.delayMinutes)*60000L?"sleep_delay":
+                    !delayDone?"sleep_delay":
                     !triggerValid||(autoCueThread!=null&&autoCueThread.isAlive())?"invalid_or_output":
-                    direct&&!directGainState.ready()?"observation_or_blocked":
+                    experiment.hasPending()?"observing":direct&&!directGainState.ready()?"awaiting_quiet":
                     direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues)?FeedbackExperiment.directBudgetReason(this,settings.maxCues):
-                    snoreTrigger.ready(settings.minimum)?"trigger_ready":snoreTrigger.waitingForLow()?"waiting_low":"below_trigger_count";
+                    snoreTrigger.sustainedReady(settings.minimum)?"sustained_ready":snoreTrigger.ready(settings.minimum)?"trigger_ready":snoreTrigger.waitingForLow()?"waiting_low":"below_trigger_count";
                 countTriggerDiagnostic(diagnosticSession,diagnosticReason,snoreTriggerCount);
                 broadcast(new JSONObject().put("type","sleep_feedback_score")
                     .put("second",block.second).put("score",score)
-                    .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("envelope_count",snoreEnvelopeCount).put("trigger_required",settings.minimum).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
+                    .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("envelope_count",snoreEnvelopeCount).put("trigger_required",settings.minimum).put("sustained_positive_seconds",snoreTrigger.sustainedSeconds()).put("sustained_required_seconds",3*settings.minimum).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
                     .put("dropped_windows",droppedWindows));
                 long now=SystemClock.elapsedRealtime();
                 if(feedbackEnabled&&(!screenPaused||experiment.observingThreshold())){
-                    experiment.observe(block.second,score,uncertain,now,settings.threshold,screenPaused);
+                    experiment.observe(block.second,score,uncertain,now,settings.threshold,screenOn);
                     if(screenPaused)stopAutoCue();
                 }else{experiment.close();if(screenPaused)stopAutoCue();}
                 long revision=experiment.outcomeRevision();
                 if(revision!=publishedOutcome){publishedOutcome=revision;if(direct){snoreTrigger.reset();envelopeTrigger.reset();}sendFeedbackStatus();}
-                if(armed&&triggerValid&&snoreTrigger.ready(settings.minimum) &&
+                if(armed&&triggerValid&&!experiment.hasPending()&&snoreTrigger.ready(settings.minimum) &&
                         (direct?(directGainState.ready()&&FeedbackExperiment.directAllowed(this,settings.maxCues)&&
                             (previousCue==0||now-previousCue>=60000L)):
                             (previousCue==0||now-previousCue>=settings.repeat*1000L))&&
@@ -525,26 +532,28 @@ public final class SleepRecorderService extends Service {
                         // Wait for the previous valid observation; do not escalate after missing data.
                         experiment.close();
                         selected=SnoreFeedbackController.Settings.parse(settings.json().toString());
+                        selected.directGain=adaptiveDirect;
+                        selected.directProfile=profile;
                         selected.directGainPercent=directGainState.next();
                         selected.directRepeats=1;
-                        int soundCap=Math.min(settings.volume,FeedbackExperiment.prefs(this).getInt("soundLimit",100));
-                        int vibrationCap=Math.min(settings.vibrationAmplitude,FeedbackExperiment.prefs(this).getInt("vibrationLimit",100));
+                        int soundCap=Math.min(Math.min(settings.volume,settings.soundMax),FeedbackExperiment.prefs(this).getInt("soundLimit",100));
+                        int vibrationCap=Math.min(Math.min(settings.vibrationAmplitude,settings.vibrationMax),FeedbackExperiment.prefs(this).getInt("vibrationLimit",100));
                         selected.soundEnabled=settings.soundEnabled&&soundCap>0;
                         selected.vibrate=settings.vibrate&&vibrationCap>0;
                         if(!selected.soundEnabled&&!selected.vibrate)continue;
                         selected.volume=FeedbackPolicy.scaleGain(soundCap,selected.directGainPercent);
                         selected.vibrationAmplitude=FeedbackPolicy.scaleGain(vibrationCap,selected.directGainPercent);
-                        if(CueLibrary.validId(selected.sound)){selected.soundRhythm="single";selected.soundMs=0;selected.soundMsMax=5000;}
-                        if(selected.vibrate&&VibrationLibrary.validId(selected.vibrationPattern))
-                            selected.vibrationMs=VibrationLibrary.load(this,selected.vibrationPattern).getInt("duration_ms");
+                        // Preserve user-specified rhythm and independent durations, including custom assets.
                     }else selected=experiment.choose(settings,now,feedbackStartedMs);
-                    if(selected==null){triggerReason="实验策略限制 · 未选出刺激";continue;}
+                    if(selected==null||!experiment.enforceLimits(selected)){triggerReason="实验策略或用户限制 · 未选出刺激";sendFeedbackStatus();continue;}
                     triggerReason="触发成功，正在输出";
                     previousCue=now;snoreTrigger.consume();envelopeTrigger.consume();snoreTriggerCount=0;snoreEnvelopeCount=0;
-                    if(experiment.begin(selected,now,currentId)){recordingEvent(this,"control",score,selected,block.second,0);experiment.executed(true);sendFeedbackStatus();continue;}
+                    boolean control=experiment.begin(selected,now,currentId);
+                    recordingEvent(this,"planned",score,selected,block.second,0);
+                    if(control){recordingEvent(this,"control",score,selected,block.second,0);experiment.executed(true);sendFeedbackStatus();continue;}
                     // Longer dream motifs never block the YAMNet inference thread.
                     Thread cue=new Thread(()->{
-                        if(!running||!feedbackEnabled||Thread.currentThread().isInterrupted()){try{experiment.executed(false);}catch(Exception ignored){}return;}
+                        if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted()){try{experiment.executed(false);}catch(Exception ignored){}return;}
                         boolean success=false;
                         try{
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
@@ -562,7 +571,7 @@ public final class SleepRecorderService extends Service {
                                 }
                             }
                         }catch(Exception e){if(running)sendError("自动提示音失败："+e.getMessage());}
-                        finally{if(direct)directGainState.completed(arm,selected.trialId,success);try{experiment.executed(success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
+                        finally{if(direct)directGainState.completed(arm,selected.trialId,success);recordingEvent(this,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
                         if(running){triggerReason=success?"反馈已执行 · 等待下一组鼾声":"反馈未执行 · 检查系统设置";sendFeedbackStatus();}
                     },"sleep-auto-cue");
                     autoCueThread=cue;cue.start();
