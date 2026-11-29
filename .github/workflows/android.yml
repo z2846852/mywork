@@ -47,9 +47,11 @@ jobs:
           javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/AiSnoreCounter.java scripts/AiSnoreCounterTest.java
           java -cp /tmp/feedback-tests com.z2846852.bodytrace.AiSnoreCounterTest
           javac -cp /tmp/feedback-tests -d /tmp/feedback-tests scripts/SnoreReplayGate.java
-          seq 0 11 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 60 | tee /tmp/snore-replay.jsonl
-          grep -F '"second":11,"path":"sustained"' /tmp/snore-replay.jsonl
+          seq 0 6 | awk '{print $1, 1, ($1 % 2 == 0 ? 0.9 : 0.01)}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-replay.jsonl
+          grep -F '"second":6,"path":"peaks"' /tmp/snore-replay.jsonl
           grep -F '"would_trigger":1' /tmp/snore-replay.jsonl
+          seq 0 11 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-continuous.jsonl
+          grep -F '"would_trigger":0' /tmp/snore-continuous.jsonl
           javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/CuePcm.java scripts/CuePcmTest.java
           java -cp /tmp/feedback-tests com.z2846852.bodytrace.CuePcmTest
           javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/SnoreMetrics.java scripts/SnoreMetricsTest.java
