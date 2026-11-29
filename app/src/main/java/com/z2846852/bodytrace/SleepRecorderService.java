@@ -149,6 +149,9 @@ public final class SleepRecorderService extends Service {
             android.util.Log.e("SleepFeedback",journalError,e);
         }
     }
+    private static synchronized void trialRecordingEvent(android.content.Context context,String session,String kind,double score,SnoreFeedbackController.Settings settings,long second,int duration){
+        if(session.equals(currentId))recordingEvent(context,kind,score,settings,second,duration);
+    }
     static synchronized void recordSelfReport(android.content.Context context,JSONObject event)throws Exception{
         String session=currentId;
         if(session.isEmpty()||!session.equals(event.optString("session_id")))throw new IllegalStateException("录音已结束或切换");
@@ -557,25 +560,26 @@ public final class SleepRecorderService extends Service {
                         selected.vibrationAmplitude=FeedbackPolicy.scaleGain(vibrationCap,selected.directGainPercent);
                         // Preserve user-specified rhythm and independent durations, including custom assets.
                     }else selected=experiment.choose(settings,now,feedbackStartedMs);
-                    if(selected==null||!experiment.enforceLimits(selected)){triggerReason="实验策略或用户限制 · 未选出刺激";replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,selected==null?"policy_blocked":"user_limit_or_excluded");sendFeedbackStatus();continue;}
+                    if(selected==null||!experiment.enforceLimits(selected)){triggerReason="实验策略或用户限制 · "+(selected==null?experiment.decisionReason():"排除/上限");replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,selected==null?experiment.decisionReason():"user_limit_or_excluded");sendFeedbackStatus();continue;}
                     replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"trial_planned");
                     triggerReason="触发成功，正在输出";
                     previousCue=now;snoreTrigger.consume();envelopeTrigger.consume();snoreTriggerCount=0;snoreEnvelopeCount=0;
-                    boolean control=experiment.begin(selected,now,currentId);
+                    boolean control=experiment.begin(selected,now,diagnosticSession);
+                    final String originalSettings=settings.json().toString();
                     final String plannedSettings=selected.json().toString();
-                    recordingEvent(this,"planned",score,selected,block.second,0);
-                    if(control){recordingEvent(this,"control",score,selected,block.second,0);experiment.executed(true);sendFeedbackStatus();continue;}
+                    trialRecordingEvent(this,diagnosticSession,"planned",score,selected,block.second,0);
+                    if(control){trialRecordingEvent(this,diagnosticSession,"control",score,selected,block.second,0);experiment.executed(true);sendFeedbackStatus();continue;}
                     // Longer dream motifs never block the YAMNet inference thread.
                     Thread cue=new Thread(()->{
                         if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted()){try{experiment.executed(false);}catch(Exception ignored){}return;}
                         boolean success=false;
                         try{
-                            if(!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString())||(settings.pauseOnScreen&&power!=null&&power.isInteractive()))return;
+                            if(!diagnosticSession.equals(currentId)||!originalSettings.equals(SnoreFeedbackController.Settings.load(this).json().toString())||!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString())||(settings.pauseOnScreen&&power!=null&&power.isInteractive()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
                                         if(direct){directGainState.started(arm,selected.trialId,selected.directGainPercent);if(selected.directRepeats==2)directGainState.extended(arm,selected.trialId);}
                                         try{experiment.started(selected);}catch(Exception e){sendError("实验开始日志失败："+e.getMessage());}
-                                        recordingEvent(this,"cue",score,selected,block.second,duration);
+                                        trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration);
                                         sendSpeakerWave(samples,rate,duration,vibration,"鼾声触发");
                                         sendFeedbackStatus();
                                     },direct&&power!=null&&power.isInteractive(),false)){
@@ -586,7 +590,7 @@ public final class SleepRecorderService extends Service {
                                 }
                             }
                         }catch(Exception e){if(running)sendError("自动提示音失败："+e.getMessage());}
-                        finally{if(direct)directGainState.completed(arm,selected.trialId,success);recordingEvent(this,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
+                        finally{if(direct)directGainState.completed(arm,selected.trialId,success);trialRecordingEvent(this,diagnosticSession,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
                         if(running){triggerReason=success?"反馈已执行 · 等待下一组鼾声":"反馈未执行 · 检查系统设置";sendFeedbackStatus();}
                     },"sleep-auto-cue");
                     autoCueThread=cue;cue.start();
