@@ -230,9 +230,15 @@ final class FeedbackExperiment {
         if(samples>=30)finish(FeedbackPolicy.reduced(samples,hits)?"stopped":"continued");
     }
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
-    static synchronized boolean directAllowed(Context c,int max){
+    static synchronized String directBudgetReason(Context c,int max){
         SharedPreferences p=prefs(c);
-        return FeedbackPolicy.nightBudget(nightCount(p),Math.min(12,max),p.getLong("lastTrialWall",0),System.currentTimeMillis());
+        if(nightCount(p)>=Math.min(12,max))return "night_limit";
+        long last=p.getLong("lastTrialWall",0);
+        if(last!=0&&System.currentTimeMillis()-last<60000)return "cooldown";
+        return "";
+    }
+    static synchronized boolean directAllowed(Context c,int max){
+        return directBudgetReason(c,max).isEmpty();
     }
     synchronized boolean observingThreshold(){return pending!=null&&"vibration_threshold".equals(pending.optString("mode"));}
     private void finish(String result)throws Exception{
