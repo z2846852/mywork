@@ -24,7 +24,7 @@ import java.util.Arrays;
  * Memory stays bounded for multi-hour audio (only 0.975 s PCM is retained).
  */
 final class SleepYamnetClassifier implements AutoCloseable {
-    static final String MODEL_NAME="yamnet-classification-v1";
+    static final String MODEL_NAME="yamnet-classification-v2-snoring";
     private static final int RATE=16000;
     private static final int WINDOW=15600;
     private static final int STRIDE=16000;
@@ -126,9 +126,9 @@ final class SleepYamnetClassifier implements AutoCloseable {
             input.rewind();
             interpreter.run(input,output);
             contextSnore=output[0][SNORING];contextBreathing=output[0][BREATHING];contextOther=otherScore();
-            float snore=output[0][SNORING],snort=output[0][SNORT];
-            float score=Math.max(Float.isFinite(snore)?snore:0,
-                    Float.isFinite(snort)?snort:0);
+            // A snort is a different AudioSet label; do not silently count it as Snoring.
+            float score=output[0][SNORING];
+            if(!Float.isFinite(score))throw new IllegalStateException("YAMNet returned non-finite Snoring score");
             scores.add(Math.round(Math.max(0,Math.min(1,score))*1000)/1000.0);
             float speech=output[0][SPEECH];
             speechScores.add(Math.round(Math.max(0,Math.min(1,
