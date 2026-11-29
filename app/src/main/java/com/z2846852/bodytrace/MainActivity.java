@@ -2633,7 +2633,12 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void sleepFeedbackExportSession(String sessionId){
             worker.execute(()->{
                 try{
-                    String raw=SleepSessions.experimentSnapshot(MainActivity.this,sessionId).toString(2);
+                    JSONObject snapshot=SleepSessions.experimentSnapshot(MainActivity.this,sessionId);
+                    // Clipboard is for inspection; the private GitHub snapshot retains every raw window.
+                    Object windows=snapshot.remove("snore_windows_v1");
+                    snapshot.put("raw_windows_omitted_from_clipboard",windows instanceof String);
+                    if(windows instanceof String)snapshot.put("raw_window_count",((String)windows).length());
+                    String raw=snapshot.toString(2);
                     runOnUiThread(()->{
                         try{android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Better 录音反馈日志",raw));
