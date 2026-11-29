@@ -27,9 +27,9 @@ final class SnoreFeedbackController {
         int decaySeconds = AiSnoreCounter.DEFAULT_DECAY_SECONDS;
         boolean vibrate = false, soundEnabled = true, vibrationCompatibility=false;
         int vibrationAmplitude=30, vibrationMs=500, soundMs=0;
-        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=12, delayMinutes=30;
+        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=12, delayMinutes=0;
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
-        boolean pauseOnScreen=true, directGain=true,directExtend=false;
+        boolean pauseOnScreen=false, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
         String soundRhythm="single", soundRhythmPool="single,triplet,rising,falling,shortlong", trialId="", directProfile="";
 
