@@ -513,7 +513,7 @@ public final class SleepRecorderService extends Service {
                     triggerReason="night_limit".equals(FeedbackExperiment.directBudgetReason(this,settings.maxCues))?"达到本晚刺激次数上限":"反馈冷却中";
                 else if(snoreTrigger.sustainedReady(settings.minimum))triggerReason="持续阳性达到门槛，准备反馈";
                 else if(snoreTrigger.ready(settings.minimum))triggerReason="达到门槛，准备反馈";
-                else triggerReason="等待新鼾声 "+snoreTriggerCount+"/"+settings.minimum;
+                else triggerReason="等待有效AI峰 "+snoreTriggerCount+"/"+settings.minimum+" 或连续阳性";
                 String diagnosticReason=!feedbackEnabled?"disabled":!settings.soundEnabled&&!settings.vibrate?"no_channel":screenPaused?"screen_paused":
                     !delayDone?"sleep_delay":
                     outputBusy||block.muted?"output_or_washout":stale?"stale_inference":!triggerValid?"invalid_input":
@@ -562,6 +562,7 @@ public final class SleepRecorderService extends Service {
                     triggerReason="触发成功，正在输出";
                     previousCue=now;snoreTrigger.consume();envelopeTrigger.consume();snoreTriggerCount=0;snoreEnvelopeCount=0;
                     boolean control=experiment.begin(selected,now,currentId);
+                    final String plannedSettings=selected.json().toString();
                     recordingEvent(this,"planned",score,selected,block.second,0);
                     if(control){recordingEvent(this,"control",score,selected,block.second,0);experiment.executed(true);sendFeedbackStatus();continue;}
                     // Longer dream motifs never block the YAMNet inference thread.
@@ -569,7 +570,7 @@ public final class SleepRecorderService extends Service {
                         if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted()){try{experiment.executed(false);}catch(Exception ignored){}return;}
                         boolean success=false;
                         try{
-                            if(!experiment.enforceLimits(selected)||(settings.pauseOnScreen&&power!=null&&power.isInteractive()))return;
+                            if(!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString())||(settings.pauseOnScreen&&power!=null&&power.isInteractive()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
                                         if(direct){directGainState.started(arm,selected.trialId,selected.directGainPercent);if(selected.directRepeats==2)directGainState.extended(arm,selected.trialId);}
