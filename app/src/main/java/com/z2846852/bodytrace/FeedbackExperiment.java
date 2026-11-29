@@ -31,6 +31,7 @@ final class FeedbackExperiment {
         return new JSONObject().put("trials",p.getInt("trials",0)).put("observed",p.getInt("observed",0))
             .put("stopped",p.getInt("stopped",0)).put("controls",p.getInt("controls",0))
             .put("controlStopped",p.getInt("controlStopped",0)).put("controlObserved",p.getInt("controlObserved",0))
+            .put("directStopped",p.getInt("direct_result_stopped",0)).put("directContinued",p.getInt("direct_result_continued",0)).put("directIncomplete",p.getInt("direct_result_incomplete",0))
             .put("reduced",p.getInt("stimulus_result_reduced",0)).put("controlReduced",p.getInt("control_result_reduced",0))
             .put("v2Stopped",p.getInt("stimulus_result_stopped",0)).put("v2Continued",p.getInt("stimulus_result_continued",0)).put("v2Incomplete",p.getInt("stimulus_result_incomplete",0))
             .put("v2ControlStopped",p.getInt("control_result_stopped",0)).put("v2ControlContinued",p.getInt("control_result_continued",0)).put("v2ControlIncomplete",p.getInt("control_result_incomplete",0))
@@ -278,7 +279,7 @@ final class FeedbackExperiment {
                 }
             }
         }
-        String resultKey=(control?"control_result_":"stimulus_result_")+result;
+        String resultKey=(pending.optInt("observation_schema",1)==3?"direct_result_":control?"control_result_":"stimulus_result_")+result;
         ed.putInt(resultKey,prefs.getInt(resultKey,0)+1);
         if(!"incomplete".equals(result)){
             String observed=control?"controlObserved":"observed",stopped=control?"controlStopped":"stopped";
@@ -303,7 +304,7 @@ final class FeedbackExperiment {
                 String k="direct_evidence_"+profile+"_"+gain+"_"+result;
                 int n=prefs.getInt(k,0)+1;ed.putInt(k,n);
                 // Observed acoustic response is not proof of efficacy or comfort.
-                // Only repeat observations influence a conservative next-night starting point.
+                // Retain the last played gain after a quiet observation.
                 if("stopped".equals(result))ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),gain));
             }
         }
