@@ -496,6 +496,7 @@ public final class SleepRecorderService extends Service {
                 else if(!delayDone)triggerReason="入睡保护中";
                 else if(!triggerValid||(autoCueThread!=null&&autoCueThread.isAlive()))triggerReason="反馈输出或防回录中";
                 else if(experiment.hasPending())triggerReason="观察反馈结果";
+                else if(direct&&directGainState.next()==0)triggerReason="该刺激配置已被人工拒绝";
                 else if(direct&&!directGainState.ready())triggerReason="等待30秒有效无鼾声后重置";
                 else if(direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues))
                     triggerReason="night_limit".equals(FeedbackExperiment.directBudgetReason(this,settings.maxCues))?"达到本晚刺激次数上限":"反馈冷却中";
@@ -505,7 +506,7 @@ public final class SleepRecorderService extends Service {
                 String diagnosticReason=!feedbackEnabled?"disabled":!settings.soundEnabled&&!settings.vibrate?"no_channel":screenPaused?"screen_paused":
                     !delayDone?"sleep_delay":
                     !triggerValid||(autoCueThread!=null&&autoCueThread.isAlive())?"invalid_or_output":
-                    experiment.hasPending()?"observing":direct&&!directGainState.ready()?"awaiting_quiet":
+                    experiment.hasPending()?"observing":direct&&directGainState.next()==0?"profile_excluded":direct&&!directGainState.ready()?"awaiting_quiet":
                     direct&&!FeedbackExperiment.directAllowed(this,settings.maxCues)?FeedbackExperiment.directBudgetReason(this,settings.maxCues):
                     snoreTrigger.sustainedReady(settings.minimum)?"sustained_ready":snoreTrigger.ready(settings.minimum)?"trigger_ready":snoreTrigger.waitingForLow()?"waiting_low":"below_trigger_count";
                 countTriggerDiagnostic(diagnosticSession,diagnosticReason,snoreTriggerCount);
@@ -538,9 +539,9 @@ public final class SleepRecorderService extends Service {
                         selected.directRepeats=1;
                         int soundCap=Math.min(Math.min(settings.volume,settings.soundMax),FeedbackExperiment.prefs(this).getInt("soundLimit",100));
                         int vibrationCap=Math.min(Math.min(settings.vibrationAmplitude,settings.vibrationMax),FeedbackExperiment.prefs(this).getInt("vibrationLimit",100));
-                        selected.soundEnabled=settings.soundEnabled&&soundCap>0;
-                        selected.vibrate=settings.vibrate&&vibrationCap>0;
-                        if(!selected.soundEnabled&&!selected.vibrate)continue;
+                        selected.soundEnabled=settings.soundEnabled;
+                        selected.vibrate=settings.vibrate;
+                        if(selected.soundEnabled&&soundCap<=0||selected.vibrate&&vibrationCap<=0){triggerReason="已达人工强度限制";sendFeedbackStatus();continue;}
                         selected.volume=FeedbackPolicy.scaleGain(soundCap,selected.directGainPercent);
                         selected.vibrationAmplitude=FeedbackPolicy.scaleGain(vibrationCap,selected.directGainPercent);
                         // Preserve user-specified rhythm and independent durations, including custom assets.
