@@ -189,6 +189,20 @@ public final class FeedbackPolicyTest {
         gate.reset();
         gate.updatePcm(0,true,pair,16000,true,true,(wave,len)->true);
         check(gate.count()==1,"normal confirmation consumes contextual rescue");
+        check("stopped".equals(FeedbackPolicy.observationResult(30,15,30,0)),"zero positive seconds");
+        check("reduced".equals(FeedbackPolicy.observationResult(30,15,30,6)),"relative reduction");
+        check("continued".equals(FeedbackPolicy.observationResult(30,15,30,9)),"not enough reduction");
+        check("incomplete".equals(FeedbackPolicy.observationResult(9,9,30,0)),"invalid baseline");
+        check("incomplete".equals(FeedbackPolicy.observationResult(30,15,29,0)),"invalid followup");
+        gains.ensure(13,true,"profile",30,50);
+        check(gains.next()==30,"profile starts from bounded seed");
+        gains.started(13,"r",30);gains.outcome(13,"r","reduced",30,3);
+        check(gains.next()==30,"reduced does not escalate");
+        gains.started(13,"s",30);gains.outcome(13,"s","stopped",30,0);
+        check(gains.next()==20,"next bout steps down from observed response");
+        gains.started(13,"x",20);gains.adjust(13,"x","gain_too_strong");
+        gains.outcome(13,"x","stopped",30,0);
+        check(!gains.ready(),"quiet outcome cannot override explicit rejection");
         System.out.println("FeedbackPolicy checks passed");
     }
 }
