@@ -45,7 +45,7 @@ final class FeedbackPolicy {
     // next scheduled level. No click does not prove absence of awareness.
     static final class DirectGainState {
         private long epoch=-1,lastQuietSecond=Long.MIN_VALUE;
-        private boolean sweep,locked,rejected,manual,awaiting,blocked;
+        private boolean sweep,locked,rejected,manual,awaiting,blocked,boutActive;
         private int next=10,played,lower,quiet;
         private String trial="";
         private final java.util.TreeSet<Integer> levels=new java.util.TreeSet<>();
@@ -54,7 +54,7 @@ final class FeedbackPolicy {
             epoch=arm;sweep=enabled;trial="";played=lower=0;resetBout();
         }
         private void resetBout(){
-            locked=rejected=manual=awaiting=blocked=false;next=sweep?10:100;
+            locked=rejected=manual=awaiting=blocked=boutActive=false;next=sweep?10:100;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;levels.clear();
         }
         synchronized int next(){return next;}
@@ -65,7 +65,7 @@ final class FeedbackPolicy {
         synchronized boolean matches(long arm,String id){return epoch==arm&&!trial.isEmpty()&&trial.equals(id);}
         synchronized void started(long arm,String id,int gain){
             if(epoch!=arm||id==null||id.isEmpty())return;
-            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;awaiting=true;
+            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;awaiting=true;boutActive=true;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;
             Integer previous=levels.lower(played);lower=previous==null?0:previous;
             levels.add(played);
@@ -85,7 +85,8 @@ final class FeedbackPolicy {
             next=sweep?Math.min(100,played+10):100;
         }
         synchronized boolean observeQuiet(long second,boolean valid,boolean hit){
-            if(awaiting)return false;
+            // Only close a real feedback bout, not the idle listening state.
+            if(awaiting||!boutActive)return false;
             if(!valid||hit){quiet=0;lastQuietSecond=Long.MIN_VALUE;return false;}
             if(lastQuietSecond==Long.MIN_VALUE||second!=lastQuietSecond+1)quiet=0;
             lastQuietSecond=second;
