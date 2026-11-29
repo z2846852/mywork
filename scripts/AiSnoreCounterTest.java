@@ -33,6 +33,13 @@ public final class AiSnoreCounterTest {
         check(AiSnoreCounter.clampDecay(0)==5&&AiSnoreCounter.clampDecay(99)==60,"settings bounds");
         c.reset();c.update(0,true,.8,.5,5);quiet(c,1,5,5);check(c.count()==0,"five second setting");
         c.reset();c.update(0,true,.8,.5,60);quiet(c,1,59,60);check(c.count()==1&&c.secondsToDecay()==1,"60 second setting");quiet(c,60,60,60);check(c.count()==0,"60 second boundary");
+        c.reset();for(int i=0;i<11;i++)c.update(i,true,.9,.5);check(!c.ready(4)&&c.count()==1,"sustained path not premature");
+        c.update(11,true,.9,.5);check(c.ready(4)&&c.sustainedReady(4)&&c.count()==1,"12 valid positive seconds trigger without inventing events");
+        c.consume();check(!c.ready(4)&&c.sustainedSeconds()==0,"consumption resets sustained gate");
+        for(int i=12;i<23;i++)c.update(i,true,.9,.5);c.update(23,false,.9,.5);
+        check(!c.ready(4)&&c.sustainedSeconds()==0,"invalid window breaks sustained evidence");
+        for(int i=24;i<36;i++)c.update(i,true,.9,.5);check(c.ready(4),"persistent positive after valid recovery");
+        c.reset();for(int i=0;i<11;i++)c.update(i,true,.9,.5);c.update(15,true,.9,.5);check(!c.ready(4)&&c.sustainedSeconds()==1,"gap breaks sustained evidence");
         System.out.println("AiSnoreCounter: "+checks+" assertions passed");
     }
 }
