@@ -24,7 +24,7 @@ def parse_args():
     p.add_argument("--threshold", type=float, default=.5)
     p.add_argument("--minimum", type=int, default=4)
     p.add_argument("--decay", type=int, default=20)
-    p.add_argument("--cooldown", type=int, default=60)
+    p.add_argument("--cooldown", type=int, default=5)
     p.add_argument("--exclude", action="append", default=[], metavar="START:END",
                    help="Half-open seconds [start,end) of known output/missing/contaminated data; repeatable")
     p.add_argument("--expect-at-least", type=int)
