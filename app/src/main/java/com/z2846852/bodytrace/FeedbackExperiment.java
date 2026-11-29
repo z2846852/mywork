@@ -14,6 +14,9 @@ final class FeedbackExperiment {
     private boolean observing;
     private double afterSum,baselineThreshold=Double.NaN;
     private long outcomeRevision;
+    private String decisionReason="";
+    synchronized String decisionReason(){return decisionReason;}
+    private SnoreFeedbackController.Settings blocked(String reason){decisionReason=reason;return null;}
     synchronized long outcomeRevision(){return outcomeRevision;}
     private String ladderKey="";
     private int ladderLevel,ladderLength;
@@ -235,6 +238,7 @@ final class FeedbackExperiment {
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
         if(now<lastEnd)return;
+        if(now-lastEnd>90000L){finish("incomplete");return;}
         if(screenOn||muted||!Double.isFinite(score)||gap){if(samples>0||screenOn||gap)finish("incomplete");return;}
         samples++;afterSum+=score;if(score>=pending.optDouble("threshold",.15))hits++;
         if(samples>=30)finish(FeedbackPolicy.observationResult(pending.optInt("baseline_seconds"),pending.optInt("baseline_snore_seconds"),samples,hits));
@@ -348,26 +352,30 @@ final class FeedbackExperiment {
         return out.toArray(new String[0]);
     }
     synchronized SnoreFeedbackController.Settings choose(SnoreFeedbackController.Settings s,long now,long enabledAt)throws Exception{
+        decisionReason="";
         if(began!=enabledAt){began=enabledAt;sessionCues=0;attempts=0;if(pending!=null)finish("incomplete");}
-        if(pending!=null){if(now-lastEnd>90000)finish("incomplete");else return null;}
-        if(!FeedbackPolicy.canStart(s.soundEnabled,s.vibrate,sessionCues,s.maxCues,now,lastEnd,System.currentTimeMillis()-enabledAt,s.delayMinutes*60000L)
-            ||!FeedbackPolicy.nightBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis()))return null;
-        if(("limited".equals(s.mode)||"stairs".equals(s.mode))&&attempts>=3)return null;
+        if(pending!=null){if(now-lastEnd>90000)finish("incomplete");else return blocked("observing");}
+        if(!s.soundEnabled&&!s.vibrate)return blocked("no_channel");
+        if(sessionCues>=s.maxCues||nightCount(prefs)>=s.maxCues)return blocked("night_limit");
+        if(System.currentTimeMillis()-enabledAt<s.delayMinutes*60000L)return blocked("sleep_delay");
+        if(now-lastEnd<60000||!FeedbackPolicy.nightBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis()))return blocked("cooldown");
+        if(("limited".equals(s.mode)||"stairs".equals(s.mode))&&attempts>=3)return blocked("retry_limit");
         SnoreFeedbackController.Settings x=SnoreFeedbackController.Settings.parse(s.json().toString());
         x.soundMax=Math.min(x.soundMax,prefs.getInt("soundLimit",100));
         x.vibrationMax=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
         x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
         x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
         if(x.soundMax==0||x.soundMsMax<150)x.soundEnabled=false;if(x.vibrationMax==0||x.vibrationMsMax<100)x.vibrate=false;
-        if(!x.soundEnabled&&!x.vibrate)return null;
+        if(!x.soundEnabled&&!x.vibrate)return blocked("user_limit_or_excluded");
         if("vibration_threshold".equals(s.mode)){
-            if(!x.vibrate||!FeedbackPolicy.thresholdBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis(),now-lastEnd)
-                    ||System.currentTimeMillis()-enabledAt<Math.max(30,s.delayMinutes)*60000L)return null;
-            // The caller's 300-second envelope gate already requires three
-            // AI-confirmed rises and a fresh one; do not require clustered hits.
+            if(!x.vibrate)return blocked("user_limit_or_excluded");
+            if(nightCount(prefs)>=Math.min(s.maxCues,8))return blocked("night_limit");
+            if(System.currentTimeMillis()-enabledAt<Math.max(30,s.delayMinutes)*60000L)return blocked("sleep_delay");
+            if(!FeedbackPolicy.thresholdBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis(),now-lastEnd))return blocked("threshold_cooldown");
+            // The caller already checked the versioned candidate gate.
             x.soundEnabled=false;
             int[][] ladder=FeedbackPolicy.vibrationLadder(x.vibrationMin,x.vibrationMax,x.vibrationMsMax);
-            if(ladder.length==0||prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return null;
+            if(ladder.length==0||prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return blocked("user_limit_or_excluded");
             String key=x.vibrationMin+":"+x.vibrationMax+":"+x.vibrationMsMax+":"+x.vibrationPattern+":"+x.vibrationCompatibility;
             if(!night().equals(prefs.getString("vth_night",""))||!key.equals(prefs.getString("vth_key",""))){
                 SharedPreferences.Editor reset=prefs.edit().putString("vth_night",night()).putString("vth_key",key)
@@ -375,7 +383,7 @@ final class FeedbackExperiment {
                 for(String k:prefs.getAll().keySet())if(k.startsWith("vth_ok_")||k.startsWith("vth_no_"))reset.remove(k);
                 if(!reset.commit())throw new IOException("阈值实验初始化失败");
             }
-            if(prefs.getInt("vth_upper_failures",0)>=2)return null;
+            if(prefs.getInt("vth_upper_failures",0)>=2)return blocked("threshold_upper_failure");
             ladderKey=key;ladderLength=ladder.length;ladderLevel=Math.max(0,Math.min(ladderLength-1,prefs.getInt("vth_level",0)));
             x.vibrationAmplitude=ladder[ladderLevel][0];x.vibrationMs=ladder[ladderLevel][1];
             return x;
@@ -395,7 +403,7 @@ final class FeedbackExperiment {
                     if(!prefs.getBoolean("deny_pair_"+key(p),false))options.add(p);
                 }
             }
-            if(options.isEmpty())return null;
+            if(options.isEmpty())return blocked("no_allowed_candidate");
             // Sample channel families first, then types; pure sound failure never bans a mixed family.
             ArrayList<JSONObject> family=new ArrayList<>();int familyIndex=trial%3;
             for(JSONObject o:options)if((o.optBoolean("soundEnabled")?o.optBoolean("vibrate")?1:0:2)==familyIndex)family.add(o);
@@ -436,8 +444,8 @@ final class FeedbackExperiment {
         x.volume=Math.max(1,FeedbackPolicy.cap(x.volume,x.soundMax,100));x.vibrationAmplitude=Math.max(1,FeedbackPolicy.cap(x.vibrationAmplitude,x.vibrationMax,100));
         if(x.soundMs>0)x.soundMs=Math.min(x.soundMs,x.soundMsMax);
         x.vibrationMs=Math.min(x.vibrationMs,x.vibrationMsMax);
-        if(x.soundEnabled&&prefs.getBoolean("deny_rhythm_"+x.soundRhythm,false))return null;
-        if(x.soundEnabled&&prefs.getBoolean("deny_sound_"+x.sound,false)||x.vibrate&&prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return null;
+        if(x.soundEnabled&&prefs.getBoolean("deny_rhythm_"+x.soundRhythm,false))return blocked("user_limit_or_excluded");
+        if(x.soundEnabled&&prefs.getBoolean("deny_sound_"+x.sound,false)||x.vibrate&&prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return blocked("user_limit_or_excluded");
         return x;
     }
     synchronized boolean begin(SnoreFeedbackController.Settings x,long now,String session)throws Exception{
