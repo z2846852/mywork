@@ -31,7 +31,7 @@ final class SnoreFeedbackController {
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
         boolean pauseOnScreen=true, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
-        String soundRhythm="single", soundRhythmPool="single,triplet,rising,falling,shortlong", trialId="";
+        String soundRhythm="single", soundRhythmPool="single,triplet,rising,falling,shortlong", trialId="", directProfile="";
 
         static Settings parse(String source) throws Exception {
             if (source == null || source.length() > 12000)
@@ -103,7 +103,7 @@ final class SnoreFeedbackController {
                 .put("repeat",repeat).put("decaySeconds",decaySeconds).put("vibrate",vibrate).put("soundEnabled",soundEnabled).put("vibrationCompatibility",vibrationCompatibility)
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
-                .put("trial_id",trialId).put("direct_gain_percent",directGainPercent).put("direct_repeats",directRepeats).put("actualSoundMs",actualSoundMs).put("actualVibrationMs",actualVibrationMs)
+                .put("trial_id",trialId).put("direct_profile",directProfile).put("direct_gain_percent",directGainPercent).put("direct_repeats",directRepeats).put("actualSoundMs",actualSoundMs).put("actualVibrationMs",actualVibrationMs)
                 .put("soundMin",soundMin).put("vibrationMin",vibrationMin).put("soundMsMax",soundMsMax).put("vibrationMsMax",vibrationMsMax).put("pauseOnScreen",pauseOnScreen).put("soundRhythmPool",soundRhythmPool)
                 .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues)
                 .put("delayMinutes",delayMinutes).put("mode",mode).put("directGain",directGain).put("directExtend",directExtend).put("soundPool",soundPool).put("vibrationPool",vibrationPool);
