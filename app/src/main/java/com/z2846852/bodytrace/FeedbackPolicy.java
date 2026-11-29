@@ -61,7 +61,7 @@ final class FeedbackPolicy {
         }
         synchronized void ensure(long arm,boolean enabled,String key,int initial,int cap){
             if(epoch==arm&&sweep==enabled&&profile.equals(key))return;
-            epoch=arm;sweep=enabled;profile=key;ceiling=Math.max(1,Math.min(100,cap));seed=Math.max(1,Math.min(ceiling,initial));trial="";played=lower=0;resetBout();
+            epoch=arm;sweep=enabled;profile=key;ceiling=Math.max(0,Math.min(100,cap));seed=Math.max(0,Math.min(ceiling,Math.max(1,initial)));trial="";played=lower=0;resetBout();
         }
         private void resetBout(){
             locked=rejected=manual=awaiting=blocked=boutActive=false;next=sweep?Math.min(seed,ceiling):ceiling;
@@ -69,7 +69,7 @@ final class FeedbackPolicy {
         }
         synchronized int next(){return next;}
         synchronized boolean locked(){return locked;}
-        synchronized boolean ready(){return !awaiting&&!blocked;}
+        synchronized boolean ready(){return ceiling>0&&!awaiting&&!blocked;}
         synchronized boolean canExtend(){return false;}
         synchronized void extended(long arm,String id){}
         synchronized boolean matches(long arm,String id){return epoch==arm&&!trial.isEmpty()&&trial.equals(id);}
@@ -112,7 +112,7 @@ final class FeedbackPolicy {
             if(!matches(arm,id))return -1;
             switch(action){
                 case "gain_too_strong":
-                    next=manual?Math.max(1,next-10):Math.max(1,Math.min(played-1,(played+lower)/2));
+                    next=played<=1?0:manual?Math.max(0,next-10):Math.max(1,Math.min(played-1,(played+lower)/2));
                     ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);manual=true;locked=true;rejected=true;blocked=true;break;
                 case "gain_too_weak":
                     next=Math.min(ceiling,(manual?next:played)+10);
