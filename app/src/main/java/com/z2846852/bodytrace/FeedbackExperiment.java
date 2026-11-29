@@ -231,25 +231,26 @@ final class FeedbackExperiment {
     }
     synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn)throws Exception{
         boolean gap=last>=0&&second!=last+1;last=second;
-        if(gap||muted||screenOn||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0)baseline.clear();
+        if(gap||muted||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0)baseline.clear();
         baselineThreshold=threshold;
-        if(!muted&&!screenOn&&Double.isFinite(score)){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
+        if(!muted&&Double.isFinite(score)){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
         if(pending==null||!observing)return;
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
         if(now<lastEnd)return;
         if(now-lastEnd>90000L){finish("incomplete");return;}
-        if(screenOn||muted||!Double.isFinite(score)||gap){if(samples>0||screenOn||gap)finish("incomplete");return;}
-        samples++;afterSum+=score;if(score>=pending.optDouble("threshold",.15))hits++;
-        if(samples>=30)finish(FeedbackPolicy.observationResult(pending.optInt("baseline_seconds"),pending.optInt("baseline_snore_seconds"),samples,hits));
+        // Direct feedback: a fresh positive after washout means recurrence; do not wait 30 seconds to respond.
+        // Missing audio is never silence and never a reason to increase volume.
+        if(muted||!Double.isFinite(score)||gap){if(samples>0)finish("incomplete");return;}
+        samples++;afterSum+=score;
+        if(score>=pending.optDouble("threshold",.5)){hits++;finish("continued");return;}
+        if(samples>=30)finish("stopped");
     }
     synchronized boolean hasPending(){return pending!=null;}
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
     static synchronized String directBudgetReason(Context c,int max){
         SharedPreferences p=prefs(c);
-        if(nightCount(p)>=Math.min(12,max))return "night_limit";
-        long last=p.getLong("lastTrialWall",0);
-        if(last!=0&&System.currentTimeMillis()-last<60000)return "cooldown";
+        if(nightCount(p)>=max)return "night_limit";
         return "";
     }
     static synchronized boolean directAllowed(Context c,int max){
@@ -303,10 +304,7 @@ final class FeedbackExperiment {
                 int n=prefs.getInt(k,0)+1;ed.putInt(k,n);
                 // Observed acoustic response is not proof of efficacy or comfort.
                 // Only repeat observations influence a conservative next-night starting point.
-                if("stopped".equals(result)&&n>=2)
-                    ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),Math.max(1,gain-10)));
-                if("continued".equals(result)&&gain<=prefs.getInt("direct_seed_"+profile,10))
-                    ed.putInt("direct_seed_"+profile,Math.max(1,gain-10));
+                if("stopped".equals(result))ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),gain));
             }
         }
         if(!ed.commit())throw new IOException("实验统计保存失败");
@@ -450,8 +448,8 @@ final class FeedbackExperiment {
     }
     synchronized boolean begin(SnoreFeedbackController.Settings x,long now,String session)throws Exception{
         if(pending!=null)return false;
-        int trial=prefs.getInt("trials",0);boolean control=(("direct".equals(x.mode)&&x.directGain)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("control".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(3)==0)||("adaptive".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("vibration_threshold".equals(x.mode)&&prefs.getInt("vth_trials",0)%4==3);
-        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",2);
+        int trial=prefs.getInt("trials",0);boolean control=false; // every accepted direct trigger plays the selected cue
+        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",3);
         if("vibration_threshold".equals(x.mode))pending.put("ladder_key",ladderKey).put("ladder_level",ladderLevel).put("ladder_length",ladderLength);
         double sum=0;int beforeHits=0;for(double value:baseline){sum+=value;if(value>=x.threshold)beforeHits++;}
         pending.put("baseline_seconds",baseline.size()).put("baseline_snore_seconds",beforeHits).put("baseline_mean_score",baseline.isEmpty()?0:sum/baseline.size());
