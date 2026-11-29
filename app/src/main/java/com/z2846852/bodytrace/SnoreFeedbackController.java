@@ -99,7 +99,7 @@ final class SnoreFeedbackController {
         private static String choice(String x,String fallback,String... values){for(String v:values)if(v.equals(x))return v;return fallback;}
         JSONObject json() throws Exception {
             return new JSONObject().put("sound",sound).put("volume",volume)
-                .put("ai_curve_version",1).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
+                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",2).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
                 .put("repeat",repeat).put("decaySeconds",decaySeconds).put("vibrate",vibrate).put("soundEnabled",soundEnabled).put("vibrationCompatibility",vibrationCompatibility)
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
