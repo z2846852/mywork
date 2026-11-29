@@ -203,6 +203,11 @@ public final class FeedbackPolicyTest {
         gains.started(13,"x",20);gains.adjust(13,"x","gain_too_strong");
         gains.outcome(13,"x","stopped",30,0);
         check(!gains.ready(),"quiet outcome cannot override explicit rejection");
+        gains.ensure(14,true,"rejected",10,0);
+        check(!gains.ready()&&gains.next()==0,"persisted exclusion blocks all output");
+        gains.ensure(15,true,"minimum",1,1);
+        gains.started(15,"min",1);
+        check(gains.adjust(15,"min","gain_too_strong")==0&&!gains.ready(),"minimum rejection disables configuration");
         System.out.println("FeedbackPolicy checks passed");
     }
 }
