@@ -28,6 +28,8 @@ final class FeedbackExperiment {
         return new JSONObject().put("trials",p.getInt("trials",0)).put("observed",p.getInt("observed",0))
             .put("stopped",p.getInt("stopped",0)).put("controls",p.getInt("controls",0))
             .put("controlStopped",p.getInt("controlStopped",0)).put("controlObserved",p.getInt("controlObserved",0))
+            .put("reduced",p.getInt("stimulus_result_reduced",0)).put("controlReduced",p.getInt("control_result_reduced",0))
+            .put("planned",p.getInt("trials",0)).put("outputExecuted",p.getInt("outputExecuted",0)).put("outputFailed",p.getInt("outputFailed",0))
             .put("soundLimit",p.getInt("soundLimit",100)).put("vibrationLimit",p.getInt("vibrationLimit",100))
             .put("last",new JSONObject(p.getString("last","{}"))).put("excluded",excluded(p))
             .put("channels",channels(p)).put("nightCount",nightCount(p))
@@ -119,7 +121,7 @@ final class FeedbackExperiment {
         }
         if(!edit.commit())throw new IOException("自报状态保存失败");
         int next=-1;
-        if(adjustable&&!kind.equals("awake_unsure"))next=SleepRecorderService.reportDirectGain(trial,gainAction?kind:"gain_hold");
+        if(adjustable&&gainAction)next=SleepRecorderService.reportDirectGain(trial,kind);
         if(next>0){
             JSONObject adjustment=new JSONObject().put("kind","gain_adjustment").put("session_id",session).put("trial_id",trial).put("time_ms",now).put("reason",kind).put("next_gain",next);
             append(c,adjustment);
@@ -219,16 +221,16 @@ final class FeedbackExperiment {
     }
     synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn)throws Exception{
         boolean gap=last>=0&&second!=last+1;last=second;
-        if(gap||muted||screenOn)baseline.clear();
-        if(!muted&&!screenOn){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
+        if(gap||muted||screenOn||!Double.isFinite(score))baseline.clear();
+        if(!muted&&!screenOn&&Double.isFinite(score)){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
         if(pending==null||!observing)return;
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(now<lastEnd)return;
-        if(muted){if(("vibration_threshold".equals(pending.optString("mode"))||"direct".equals(pending.optString("mode")))&&samples>0)finish("incomplete");return;}
-        if(gap&&(samples>0||"vibration_threshold".equals(pending.optString("mode")))){finish("incomplete");return;}
+        if(screenOn||muted||!Double.isFinite(score)||gap){if(samples>0||screenOn||gap)finish("incomplete");return;}
         samples++;afterSum+=score;if(score>=pending.optDouble("threshold",.15))hits++;
-        if(samples>=30)finish(FeedbackPolicy.reduced(samples,hits)?"stopped":"continued");
+        if(samples>=30)finish(FeedbackPolicy.observationResult(pending.optInt("baseline_seconds"),pending.optInt("baseline_snore_seconds"),samples,hits));
     }
+    synchronized boolean hasPending(){return pending!=null;}
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
     static synchronized String directBudgetReason(Context c,int max){
         SharedPreferences p=prefs(c);
@@ -253,7 +255,7 @@ final class FeedbackExperiment {
                 ed.putString("vth_last",new JSONObject().put("level",level+1).put("result",result).put("control",control)
                     .put("screen_on",screen).put("amplitude",pending.optInt("vibrationAmplitude")).put("duration_ms",pending.optInt("actualVibrationMs"))
                     .put("valid_seconds",samples).put("snore_seconds",hits).toString());
-                if(!control&&!"incomplete".equals(result)){
+                if(!control&&("stopped".equals(result)||"continued".equals(result))){
                     boolean stopped="stopped".equals(result);
                     String count=(stopped?"vth_ok_":"vth_no_")+level;
                     ed.putInt(count,prefs.getInt(count,0)+1);
@@ -263,6 +265,8 @@ final class FeedbackExperiment {
             }
         }
         if(!"incomplete".equals(result)){
+            String resultKey=(control?"control_result_":"stimulus_result_")+result;
+            ed.putInt(resultKey,prefs.getInt(resultKey,0)+1);
             String observed=control?"controlObserved":"observed",stopped=control?"controlStopped":"stopped";
             ed.putInt(observed,prefs.getInt(observed,0)+1);
             if("stopped".equals(result))ed.putInt(stopped,prefs.getInt(stopped,0)+1);
@@ -287,9 +291,26 @@ final class FeedbackExperiment {
                 .put("control",control).put("valid_seconds",samples).put("snore_seconds",hits).put("screen_on",pending.optBoolean("screen_on_during_observation")));}
             catch(Exception ex){android.util.Log.w("SleepFeedback","session outcome journal",ex);}
         }
-        if("direct".equals(pending.optString("mode")))
+        if("direct".equals(pending.optString("mode"))&&!control)
             SleepRecorderService.directOutcome(pending.optString("id"),result,samples,hits);
         outcomeRevision++;pending=null;observing=false;samples=hits=0;afterSum=0;
+    }
+    // Every automatic path uses the same final constraints, including direct and threshold modes.
+    synchronized boolean enforceLimits(SnoreFeedbackController.Settings x)throws Exception{
+        int soundCap=Math.min(x.soundMax,prefs.getInt("soundLimit",100));
+        int vibCap=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
+        x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
+        x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
+        if(x.soundEnabled){
+            if(soundCap<1||x.soundMsMax<150||prefs.getBoolean("deny_sound_"+x.sound,false)||prefs.getBoolean("deny_rhythm_"+x.soundRhythm,false))return false;
+            if(compatibleRhythms(x.sound,new String[]{x.soundRhythm},x.soundMsMax).length==0)return false;
+            x.volume=Math.min(x.volume,soundCap);if(x.soundMs>0)x.soundMs=Math.min(x.soundMs,x.soundMsMax);
+        }
+        if(x.vibrate){
+            if(vibCap<1||x.vibrationMsMax<100||prefs.getBoolean("deny_vib_"+x.vibrationPattern,false))return false;
+            x.vibrationAmplitude=Math.min(x.vibrationAmplitude,vibCap);x.vibrationMs=Math.min(x.vibrationMs,x.vibrationMsMax);
+        }
+        return (x.soundEnabled||x.vibrate)&&!prefs.getBoolean("deny_pair_"+key(x.json()),false);
     }
     private String[] compatibleRhythms(String sound,String[] rhythms,int limit){
         long clipMs=0;
@@ -396,7 +417,7 @@ final class FeedbackExperiment {
     }
     synchronized boolean begin(SnoreFeedbackController.Settings x,long now,String session)throws Exception{
         if(pending!=null)return false;
-        int trial=prefs.getInt("trials",0);boolean control=("control".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(3)==0)||("adaptive".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("vibration_threshold".equals(x.mode)&&prefs.getInt("vth_trials",0)%4==3);
+        int trial=prefs.getInt("trials",0);boolean control=(("direct".equals(x.mode)&&x.directGain)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("control".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(3)==0)||("adaptive".equals(x.mode)&&java.util.concurrent.ThreadLocalRandom.current().nextInt(5)==0)||("vibration_threshold".equals(x.mode)&&prefs.getInt("vth_trials",0)%4==3);
         pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control);
         if("vibration_threshold".equals(x.mode))pending.put("ladder_key",ladderKey).put("ladder_level",ladderLevel).put("ladder_length",ladderLength);
         double sum=0;int beforeHits=0;for(double value:baseline){sum+=value;if(value>=x.threshold)beforeHits++;}
@@ -418,7 +439,8 @@ final class FeedbackExperiment {
     }
     synchronized void executed(boolean ok)throws Exception{
         if(pending==null)return;
-        if(!ok){finish("incomplete");return;}
+        if(!ok){if(!pending.optBoolean("control")&&!prefs.edit().putInt("outputFailed",prefs.getInt("outputFailed",0)+1).commit())throw new IOException("失败次数保存失败");append(c,new JSONObject().put("kind","execution_failed").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis()));finish("incomplete");return;}
+        if(!pending.optBoolean("control")&&!prefs.edit().putInt("outputExecuted",prefs.getInt("outputExecuted",0)+1).commit())throw new IOException("执行次数保存失败");
         lastEnd=android.os.SystemClock.elapsedRealtime()+1500;observing=true;
         if(!pending.optBoolean("control")&&!prefs.edit().putString("last",pending.toString()).commit())throw new IOException("最近实验保存失败");
         append(c,new JSONObject().put("kind","executed").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis()).put("control",pending.optBoolean("control")));
