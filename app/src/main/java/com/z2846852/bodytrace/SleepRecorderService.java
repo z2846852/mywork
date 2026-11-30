@@ -129,6 +129,7 @@ public final class SleepRecorderService extends Service {
                 .put("offset_ms",Math.max(0,elapsed-recordingOriginElapsed))
                 .put("time_ms",System.currentTimeMillis());
             if(Double.isFinite(score))event.put("score",score);
+            if("feedback_on".equals(kind))event.put("media_volume",SnoreFeedbackController.mediaVolumeStatus(context));
             if(settings!=null)event.put("sound",settings.sound).put("volume",settings.volume)
                 .put("vibration",settings.vibrate).put("sound_enabled",settings.soundEnabled)
                 .put("parameters",settings.json()).put("threshold",settings.threshold)
@@ -226,7 +227,7 @@ public final class SleepRecorderService extends Service {
             .put("active",feedbackEnabled&&microphoneActive)
             .put("microphone_active",microphoneActive)
             .put("monitor_only",microphoneActive&&!isRecording())
-            .put("recording",isRecording())
+            .put("recording",isRecording()).put("media_volume",SnoreFeedbackController.mediaVolumeStatus(c))
             .put("settings",SnoreFeedbackController.Settings.load(c).json()).put("experiment",FeedbackExperiment.summary(c)).put("clips",CueLibrary.list(c)).put("vibration_clips",VibrationLibrary.list(c)).put("vibration_hardware",SnoreFeedbackController.vibrationHardware(c))
             .put("inference_state",inferenceState).put("inference_error",inferenceError)
             .put("inferred_windows",inferredWindows).put("dropped_windows",droppedWindows)
@@ -533,7 +534,7 @@ public final class SleepRecorderService extends Service {
                 countTriggerDiagnostic(diagnosticSession,diagnosticReason,snoreTriggerCount);
                 String limitReason=armed&&("night_limit".equals(diagnosticReason)||"awaiting_quiet".equals(diagnosticReason)||"profile_excluded".equals(diagnosticReason))?diagnosticReason:"";
                 if(!limitReason.isEmpty()&&!limitReason.equals(lastLimitReason))trialRecordingEvent(this,diagnosticSession,"feedback_"+limitReason,score,settings,block.second,0);
-                lastLimitReason=limitReason;
+                if(!limitReason.isEmpty()||!readyToTrigger)lastLimitReason=limitReason;
                 broadcast(new JSONObject().put("type","sleep_feedback_score")
                     .put("second",block.second).put("score",score)
                     .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("envelope_count",snoreEnvelopeCount).put("trigger_required",4).put("direct_followup",followup).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
@@ -554,8 +555,9 @@ public final class SleepRecorderService extends Service {
                     selected.vibrationAmplitude=vibrationCap;
                      selected.speechBoost=settings.speechBoost&&FeedbackExperiment.prefs(this).getInt("soundLimit",100)==100&&FeedbackExperiment.prefs(this).getInt("direct_cap_"+profile,100)==100;
                      try{selected.appVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
-                    if(!experiment.enforceLimits(selected)){triggerReason="用户设置的素材或强度上限阻止播报";replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"user_limit_or_excluded");sendFeedbackStatus();continue;}
-                    replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"trial_planned");
+                    if(!experiment.enforceLimits(selected)){triggerReason="用户设置的素材或强度上限阻止播报";replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"user_limit_or_excluded");if(!"user_limit_or_excluded".equals(lastLimitReason))trialRecordingEvent(this,diagnosticSession,"feedback_user_limit_or_excluded",score,selected,block.second,0);lastLimitReason="user_limit_or_excluded";sendFeedbackStatus();continue;}
+                    lastLimitReason="";
+                     replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"trial_planned");
                     triggerReason="触发成功，正在输出";
                     previousCue=now;snoreTrigger.consume();envelopeTrigger.consume();snoreTriggerCount=0;snoreEnvelopeCount=0;
                     experiment.begin(selected,now,diagnosticSession);

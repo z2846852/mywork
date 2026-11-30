@@ -48,7 +48,7 @@ final class SnoreFeedbackController {
             s.volume = json.optInt("volume", 20);
             s.threshold = json.optInt("ai_curve_version",0)==1?json.optDouble("threshold",0.50):0.50;
             s.minimum = json.optInt("trigger_window_seconds",0)==FeedbackPolicy.SNORE_WINDOW_SECONDS?Math.max(3,json.optInt("trigger_episodes",4)):4;
-            s.repeat = Math.max(15,json.optInt("repeat",15));
+            s.repeat = json.optInt("repeat",15);
             s.decaySeconds=AiSnoreCounter.clampDecay(json.optInt("decaySeconds",AiSnoreCounter.DEFAULT_DECAY_SECONDS));
             s.vibrate = json.optBoolean("vibrate", false);
             s.vibrationCompatibility=json.optBoolean("vibrationCompatibility",false);
@@ -147,6 +147,22 @@ final class SnoreFeedbackController {
             result[i]=(short)(pcm[i]*gain*env);
         }
         return result;
+    }
+    static JSONObject mediaVolumeStatus(Context context){
+        int current=-1,max=-1;
+        try{
+            android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+            if(audio!=null){current=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);}
+        }catch(Exception ignored){}
+        JSONObject result=new JSONObject();
+        try{result.put("current",current).put("max",max).put("percent",FeedbackPolicy.mediaVolumePercent(current,max)).put("at_max",max>0&&current==max);}catch(Exception ignored){}
+        return result;
+    }
+    static String mediaVolumeMessage(JSONObject state){
+        int percent=state.optInt("percent",-1);
+        String level=percent<0?"无法读取系统媒体音量，请手动检查。":"当前系统媒体音量 "+percent+"%（"+state.optInt("current")+"/"+state.optInt("max")+"）。";
+        return level+(state.optBoolean("at_max")?" 已达到100%。":" 使用手机外放时，可将系统媒体音量调到100%，再用APP内音量控制提示强度。")
+            +"\n请先清醒试听，确保声音舒适；佩戴耳机时不要调至100%。不会自动修改系统音量，仍可选择继续。";
     }
     static Vibrator getVibrator(Context context){
         if(android.os.Build.VERSION.SDK_INT>=31){

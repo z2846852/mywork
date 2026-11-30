@@ -10,18 +10,13 @@ final class FeedbackExperiment {
     private final Context c;
     private final SharedPreferences prefs;
     private JSONObject pending;
-    private int samples, hits, quiet, attempts, sessionCues;
+    private int samples, hits;
     private boolean observing;
     private double afterSum,baselineThreshold=Double.NaN;
     private long outcomeRevision;
-    private String decisionReason="";
-    synchronized String decisionReason(){return decisionReason;}
-    private SnoreFeedbackController.Settings blocked(String reason){decisionReason=reason;return null;}
     synchronized long outcomeRevision(){return outcomeRevision;}
-    private String ladderKey="";
-    private int ladderLevel,ladderLength;
     private final ArrayDeque<Double> baseline=new ArrayDeque<>();
-    private long last=-1, lastEnd, began;
+    private long last=-1, lastEnd;
     FeedbackExperiment(Context c){this.c=c;this.prefs=c.getSharedPreferences(PREF,0);}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREF,0);}
     private static String night(){return java.time.LocalDateTime.now().minusHours(12).toLocalDate().toString();}
@@ -224,17 +219,11 @@ final class FeedbackExperiment {
         append(c,note);if(!edit.commit())throw new IOException("排除规则保存失败");
     }
     static String key(JSONObject e){return (e.optBoolean("soundEnabled")?e.optString("sound"):"off")+"|"+(e.optBoolean("vibrate")?e.optString("vibrationPattern"):"off");}
-    private String[] pool(String raw,String fallback,String prefix){
-        ArrayList<String> out=new ArrayList<>();
-        for(String v:raw.split(","))if(!v.isEmpty()&&!v.equals("__none__")&&!prefs.getBoolean(prefix+v,false)&&(!CueLibrary.validId(v)||CueLibrary.file(c,v).isFile()))out.add(v);
-        if(out.isEmpty()&&raw.isEmpty()&&!prefs.getBoolean(prefix+fallback,false))out.add(fallback);
-        return out.toArray(new String[0]);
-    }
     synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn)throws Exception{
         boolean gap=last>=0&&second!=last+1;last=second;
         if(gap||muted||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0)baseline.clear();
         baselineThreshold=threshold;
-        if(!muted&&Double.isFinite(score)){if(score<threshold)quiet++;else quiet=0;if(quiet>=10)attempts=0;baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
+        if(!muted&&Double.isFinite(score)){baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
         if(pending==null||!observing)return;
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
@@ -257,7 +246,6 @@ final class FeedbackExperiment {
     static synchronized boolean directAllowed(Context c,int max){
         return directBudgetReason(c,max).isEmpty();
     }
-    synchronized boolean observingThreshold(){return pending!=null&&"vibration_threshold".equals(pending.optString("mode"));}
     private void finish(String result)throws Exception{
         JSONObject e=new JSONObject().put("kind","outcome").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis())
             .put("result",result).put("valid_seconds",samples).put("snore_seconds",hits).put("mean_score",samples>0?afterSum/samples:0).put("settings",pending);
@@ -325,7 +313,7 @@ final class FeedbackExperiment {
         return x.soundEnabled+":"+x.vibrate+":"+x.sound+":"+x.soundRhythm+":"+x.volume+":"+x.soundMs+":"+x.soundMax+":"+x.soundMsMax+":"+x.vibrationPattern+":"+x.vibrationAmplitude+":"+x.vibrationMs+":"+x.vibrationMax+":"+x.vibrationMsMax+":"+x.vibrationCompatibility+":"+x.threshold+":"+x.directGain;
     }
     synchronized boolean enforceLimits(SnoreFeedbackController.Settings x)throws Exception{
-        int soundCap="direct".equals(x.mode)?prefs.getInt("soundLimit",100):Math.min(x.soundMax,prefs.getInt("soundLimit",100));
+        int soundCap=prefs.getInt("soundLimit",100);
         int vibCap=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
         x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
         x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
@@ -350,111 +338,14 @@ final class FeedbackExperiment {
         for(String rhythm:rhythms)if(FeedbackPolicy.rhythmFits(rhythm,clipMs,limit))out.add(rhythm);
         return out.toArray(new String[0]);
     }
-    synchronized SnoreFeedbackController.Settings choose(SnoreFeedbackController.Settings s,long now,long enabledAt)throws Exception{
-        decisionReason="";
-        if(began!=enabledAt){began=enabledAt;sessionCues=0;attempts=0;if(pending!=null)finish("incomplete");}
-        if(pending!=null){if(now-lastEnd>90000)finish("incomplete");else return blocked("observing");}
-        if(!s.soundEnabled&&!s.vibrate)return blocked("no_channel");
-        if(sessionCues>=s.maxCues||nightCount(prefs)>=s.maxCues)return blocked("night_limit");
-        if(System.currentTimeMillis()-enabledAt<s.delayMinutes*60000L)return blocked("sleep_delay");
-        if(now-lastEnd<60000||!FeedbackPolicy.nightBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis()))return blocked("cooldown");
-        if(("limited".equals(s.mode)||"stairs".equals(s.mode))&&attempts>=3)return blocked("retry_limit");
-        SnoreFeedbackController.Settings x=SnoreFeedbackController.Settings.parse(s.json().toString());
-        x.soundMax=Math.min(x.soundMax,prefs.getInt("soundLimit",100));
-        x.vibrationMax=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
-        x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
-        x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
-        if(x.soundMax==0||x.soundMsMax<150)x.soundEnabled=false;if(x.vibrationMax==0||x.vibrationMsMax<100)x.vibrate=false;
-        if(!x.soundEnabled&&!x.vibrate)return blocked("user_limit_or_excluded");
-        if("vibration_threshold".equals(s.mode)){
-            if(!x.vibrate)return blocked("user_limit_or_excluded");
-            if(nightCount(prefs)>=Math.min(s.maxCues,8))return blocked("night_limit");
-            if(System.currentTimeMillis()-enabledAt<Math.max(30,s.delayMinutes)*60000L)return blocked("sleep_delay");
-            if(!FeedbackPolicy.thresholdBudget(nightCount(prefs),s.maxCues,prefs.getLong("lastTrialWall",0),System.currentTimeMillis(),now-lastEnd))return blocked("threshold_cooldown");
-            // The caller already checked the versioned candidate gate.
-            x.soundEnabled=false;
-            int[][] ladder=FeedbackPolicy.vibrationLadder(x.vibrationMin,x.vibrationMax,x.vibrationMsMax);
-            if(ladder.length==0||prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return blocked("user_limit_or_excluded");
-            String key=x.vibrationMin+":"+x.vibrationMax+":"+x.vibrationMsMax+":"+x.vibrationPattern+":"+x.vibrationCompatibility;
-            if(!night().equals(prefs.getString("vth_night",""))||!key.equals(prefs.getString("vth_key",""))){
-                SharedPreferences.Editor reset=prefs.edit().putString("vth_night",night()).putString("vth_key",key)
-                    .putInt("vth_level",0).putInt("vth_length",ladder.length).putInt("vth_upper_failures",0).putInt("vth_trials",0).remove("vth_last");
-                for(String k:prefs.getAll().keySet())if(k.startsWith("vth_ok_")||k.startsWith("vth_no_"))reset.remove(k);
-                if(!reset.commit())throw new IOException("阈值实验初始化失败");
-            }
-            if(prefs.getInt("vth_upper_failures",0)>=2)return blocked("threshold_upper_failure");
-            ladderKey=key;ladderLength=ladder.length;ladderLevel=Math.max(0,Math.min(ladderLength-1,prefs.getInt("vth_level",0)));
-            x.vibrationAmplitude=ladder[ladderLevel][0];x.vibrationMs=ladder[ladderLevel][1];
-            return x;
-        }
-        int trial=prefs.getInt("trials",0);
-        if("explore".equals(s.mode)||"adaptive".equals(s.mode)){
-            String[] sounds=pool(s.soundPool,s.sound,"deny_sound_"),vibs=pool(s.vibrationPool,s.vibrationPattern,"deny_vib_"),rhythms=pool(s.soundRhythmPool,s.soundRhythm,"deny_rhythm_");
-            ArrayList<String> usableSounds=new ArrayList<>();
-            for(String sound:sounds)if(compatibleRhythms(sound,rhythms,x.soundMsMax).length>0)usableSounds.add(sound);
-            sounds=usableSounds.toArray(new String[0]);
-            ArrayList<JSONObject> options=new ArrayList<>();
-            for(int channel=0;channel<3;channel++){
-                boolean a=channel!=2,b=channel!=0;
-                if(a&&!x.soundEnabled||b&&!x.vibrate)continue;
-                for(String sound:a?sounds:new String[]{"soft"})for(String vib:b?vibs:new String[]{"triplet"}){
-                    JSONObject p=new JSONObject().put("soundEnabled",a).put("vibrate",b).put("sound",sound).put("vibrationPattern",vib);
-                    if(!prefs.getBoolean("deny_pair_"+key(p),false))options.add(p);
-                }
-            }
-            if(options.isEmpty())return blocked("no_allowed_candidate");
-            // Sample channel families first, then types; pure sound failure never bans a mixed family.
-            ArrayList<JSONObject> family=new ArrayList<>();int familyIndex=trial%3;
-            for(JSONObject o:options)if((o.optBoolean("soundEnabled")?o.optBoolean("vibrate")?1:0:2)==familyIndex)family.add(o);
-            if(family.isEmpty())family=options;
-            JSONObject pick=family.get((trial/3)%family.size());
-            if("adaptive".equals(s.mode)&&trial%5!=0){
-                ArrayList<JSONObject> ranked=new ArrayList<>();
-                for(JSONObject o:options){String k=key(o);int n=prefs.getInt("n_"+k,0),ok=prefs.getInt("ok_"+k,0);if(n>=1&&ok>0)ranked.add(o);}
-                ranked.sort((a,b)->Double.compare(FeedbackPolicy.rank(prefs.getInt("ok_"+key(b),0),prefs.getInt("n_"+key(b),0),prefs.getInt("accept_"+key(b),0)),FeedbackPolicy.rank(prefs.getInt("ok_"+key(a),0),prefs.getInt("n_"+key(a),0),prefs.getInt("accept_"+key(a),0))));
-                if(!ranked.isEmpty())pick=ranked.get(trial%Math.min(3,ranked.size()));
-            }
-            x.soundEnabled=pick.optBoolean("soundEnabled");x.vibrate=pick.optBoolean("vibrate");x.sound=pick.optString("sound");x.vibrationPattern=pick.optString("vibrationPattern");
-            int step=(trial/3)%3,vstep=(trial/9+step)%3;
-            x.volume=FeedbackPolicy.coarseRange(x.soundMin,x.soundMax,step);x.vibrationAmplitude=FeedbackPolicy.coarseRange(x.vibrationMin,x.vibrationMax,vstep);
-            x.vibrationMs=new int[]{200,500,1000}[vstep];x.soundMs=new int[]{300,800,1500}[step];
-            String[] feasible=x.soundEnabled?compatibleRhythms(x.sound,rhythms,x.soundMsMax):new String[]{"single"};
-            x.soundRhythm=feasible[(trial/3)%feasible.length];
-            if("adaptive".equals(s.mode)&&trial%5!=0){
-                JSONObject best=new JSONObject(prefs.getString("best_"+key(pick),"{}"));
-                x.volume=best.optInt("volume",x.volume);x.vibrationAmplitude=best.optInt("vibrationAmplitude",x.vibrationAmplitude);
-                x.vibrationMs=best.optInt("vibrationMs",x.vibrationMs);x.soundMs=best.optInt("soundMs",x.soundMs);
-                String bestRhythm=best.optString("soundRhythm",x.soundRhythm);
-                if(Arrays.asList(feasible).contains(bestRhythm))x.soundRhythm=bestRhythm;
-                // Coordinate refinement: alter only one actuator at a time.
-                if(trial%5==1){if(x.soundEnabled)x.volume=Math.max(1,x.volume-5);else x.vibrationAmplitude=Math.max(1,x.vibrationAmplitude-5);}
-                if(trial%5==2&&x.vibrate)x.vibrationAmplitude=Math.max(x.vibrationMin,x.vibrationAmplitude-5);
-                if(trial%5==3&&x.soundEnabled&&!CueLibrary.validId(x.sound))x.soundMs=Math.max(150,x.soundMs-200);
-                if(trial%5==4&&x.vibrate)x.vibrationMs=Math.max(100,x.vibrationMs-100);
-            }
-            // All selected clips already fit the learned duration bound.
-            if(x.soundEnabled&&CueLibrary.validId(x.sound))x.soundMs=0;
-            else if(x.soundEnabled&&!"single".equals(x.soundRhythm)&&x.soundMs>0)x.soundMs=Math.max(180,x.soundMs);
-            x.volume=Math.max(Math.min(x.soundMin,x.soundMax),x.volume);
-            x.vibrationAmplitude=Math.max(Math.min(x.vibrationMin,x.vibrationMax),x.vibrationAmplitude);
-        }else if("stairs".equals(s.mode)){
-            x.volume=Math.max(1,x.volume*(attempts+1)/3);x.vibrationAmplitude=Math.max(1,x.vibrationAmplitude*(attempts+1)/3);
-        }
-        x.volume=Math.max(1,FeedbackPolicy.cap(x.volume,x.soundMax,100));x.vibrationAmplitude=Math.max(1,FeedbackPolicy.cap(x.vibrationAmplitude,x.vibrationMax,100));
-        if(x.soundMs>0)x.soundMs=Math.min(x.soundMs,x.soundMsMax);
-        x.vibrationMs=Math.min(x.vibrationMs,x.vibrationMsMax);
-        if(x.soundEnabled&&prefs.getBoolean("deny_rhythm_"+x.soundRhythm,false))return blocked("user_limit_or_excluded");
-        if(x.soundEnabled&&prefs.getBoolean("deny_sound_"+x.sound,false)||x.vibrate&&prefs.getBoolean("deny_vib_"+x.vibrationPattern,false)||prefs.getBoolean("deny_pair_"+key(x.json()),false))return blocked("user_limit_or_excluded");
-        return x;
-    }
     synchronized boolean begin(SnoreFeedbackController.Settings x,long now,String session)throws Exception{
         if(pending!=null)return false;
+        if(!"direct".equals(x.mode))throw new IllegalArgumentException("仅支持录音自动反馈流程");
         int trial=prefs.getInt("trials",0);boolean control=false; // every accepted direct trigger plays the selected cue
         pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",3);
-        if("vibration_threshold".equals(x.mode))pending.put("ladder_key",ladderKey).put("ladder_level",ladderLevel).put("ladder_length",ladderLength);
         double sum=0;int beforeHits=0;for(double value:baseline){sum+=value;if(value>=x.threshold)beforeHits++;}
         pending.put("baseline_seconds",baseline.size()).put("baseline_snore_seconds",beforeHits).put("baseline_mean_score",baseline.isEmpty()?0:sum/baseline.size());
-        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;observing=false;sessionCues++;attempts++;lastEnd=now+6000;
+        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;observing=false;lastEnd=now+6000;
         append(c,pending);
         SharedPreferences.Editor progress=prefs.edit().putInt("trials",trial+1).putInt("controls",prefs.getInt("controls",0)+(control?1:0)).putString("night",night()).putInt("nightCount",nightCount(prefs)+1).putLong("lastTrialWall",System.currentTimeMillis());
         if("vibration_threshold".equals(x.mode))progress.putInt("vth_trials",prefs.getInt("vth_trials",0)+1);

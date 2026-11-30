@@ -3,7 +3,8 @@ public final class FeedbackPolicyTest {
     private static void check(boolean b,String msg){if(!b)throw new AssertionError(msg);}
     public static void main(String[] args){
         check(FeedbackPolicy.directNightAllowed(904,0)&&!FeedbackPolicy.directNightAllowed(8,8),"direct total cap optional; explicit cap retained");
-        check(FeedbackPolicy.directNightLimit(0,8)==0&&FeedbackPolicy.directNightLimit(0,12)==0&&FeedbackPolicy.directNightLimit(4,8)==8&&FeedbackPolicy.directNightLimit(0,20)==20,"legacy default migration; explicit new cap retained");
+        check(FeedbackPolicy.directNightLimit(0,8)==0&&FeedbackPolicy.directNightLimit(0,12)==0&&FeedbackPolicy.directNightLimit(4,8)==8&&FeedbackPolicy.directNightLimit(0,20)==0&&FeedbackPolicy.directNightLimit(4,20)==20,"legacy default migration; explicit new cap retained");
+        check(FeedbackPolicy.mediaVolumePercent(0,15)==0&&FeedbackPolicy.mediaVolumePercent(7,15)==46&&FeedbackPolicy.mediaVolumePercent(14,15)==93&&FeedbackPolicy.mediaVolumePercent(15,15)==100&&FeedbackPolicy.mediaVolumePercent(-1,15)==-1&&FeedbackPolicy.mediaVolumePercent(1,0)==-1&&FeedbackPolicy.mediaVolumePercent(16,15)==-1,"media stream percent and unknown states");
         check(FeedbackPolicy.directSoundCap(100,100)==100&&FeedbackPolicy.directSoundCap(100,35)==35&&FeedbackPolicy.directSoundCap(40,0)==0,"single volume cap honors manual rejection");
         FeedbackPolicy.DirectGainState replay=new FeedbackPolicy.DirectGainState();replay.ensure(99,true,"night",30,100);
         for(int bout=0;bout<12;bout++){String id="bout"+bout;int gain=replay.next();replay.started(99,id,gain);replay.completed(99,id,true);replay.outcome(99,id,"stopped",30,0);check(replay.ready()&&replay.next()==30&&FeedbackPolicy.directNightAllowed(bout+1,0),"night continues after eight successful bouts");}

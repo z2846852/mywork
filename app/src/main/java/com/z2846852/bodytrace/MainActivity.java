@@ -852,12 +852,53 @@ public final class MainActivity extends Activity {
             worker.execute(()->{try{String id=CueLibrary.addFile(this,temp);reply(SleepRecorderService.feedbackStatus(this));reply(message("sleep_feedback_material_saved").put("kind","sound").put("id",id));cueRecordStatus(false,"录音已保存，可试听或加入素材池");}catch(Exception e){error("提示录音保存失败："+safeMessage(e));}finally{temp.delete();}});
         }else{if(temp!=null)temp.delete();cueRecordStatus(false,save?"录音太短或无效":"录音已取消");}
     }
+    private android.app.AlertDialog feedbackVolumeDialog;
+    private void refreshFeedbackVolumeStatus(){
+        worker.execute(()->{try{reply(SleepRecorderService.feedbackStatus(this));}catch(Exception ignored){}});
+    }
+    // Both entry points use this preflight. Never change the system volume or
+    // silently disable feedback because of a low volume.
+    private void checkFeedbackMediaVolume(Runnable start){
+        if(!SnoreFeedbackController.Settings.load(this).soundEnabled){start.run();return;}
+        JSONObject state=SnoreFeedbackController.mediaVolumeStatus(this);
+        if(state.optBoolean("at_max")){start.run();return;}
+        if(feedbackVolumeDialog!=null&&feedbackVolumeDialog.isShowing())return;
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("开启鼾声反馈 · 检查媒体音量")
+            .setMessage(SnoreFeedbackController.mediaVolumeMessage(state))
+            .setPositiveButton("继续开启",(d,w)->start.run())
+            .setNegativeButton("取消",(d,w)->{refreshFeedbackVolumeStatus();worker.execute(this::sendSleepStatus);})
+            .setNeutralButton("调节媒体音量",null).create();
+        feedbackVolumeDialog=dialog;
+        final Runnable refresh=new Runnable(){public void run(){
+            if(!dialog.isShowing())return;
+            JSONObject current=SnoreFeedbackController.mediaVolumeStatus(MainActivity.this);
+            dialog.setMessage(SnoreFeedbackController.mediaVolumeMessage(current));
+            sleepHandler.postDelayed(this,500);
+        }};
+        dialog.setOnShowListener(d->{
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                try{
+                    android.media.AudioManager audio=(android.media.AudioManager)getSystemService(Context.AUDIO_SERVICE);
+                    if(audio!=null)audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,android.media.AudioManager.ADJUST_SAME,android.media.AudioManager.FLAG_SHOW_UI);
+                }catch(Exception e){error("请使用音量键调节系统媒体音量");}
+            });
+            refresh.run();
+        });
+        dialog.setOnCancelListener(d->{refreshFeedbackVolumeStatus();worker.execute(this::sendSleepStatus);});
+        dialog.setOnDismissListener(d->{sleepHandler.removeCallbacks(refresh);feedbackVolumeDialog=null;});
+        dialog.show();
+    }
     private void startSleepCapture() {
         if(cueRecorder!=null){error("请先结束提示音录制");return;}
         if(SleepRecorderService.isRecording()){worker.execute(this::sendSleepStatus);return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             error("没有麦克风权限，无法开始睡眠录音");return;
         }
+        checkFeedbackMediaVolume(this::startSleepCaptureConfirmed);
+    }
+    private void startSleepCaptureConfirmed(){
+        if(SleepRecorderService.isRecording())return;
         try{
             Intent service=new Intent(this,SleepRecorderService.class).setAction(SleepRecorderService.ACTION_START);
             startForegroundService(service);
@@ -888,6 +929,10 @@ public final class MainActivity extends Activity {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             error("没有麦克风权限，无法启动实时反馈");return;
         }
+        checkFeedbackMediaVolume(this::startSnoreFeedbackConfirmed);
+    }
+    private void startSnoreFeedbackConfirmed(){
+        if(SleepRecorderService.isFeedbackEnabled())return;
         try{
             startForegroundService(new Intent(this,SleepRecorderService.class)
                 .setAction(SleepRecorderService.ACTION_FEEDBACK_ON));
@@ -936,7 +981,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         applyImmersiveMode();
-        if(uiReady)worker.execute(this::sendSleepStatus);
+        if(uiReady){worker.execute(this::sendSleepStatus);refreshFeedbackVolumeStatus();}
         if(awaitingPhoneUsagePermission){
             awaitingPhoneUsagePermission=false;
             worker.execute(this::sendPhoneSleepReports);

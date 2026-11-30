@@ -22,7 +22,8 @@ final class FeedbackPolicy {
     }
     static boolean directNightAllowed(int count,int max){return max==0||count<max;}
     static int directSoundCap(int volume,int learned){return Math.max(0,Math.min(volume,learned));}
-    static int directNightLimit(int version,int value){return version<4&&(value==8||value==12)?0:Math.max(0,Math.min(100,value));}
+    static int directNightLimit(int version,int value){return version<4?0:Math.max(0,Math.min(100,value));}
+    static int mediaVolumePercent(int current,int max){return max<=0||current<0||current>max?-1:(int)(100L*current/max);}
     static boolean nightBudget(int count,int max,long lastWall,long now){
         return count<max&&(lastWall==0||now-lastWall>=60000);
     }

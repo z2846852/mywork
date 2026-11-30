@@ -1164,7 +1164,7 @@
   $("sleepConsoleRefresh").onclick=()=>bridge()?.sleepFeedbackStatus?.();
   $("sleepConsoleRecord").onclick=()=>{if(recordActive){$("sleepFeedbackInfo").textContent="正在录音；如需结束请到录音页停止并保存。";switchPage("browser");}else if(bridge()?.sleepStart){$("sleepFeedbackInfo").textContent="正在启动录音…";bridge().sleepStart();}};
   $("sleepConsoleArm").onclick=()=>{
-   if(!recordActive&&!feedbackActive&&cfg().mode!=="direct"){$("sleepFeedbackInfo").textContent="请先开始录音，再开启实验反馈";return;}
+   if(!recordActive){$("sleepFeedbackInfo").textContent="请先开始录音，录音会自动开启反馈";return;}
    $("sleepFeedbackEnabled").checked=!feedbackActive;$("sleepFeedbackEnabled").onchange();
   };
   const reportLabels={gain_hold:"保持强度",gain_too_strong:"太强/太吵",gain_too_weak:"太弱",felt_vibration:"感到振动",heard_snoring:"听到鼾声",aware_snoring:"意识到打鼾",turned_side:"翻身",awake_unsure:"醒来原因未知"};
@@ -1344,6 +1344,8 @@
    micActive=!!evt.microphone_active;
    recordActive=!!evt.recording;
    feedbackActive=!!evt.active;
+   const media=evt.media_volume,mediaLabel=$("sleepMediaVolume");
+   if(mediaLabel){const n=Number(media?.percent);mediaLabel.hidden=false;mediaLabel.textContent=!media||!Number.isFinite(n)||n<0?"系统媒体音量：未读取，请用音量键确认":`系统媒体音量 ${n}% (${media.current}/${media.max})${media.at_max?" · 已达100%":" · 手机外放可调到100%，先试听"}`;mediaLabel.style.color=media?.at_max?"":"var(--danger,#d97706)";}
    renderSelfReport(evt.experiment?.self_report);
    const strip=$("sleepRecordingFeedback");strip.hidden=!recordActive;
    strip.textContent=(feedbackActive?"● 自动反馈开启":"○ 自动反馈关闭")+" · 本段声音 "+(evt.recording_sound_cues||0)+" · 震动 "+(evt.recording_vibration_cues||0)+(evt.journal_error?" · "+evt.journal_error:"");
@@ -1459,7 +1461,7 @@
    bridge()?.sleepMicMonitorStop?.();
   };
   $("sleepThresholdPreset").onclick=()=>{
-   if(feedbackActive){$("sleepFeedbackInfo").textContent="请先关闭反馈再切换模式";return;}
+   if(feedbackActive){$("sleepFeedbackInfo").textContent="请先关闭反馈再修改配置";return;}
    $("sleepFeedbackMode").value="direct";
    labels();if(save()){$("sleepFeedbackInfo").textContent="直接反馈已配置 · 当前声音和振动保持不变";bridge()?.sleepFeedbackStatus?.();}
   };
