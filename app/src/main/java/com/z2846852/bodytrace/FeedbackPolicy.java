@@ -20,6 +20,9 @@ final class FeedbackPolicy {
     static double rank(int ok,int n,int accepted){
         return (ok+1.0)/(n+2.0)+Math.min(2,accepted)*0.05;
     }
+    static boolean directNightAllowed(int count,int max){return max==0||count<max;}
+    static int directSoundCap(int volume,int learned){return Math.max(0,Math.min(volume,learned));}
+    static int directNightLimit(int version,int value){return version<4&&(value==8||value==12)?0:Math.max(0,Math.min(100,value));}
     static boolean nightBudget(int count,int max,long lastWall,long now){
         return count<max&&(lastWall==0||now-lastWall>=60000);
     }

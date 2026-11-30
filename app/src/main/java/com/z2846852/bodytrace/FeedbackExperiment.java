@@ -251,7 +251,7 @@ final class FeedbackExperiment {
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
     static synchronized String directBudgetReason(Context c,int max){
         SharedPreferences p=prefs(c);
-        if(nightCount(p)>=max)return "night_limit";
+        if(!FeedbackPolicy.directNightAllowed(nightCount(p),max))return "night_limit";
         return "";
     }
     static synchronized boolean directAllowed(Context c,int max){
@@ -325,7 +325,7 @@ final class FeedbackExperiment {
         return x.soundEnabled+":"+x.vibrate+":"+x.sound+":"+x.soundRhythm+":"+x.volume+":"+x.soundMs+":"+x.soundMax+":"+x.soundMsMax+":"+x.vibrationPattern+":"+x.vibrationAmplitude+":"+x.vibrationMs+":"+x.vibrationMax+":"+x.vibrationMsMax+":"+x.vibrationCompatibility+":"+x.threshold+":"+x.directGain;
     }
     synchronized boolean enforceLimits(SnoreFeedbackController.Settings x)throws Exception{
-        int soundCap=Math.min(x.soundMax,prefs.getInt("soundLimit",100));
+        int soundCap="direct".equals(x.mode)?prefs.getInt("soundLimit",100):Math.min(x.soundMax,prefs.getInt("soundLimit",100));
         int vibCap=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
         x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
         x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
@@ -464,7 +464,7 @@ final class FeedbackExperiment {
     }
     synchronized void started(SnoreFeedbackController.Settings selected)throws Exception{
         if(pending==null)return;
-        pending.put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs).put("started_ms",System.currentTimeMillis());
+        pending.put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs).put("systemMediaVolume",selected.systemMediaVolume).put("systemMediaMax",selected.systemMediaMax).put("pcmPeak",selected.pcmPeak).put("speechBoost",selected.speechBoost).put("appVersion",selected.appVersion).put("started_ms",System.currentTimeMillis());
         if(!pending.optBoolean("control")&&!prefs.edit().putString("last",pending.toString()).commit())throw new IOException("最近实验保存失败");
         rememberTrial(prefs,pending,"pending",0,0);
         append(c,new JSONObject().put("kind","started").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis()).put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs));

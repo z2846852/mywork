@@ -23,11 +23,14 @@ final class SnoreFeedbackController {
         int volume = 20;
         double threshold = 0.50;
         int minimum = 4;
-        int repeat = 5;
+        int repeat = 15;
         int decaySeconds = AiSnoreCounter.DEFAULT_DECAY_SECONDS;
         boolean vibrate = false, soundEnabled = true, vibrationCompatibility=false;
         int vibrationAmplitude=30, vibrationMs=500, soundMs=0;
-        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=12, delayMinutes=0;
+        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=0, delayMinutes=0;
+        int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1;
+        boolean speechBoost=true;
+        String appVersion="";
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
         boolean pauseOnScreen=false, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
@@ -45,7 +48,7 @@ final class SnoreFeedbackController {
             s.volume = json.optInt("volume", 20);
             s.threshold = json.optInt("ai_curve_version",0)==1?json.optDouble("threshold",0.50):0.50;
             s.minimum = json.optInt("trigger_window_seconds",0)==FeedbackPolicy.SNORE_WINDOW_SECONDS?Math.max(3,json.optInt("trigger_episodes",4)):4;
-            s.repeat = json.optInt("repeat", 5);
+            s.repeat = Math.max(15,json.optInt("repeat",15));
             s.decaySeconds=AiSnoreCounter.clampDecay(json.optInt("decaySeconds",AiSnoreCounter.DEFAULT_DECAY_SECONDS));
             s.vibrate = json.optBoolean("vibrate", false);
             s.vibrationCompatibility=json.optBoolean("vibrationCompatibility",false);
@@ -60,7 +63,9 @@ final class SnoreFeedbackController {
             s.soundMsMax=clamp(json.optInt("soundMsMax",5000),150,5000);
             s.vibrationMsMax=clamp(json.optInt("vibrationMsMax",1000),100,2000);
             s.pauseOnScreen=json.optBoolean("pauseOnScreen",true);
-            s.maxCues=clamp(json.optInt("maxCues",12),1,40);
+            s.maxCues=FeedbackPolicy.directNightLimit(json.optInt("feedback_policy_version",0),json.optInt("maxCues",0));
+            s.startGain=clamp(json.optInt("startGain",30),1,100);
+            s.speechBoost=json.optBoolean("speechBoost",true);
             s.delayMinutes=0;
             s.vibrationPattern=VibrationLibrary.validId(json.optString("vibrationPattern"))?json.optString("vibrationPattern"):choice(json.optString("vibrationPattern"),"triplet","continuous","triplet","rising","falling","shortlong");
             s.soundRhythm=choice(json.optString("soundRhythm"),"single","single","triplet","rising","falling","shortlong");
@@ -106,7 +111,7 @@ final class SnoreFeedbackController {
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
                 .put("trial_id",trialId).put("direct_profile",directProfile).put("direct_gain_percent",directGainPercent).put("direct_repeats",directRepeats).put("actualSoundMs",actualSoundMs).put("actualVibrationMs",actualVibrationMs)
                 .put("soundMin",soundMin).put("vibrationMin",vibrationMin).put("soundMsMax",soundMsMax).put("vibrationMsMax",vibrationMsMax).put("pauseOnScreen",pauseOnScreen).put("soundRhythmPool",soundRhythmPool)
-                .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues)
+                .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues).put("feedback_policy_version",4).put("startGain",startGain).put("speechBoost",speechBoost).put("systemMediaVolume",systemMediaVolume).put("systemMediaMax",systemMediaMax).put("pcmPeak",pcmPeak).put("playedFrames",playedFrames).put("appVersion",appVersion)
                 .put("delayMinutes",delayMinutes).put("mode",mode).put("directGain",directGain).put("directExtend",directExtend).put("soundPool",soundPool).put("vibrationPool",vibrationPool);
         }
 
@@ -203,7 +208,7 @@ final class SnoreFeedbackController {
                 "low".equals(s.sound)?330:270;
             if(s.soundEnabled) {
                 boolean clip=CueLibrary.validId(s.sound);
-                if(clip){samples=CueLibrary.loadPcm(context,s.sound);}
+                if(clip){samples=CueLibrary.loadPcm(context,s.sound);if(s.speechBoost)samples=CuePcm.prepareSpoken(samples);}
                 else if(dream){samples=DreamCueSynth.synthesize(s.sound,100);}
                 else {
                 int length=duration*rate/1000;
@@ -235,6 +240,7 @@ final class SnoreFeedbackController {
                 samples=CuePcm.render(samples,requested,s.soundRhythm,clip,s.volume);
                 if("direct".equals(s.mode)&&s.directRepeats==2)samples=CuePcm.repeatOnce(samples);
                 duration=(int)((long)samples.length*1000/rate);
+                for(short sample:samples)s.pcmPeak=Math.max(s.pcmPeak,Math.abs((int)sample));
                 track=new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -255,7 +261,8 @@ final class SnoreFeedbackController {
             if(Thread.currentThread().isInterrupted())return false;
             if(track!=null){
                 android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
-                if(audio!=null&&audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)==0)
+                if(audio!=null){s.systemMediaVolume=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);s.systemMediaMax=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);}
+                if(s.systemMediaVolume==0)
                     throw new IllegalStateException("系统媒体音量为0，请调高媒体音量");
                 track.play();
                 if(track.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING)
@@ -283,6 +290,7 @@ final class SnoreFeedbackController {
             duration=Math.max(s.actualSoundMs,s.actualVibrationMs);
             if(listener!=null)listener.onStart(samples,rate,duration,s.vibrate);
             Thread.sleep(duration+60L);
+            if(track!=null)s.playedFrames=track.getPlaybackHeadPosition();
             return true;
         }catch(InterruptedException stopped){
             Thread.currentThread().interrupt();return false;

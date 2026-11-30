@@ -1126,7 +1126,7 @@
  // and synthesized cue previews work without microphone permission.
  (function initSnoreFeedback(){
   const ids=["sleepFeedbackSound","sleepFeedbackVolume","sleepFeedbackThreshold","sleepFeedbackDecaySeconds","sleepFeedbackDirectGain","sleepFeedbackDirectExtend",
-   "sleepFeedbackMinimum","sleepFeedbackRepeat","sleepFeedbackVibrate","sleepFeedbackSoundEnabled","sleepFeedbackSoundPool","sleepFeedbackVibrationPool","sleepFeedbackVibrationCompatibility","sleepFeedbackSoundRhythm","sleepFeedbackSoundMs","sleepFeedbackSoundMax","sleepFeedbackVibrationPattern","sleepFeedbackVibrationAmplitude","sleepFeedbackVibrationMs","sleepFeedbackVibrationMax","sleepFeedbackMode","sleepFeedbackDelayMinutes","sleepFeedbackMaxCues","sleepFeedbackSoundMin","sleepFeedbackVibrationMin","sleepFeedbackSoundMsMax","sleepFeedbackVibrationMsMax","sleepFeedbackSoundRhythmPool","sleepFeedbackPauseOnScreen"];
+   "sleepFeedbackStartGain","sleepFeedbackSpeechBoost","sleepFeedbackMinimum","sleepFeedbackRepeat","sleepFeedbackVibrate","sleepFeedbackSoundEnabled","sleepFeedbackSoundPool","sleepFeedbackVibrationPool","sleepFeedbackVibrationCompatibility","sleepFeedbackSoundRhythm","sleepFeedbackSoundMs","sleepFeedbackSoundMax","sleepFeedbackVibrationPattern","sleepFeedbackVibrationAmplitude","sleepFeedbackVibrationMs","sleepFeedbackVibrationMax","sleepFeedbackMode","sleepFeedbackDelayMinutes","sleepFeedbackMaxCues","sleepFeedbackSoundMin","sleepFeedbackVibrationMin","sleepFeedbackSoundMsMax","sleepFeedbackVibrationMsMax","sleepFeedbackSoundRhythmPool","sleepFeedbackPauseOnScreen"];
   let micActive=false,recordActive=false,feedbackActive=false;
   let selfState={},selfPending=false,selfTimer=0;
   const selfButtons=[...$("sleepSelfReport").querySelectorAll("[data-report]")];
@@ -1149,7 +1149,7 @@
   };
   $("sleepSelfRefresh").onclick=()=>bridge()?.sleepFeedbackStatus?.();
   let consoleTab="night",lastExperiment={},reportExpiryRequested="";
-  let soundMaterials=[],vibMaterials=[],nextDirectGain=10,directLocked=false,directCanExtend=false;
+  let soundMaterials=[],vibMaterials=[],nextDirectGain=30,directLocked=false,directCanExtend=false;
   const consoleTabs=[...$("sleepFeedbackPanel").querySelectorAll("[data-console]")];
   function setConsoleTab(tab){
    if(consoleTab==="materials"&&tab!=="materials")stopPad();
@@ -1191,12 +1191,12 @@
    $("sleepConsoleArm").disabled=!recordActive;
    $("sleepDirectGainRow").hidden=true;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=false;
    $("sleepLadderLegend").textContent="播报后仍有鼾声就提高一档；连续30秒未检出则保留最后音量，重新累计4次。";
-   $("sleepConsoleConfig").textContent="录音自动开启 · 4次鼾声播报 · 最短间隔"+c.repeat+"秒 · 本晚最多"+c.maxCues+"次";
+   $("sleepConsoleConfig").textContent="录音自动开启 · 4次鼾声播报 · 最短间隔"+c.repeat+"秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
    const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound;
-   const soundCap=Math.min(c.volume,c.soundMax,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
-   const gain=feedbackActive?nextDirectGain:10;
-   $("sleepDirectMaterials").textContent="播报素材："+(c.soundEnabled?sound+"（音量上限 "+soundCap+"%）":"未启用声音")+"；振动："+(c.vibrate?"固定低档":"关闭");
-   $("sleepConsoleNext").textContent=!c.soundEnabled?"请开启声音并选择录音":gain===0||soundCap===0?"该配置已被人工拒绝":"下次播报 · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%"+(c.vibrate?" · 固定振动 "+Math.max(1,Math.round(vibCap*.1))+"%":"")+(directLocked?" · 手动锁定":"");
+   const soundCap=Math.min(c.volume,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
+   const gain=feedbackActive?nextDirectGain:c.startGain;
+   $("sleepDirectMaterials").textContent="播报素材："+(c.soundEnabled?sound+"（音量上限 "+soundCap+"%）":"未启用声音")+"；振动："+(c.vibrate?"固定 "+vibCap+"%":"关闭");
+   $("sleepConsoleNext").textContent=!c.soundEnabled?"请开启声音并选择录音":gain===0||soundCap===0?"该配置已被人工拒绝":"下次播报 · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%"+(c.vibrate?" · 固定振动 "+vibCap+"%":"")+(directLocked?" · 手动锁定":"");
    const root=$("sleepThresholdLadder");root.replaceChildren();
    for(const n of [...new Set([10,20,30,40,50,60,70,80,90,100,gain])].sort((a,b)=>a-b)){
     const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);
@@ -1222,7 +1222,7 @@
    soundMax:Number($("sleepFeedbackSoundMax").value),vibrationMax:Number($("sleepFeedbackVibrationMax").value),
    vibrationCompatibility:$("sleepFeedbackVibrationCompatibility").checked,
    vibrationPattern:$("sleepFeedbackVibrationPattern").value,vibrationAmplitude:Number($("sleepFeedbackVibrationAmplitude").value),vibrationMs:Number($("sleepFeedbackVibrationMs").value),
-   directGain:true,directExtend:false,mode:"direct",delayMinutes:0,maxCues:Number($("sleepFeedbackMaxCues").value)
+   directGain:true,directExtend:false,mode:"direct",delayMinutes:0,feedback_policy_version:4,startGain:Number($("sleepFeedbackStartGain").value),speechBoost:$("sleepFeedbackSpeechBoost").checked,maxCues:Number($("sleepFeedbackMaxCues").value)
   });
   function labels(){
    renderPlan();
@@ -1405,7 +1405,7 @@
      $("sleepExperimentSummary").textContent=`今晚计划 ${e.nightCount||0} 次 · 累计计划 ${e.planned??e.trials} · 新记录输出完成 ${e.outputExecuted||0} / 失败 ${e.outputFailed||0} · 当前流程：安静 ${e.directStopped||0}、续鼾 ${e.directContinued||0}、无效 ${e.directIncomplete||0} · 人工上限 声${e.soundLimit}%/${e.soundDurationLimit}ms 震${e.vibrationLimit}%/${e.vibrationDurationLimit}ms · 最近 ${l.sound||"—"} ${l.volume||0}% / ${l.vibrationPattern||"—"} ${l.vibrationAmplitude||0}%`;}
    if(evt.settings&&typeof evt.settings==="object"&&
        !ids.includes(document.activeElement?.id)){
-    for(const k of ["sound","volume","threshold","minimum","repeat","decaySeconds","soundRhythm","soundMs","soundMax","vibrationMax","vibrationPattern","vibrationAmplitude","vibrationMs","mode","delayMinutes","maxCues","soundMin","vibrationMin","soundMsMax","vibrationMsMax"]){
+    for(const k of ["sound","volume","threshold","minimum","repeat","decaySeconds","soundRhythm","soundMs","soundMax","vibrationMax","vibrationPattern","vibrationAmplitude","vibrationMs","mode","delayMinutes","maxCues","startGain","soundMin","vibrationMin","soundMsMax","vibrationMsMax"]){
      const id="sleepFeedback"+k[0].toUpperCase()+k.slice(1);
      if(evt.settings[k]!==undefined)$(id).value=String(evt.settings[k]);
     }
@@ -1414,6 +1414,7 @@
     $("sleepFeedbackSoundEnabled").checked=evt.settings.soundEnabled!==false;
     $("sleepFeedbackPauseOnScreen").checked=evt.settings.pauseOnScreen!==false;
     $("sleepFeedbackDirectGain").checked=evt.settings.directGain!==false;
+    $("sleepFeedbackSpeechBoost").checked=evt.settings.speechBoost!==false;
     $("sleepFeedbackDirectExtend").checked=evt.settings.directExtend!==false;
     for(const k of ["SoundPool","VibrationPool","SoundRhythmPool"]){const key=k[0].toLowerCase()+k.slice(1), set=new Set(String(evt.settings[key]||(k==="SoundPool"?evt.settings.sound:"")).split(","));for(const o of $("sleepFeedback"+k).options)o.selected=!o.disabled&&set.has(o.value); }
     labels();renderVibrationPattern();

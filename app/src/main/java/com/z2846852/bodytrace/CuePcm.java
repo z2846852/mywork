@@ -14,6 +14,14 @@ final class CuePcm {
         short[] out=new short[input.length];for(int i=0;i<out.length;i++)out[i]=(short)Math.round(input[i]*gain);
         fade(out,Math.min(RATE/40,out.length/2));return out;
     }
+    // Relevel stored speech with bounded peak/RMS, never altering saved PCM or device volume.
+    static short[] prepareSpoken(short[] source){
+        int peak=0;double squares=0;for(short v:source){peak=Math.max(peak,Math.abs((int)v));squares+=(double)v*v;}
+        if(peak<16||source.length==0)return source;
+        double rms=Math.sqrt(squares/source.length);
+        double gain=Math.min(4,Math.min(16383.0/peak,4000.0/Math.max(1,rms)));
+        short[] out=new short[source.length];for(int i=0;i<out.length;i++)out[i]=(short)Math.round(source[i]*gain);return out;
+    }
     static void fade(short[] a,int n){for(int i=0;i<n;i++){double k=(i+1.0)/(n+1);a[i]=(short)(a[i]*k);a[a.length-1-i]=(short)(a[a.length-1-i]*k);}}
     // One extra complete copy, no time stretching, maximum ten seconds.
     static short[] repeatOnce(short[] source){

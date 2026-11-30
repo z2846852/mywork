@@ -2,6 +2,11 @@ package com.z2846852.bodytrace;
 public final class FeedbackPolicyTest {
     private static void check(boolean b,String msg){if(!b)throw new AssertionError(msg);}
     public static void main(String[] args){
+        check(FeedbackPolicy.directNightAllowed(904,0)&&!FeedbackPolicy.directNightAllowed(8,8),"direct total cap optional; explicit cap retained");
+        check(FeedbackPolicy.directNightLimit(0,8)==0&&FeedbackPolicy.directNightLimit(0,12)==0&&FeedbackPolicy.directNightLimit(4,8)==8&&FeedbackPolicy.directNightLimit(0,20)==20,"legacy default migration; explicit new cap retained");
+        check(FeedbackPolicy.directSoundCap(100,100)==100&&FeedbackPolicy.directSoundCap(100,35)==35&&FeedbackPolicy.directSoundCap(40,0)==0,"single volume cap honors manual rejection");
+        FeedbackPolicy.DirectGainState replay=new FeedbackPolicy.DirectGainState();replay.ensure(99,true,"night",30,100);
+        for(int bout=0;bout<12;bout++){String id="bout"+bout;int gain=replay.next();replay.started(99,id,gain);replay.completed(99,id,true);replay.outcome(99,id,"stopped",30,0);check(replay.ready()&&replay.next()==30&&FeedbackPolicy.directNightAllowed(bout+1,0),"night continues after eight successful bouts");}
         check(FeedbackPolicy.lowerLimit(100,50)==49,"reject 50 excludes 50+");
         check(FeedbackPolicy.lowerLimit(40,50)==40,"rejection cannot relax constraints");
         check(FeedbackPolicy.lowerLimit(100,1)==0,"zero channel limit");
