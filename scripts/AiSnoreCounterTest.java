@@ -33,13 +33,14 @@ public final class AiSnoreCounterTest {
         check(AiSnoreCounter.clampDecay(0)==5&&AiSnoreCounter.clampDecay(99)==60,"settings bounds");
         c.reset();c.update(0,true,.8,.5,5);quiet(c,1,5,5);check(c.count()==0,"five second setting");
         c.reset();c.update(0,true,.8,.5,60);quiet(c,1,59,60);check(c.count()==1&&c.secondsToDecay()==1,"60 second setting");quiet(c,60,60,60);check(c.count()==0,"60 second boundary");
-        c.reset();for(int i=0;i<11;i++)c.update(i,true,.9,.5);check(!c.ready(4)&&c.count()==1,"sustained path not premature");
-        c.update(11,true,.9,.5);check(!c.peaksReady(4),"continuous high score is not four distinct peaks");check(c.ready(4)&&c.sustainedReady(4)&&c.count()==1,"12 valid positive seconds trigger without inventing events");
+        c.reset();for(int i=0;i<3;i++)c.update(i,true,.9,.5);check(!c.ready(4)&&c.count()==1,"three seconds not enough");
+        c.update(3,true,.9,.5);check(!c.peaksReady(4),"continuous high score is not four distinct peaks");check(c.ready(4)&&c.sustainedReady(4)&&c.count()==1,"four valid positive seconds trigger without inventing events");
         c.consume();check(!c.ready(4)&&c.sustainedSeconds()==0,"consumption resets sustained gate");
-        for(int i=12;i<23;i++)c.update(i,true,.9,.5);c.update(23,false,.9,.5);
+        for(int i=4;i<7;i++)c.update(i,true,.9,.5);c.update(7,false,.9,.5);
         check(!c.ready(4)&&c.sustainedSeconds()==0,"invalid window breaks sustained evidence");
-        for(int i=24;i<36;i++)c.update(i,true,.9,.5);check(c.ready(4),"persistent positive after valid recovery");
-        c.reset();for(int i=0;i<11;i++)c.update(i,true,.9,.5);c.update(15,true,.9,.5);check(!c.ready(4)&&c.sustainedSeconds()==1,"gap breaks sustained evidence");
+        for(int i=8;i<11;i++)c.update(i,true,.9,.5);check(!c.ready(4),"three new seconds after invalid window");c.update(11,true,.9,.5);check(c.ready(4),"four new valid seconds after invalid window");
+        c.reset();feed(c,.9,.9,.9,.49,.9,.9,.9);check(!c.sustainedReady(4),"below threshold breaks consecutive seconds");c.update(7,true,.9,.5);check(c.sustainedReady(4),"four new positives after below threshold");
+        c.reset();for(int i=0;i<3;i++)c.update(i,true,.9,.5);c.update(15,true,.9,.5);check(!c.ready(4)&&c.sustainedSeconds()==1,"gap breaks sustained evidence");
         System.out.println("AiSnoreCounter: "+checks+" assertions passed");
     }
 }

@@ -21,8 +21,8 @@ public final class SnoreReplayGate {
             last=second;
             if(ok){valid++;if(score>=threshold)hits++;}else invalid++;
             gate.update(second,ok,score,threshold,decay);
-            if(ok&&gate.peaksReady(minimum)&&(lastTrial<0||second-lastTrial>=cooldown)){
-                System.out.println("{\"kind\":\"would_trigger\",\"second\":"+second+",\"path\":\""+"peaks"+"\",\"peaks\":"+gate.count()+",\"sustained_seconds\":"+gate.sustainedSeconds()+"}");
+            if(ok&&gate.ready(minimum)&&(lastTrial<0||second-lastTrial>=cooldown)){
+                System.out.println("{\"kind\":\"would_trigger\",\"second\":"+second+",\"path\":\""+(gate.peaksReady(minimum)?"peaks":"sustained")+"\",\"peaks\":"+gate.count()+",\"sustained_seconds\":"+gate.sustainedSeconds()+"}");
                 trials++;lastTrial=second;gate.consume();
             }
         }

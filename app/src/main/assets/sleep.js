@@ -1190,8 +1190,8 @@
    $("sleepConsoleArm").textContent=feedbackActive?"关闭反馈":"开启反馈";
    $("sleepConsoleArm").disabled=!recordActive;
    $("sleepDirectGainRow").hidden=true;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=false;
-   $("sleepLadderLegend").textContent="播报后仍有鼾声就提高一档；连续30秒未检出则保留最后音量，重新累计4次。";
-   $("sleepConsoleConfig").textContent="录音自动开启 · 4次鼾声播报 · 最短间隔"+c.repeat+"秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
+   $("sleepLadderLegend").textContent="播报后仍有鼾声就提高一档；连续30秒未检出则保留最后音量，重新等待4次鼾声或连续4秒阳性。";
+   $("sleepConsoleConfig").textContent="录音自动开启 · 4声或连续4秒 · 最短间隔"+c.repeat+"秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
    const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound;
    const soundCap=Math.min(c.volume,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
    const gain=feedbackActive?nextDirectGain:c.startGain;
@@ -1333,9 +1333,10 @@
    if(evt.trigger_reason!==undefined)$("sleepTriggerReason").textContent=evt.trigger_reason;
    if(evt.ai_enter!==undefined)$("sleepPulseScores").textContent="AI 鼾声 "+Number(evt.score||0).toFixed(3)+" · 进入 "+Number(evt.ai_enter).toFixed(2)+" / 退出 "+Number(evt.ai_exit).toFixed(2)+" · "+(evt.ai_curve_wait_low?"等待有效低谷":evt.ai_curve_active?"已计入，等待下降":"等待下一个鼾声峰")+(Number(evt.trigger_count)>0&&evt.decay_remaining!==undefined?" · "+evt.decay_remaining+"秒后退格":"");
    if(evt.direct_next_gain!==undefined){const n=Number(evt.direct_next_gain),locked=!!evt.direct_gain_locked,extend=!!evt.direct_can_extend;if(nextDirectGain!==n||directLocked!==locked||directCanExtend!==extend){nextDirectGain=n;directLocked=locked;directCanExtend=extend;renderPlan();}}
-   const value=evt.direct_followup?"仍有鼾声 · 提高音量":"鼾声 "+Math.min(4,Number(evt.trigger_count)||0)+"/4";
+   const peaks=Math.min(4,Number(evt.trigger_count)||0),sustained=Math.min(4,Number(evt.sustained_seconds)||0);
+   const value=evt.direct_followup?"仍有鼾声 · 提高音量":"鼾声 "+peaks+"/4 · 连续 "+sustained+"/4秒";
    const node=$("sleepTriggerCount");
-   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=4,count=evt.direct_followup?4:Math.min(4,Number(evt.trigger_count)||0);root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
+   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=4,count=evt.direct_followup?4:Math.max(peaks,sustained);root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
   }
   function status(evt){
    const oldMic=micActive;

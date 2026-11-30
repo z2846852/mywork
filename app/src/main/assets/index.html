@@ -470,7 +470,7 @@ body.overview-muscle-open{overflow:hidden}
   </div>
   <div class="sleep-io-card sleep-console-head">
    <div class="sleep-io-heading"><strong id="sleepConsoleState">未开始实验</strong><label class="sleep-feedback-toggle" for="sleepFeedbackEnabled"><span id="sleepSpeakerBadge">反馈关闭</span><input type="checkbox" id="sleepFeedbackEnabled" aria-label="启用自动鼾声提示"></label></div>
-   <div class="sleep-console-count"><strong id="sleepTriggerCount">AI鼾声 0/4 · 起伏 0</strong><small>AI得分峰 · 超时退格</small></div>
+   <div class="sleep-console-count"><strong id="sleepTriggerCount">鼾声 0/4 · 连续 0/4秒</strong><small>4次独立峰或连续4秒阳性</small></div>
    <div class="sleep-count-progress" id="sleepTriggerProgress" aria-hidden="true"></div><p class="sub" id="sleepPulseScores">AI 得分双阈值 · 等待鼾声峰</p>
    <div class="sleep-console-next" id="sleepConsoleNext">等待开启反馈</div><p class="sub" id="sleepTriggerReason" role="status">自动反馈关闭</p>
    <p class="sub" id="sleepMediaVolume" role="status">系统媒体音量：等待读取</p><p class="sub sleep-live-message" id="sleepFeedbackInfo" role="status">先配置、开始录音，再开启自动反馈。</p>
@@ -497,7 +497,7 @@ body.overview-muscle-open{overflow:hidden}
    <div class="sleep-io-card sleep-console-plan">
     <div class="sleep-io-heading"><strong>反馈方式</strong><button type="button" class="secondary mini" id="sleepThresholdPreset" hidden>使用直接反馈</button></div>
     <div class="sleep-console-quick"><button type="button" id="sleepConsoleRecord" class="secondary">开始录音</button><button type="button" id="sleepConsoleArm" class="primary" disabled>开启反馈</button></div>
-    <p id="sleepConsoleConfig" class="sub">4次鼾声播报 · 仍有鼾声就提高音量</p><label class="sleep-feedback-checkbox" id="sleepDirectGainRow" hidden><input id="sleepFeedbackDirectGain" type="checkbox" checked>播报音量自动调档</label><label class="sleep-feedback-checkbox" id="sleepDirectExtendRow" hidden><input id="sleepFeedbackDirectExtend" type="checkbox">自动双播已停用</label><div id="sleepDirectMaterials" class="sub"></div>
+    <p id="sleepConsoleConfig" class="sub">4声或连续4秒阳性播报 · 仍有鼾声就提高音量</p><label class="sleep-feedback-checkbox" id="sleepDirectGainRow" hidden><input id="sleepFeedbackDirectGain" type="checkbox" checked>播报音量自动调档</label><label class="sleep-feedback-checkbox" id="sleepDirectExtendRow" hidden><input id="sleepFeedbackDirectExtend" type="checkbox">自动双播已停用</label><div id="sleepDirectMaterials" class="sub"></div>
     <div id="sleepThresholdLadder" class="sleep-threshold-ladder"></div>
     <p class="sub" id="sleepLadderLegend">只缩放强度，不改变素材节奏及原始时长。</p>
    </div>

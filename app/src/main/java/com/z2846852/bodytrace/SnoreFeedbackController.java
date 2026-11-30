@@ -30,7 +30,8 @@ final class SnoreFeedbackController {
         int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=0, delayMinutes=0;
         int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1;
         boolean speechBoost=true;
-        String appVersion="";
+        String appVersion="",triggerPath="";
+        int triggerSustainedSeconds=0,triggerPeakCount=0;
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
         boolean pauseOnScreen=false, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
@@ -105,7 +106,7 @@ final class SnoreFeedbackController {
         private static String choice(String x,String fallback,String... values){for(String v:values)if(v.equals(x))return v;return fallback;}
         JSONObject json() throws Exception {
             return new JSONObject().put("sound",sound).put("volume",volume)
-                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",3).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
+                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",4).put("trigger_sustained_required_seconds",4).put("trigger_path",triggerPath).put("trigger_sustained_seconds",triggerSustainedSeconds).put("trigger_peak_count",triggerPeakCount).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
                 .put("repeat",repeat).put("decaySeconds",decaySeconds).put("vibrate",vibrate).put("soundEnabled",soundEnabled).put("vibrationCompatibility",vibrationCompatibility)
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
