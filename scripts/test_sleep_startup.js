@@ -91,3 +91,15 @@ for(const id of ["sleepMetricsTab","sleepAnalysisArea","sleepFeedbackVibratePrev
 assert.ok(sleep.includes('preview("vibration")')&&sleep.includes('preview("sound")')&&sleep.includes('preview("mixed")'),"Independent preview entrypoints");
 assert.ok(sleep.includes('soundEnabled:a,vibrate:v')&&sleep.includes('mode!=="sound"')&&sleep.includes('mode==="sound"||mode==="mixed"'),"Preview channels independent of automatic switches");
 console.log("SleepStartupTest passed: old records, no popup, local crash diagnostics");
+
+// Custom material management must cover both types, keep privacy checks, and prune stale selectors.
+const githubApi=read("app/src/main/java/com/z2846852/bodytrace/GitHubApi.java");
+const cueLibrary=read("app/src/main/java/com/z2846852/bodytrace/CueLibrary.java");
+const vibrationLibrary=read("app/src/main/java/com/z2846852/bodytrace/VibrationLibrary.java");
+assert.ok(sleep.includes('["upload","上传 GitHub"]')&&sleep.includes('["delete","删除"]'));
+assert.ok(sleep.includes('sleepMaterialAction(kind,c.id,action)')&&sleep.includes('sleep_feedback_material_action'));
+assert.ok(sleep.includes('o.value.startsWith("clip_")&&!existingIds.has(o.value)')&&sleep.includes('o.value.startsWith("vib_")&&!existingIds.has(o.value)'));
+assert.ok(main.includes('CueLibrary.remove(MainActivity.this,id)')&&main.includes('VibrationLibrary.remove(MainActivity.this,id)'));
+assert.ok(main.includes('settings.sound="soft"')&&main.includes('settings.vibrate=false')&&main.includes('pool.removeIf(id::equals)'));
+assert.ok(githubApi.includes('data/sleep/materials/')&&githubApi.includes('素材仅允许上传到已验证的私有数据仓库')&&githubApi.includes('云端同名素材内容不同，未覆盖'));
+assert.ok(cueLibrary.includes('pcm.delete()')&&cueLibrary.includes('original.delete()')&&vibrationLibrary.includes('static synchronized void remove'));

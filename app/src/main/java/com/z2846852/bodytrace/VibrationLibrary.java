@@ -33,6 +33,10 @@ final class VibrationLibrary {
         File f=file(c,id);if(!f.isFile()||f.length()>12000)throw new IOException("振动素材不存在或损坏");
         try(FileInputStream in=new FileInputStream(f)){byte[] data=new byte[(int)f.length()];new DataInputStream(in).readFully(data);return new JSONObject(new String(data,StandardCharsets.UTF_8));}
     }
+    static synchronized void remove(Context c,String id)throws Exception{
+        File f=file(c,id);
+        if(!f.isFile()||!f.delete())throw new IOException("无法删除振动素材");
+    }
     static synchronized JSONArray list(Context c){
         JSONArray out=new JSONArray();File[] files=dir(c).listFiles();if(files==null)return out;
         Arrays.sort(files,Comparator.comparingLong(File::lastModified));

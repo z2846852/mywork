@@ -1379,12 +1379,14 @@
    if(Array.isArray(evt.clips)){
     soundMaterials=evt.clips;
     const main=$("sleepFeedbackSound");
+    const existingIds=new Set(soundMaterials.map(c=>c.id));
+    for(const select of [main,$("sleepFeedbackSoundPool")])for(const o of [...select.options])if(o.value.startsWith("clip_")&&!existingIds.has(o.value))o.remove();
     evt.clips.forEach(c=>{if(![...main.options].some(o=>o.value===c.id)){const o=document.createElement("option");o.value=c.id;o.textContent=c.name;main.append(o);}});
     const pool=$("sleepFeedbackSoundPool");[...main.options].forEach(o=>{if(![...pool.options].some(p=>p.value===o.value)){const n=o.cloneNode(true);n.selected=false;pool.append(n);}});
    }
    if(Array.isArray(evt.vibration_clips)){
     vibMaterials=evt.vibration_clips;
-    for(const id of ["sleepFeedbackVibrationPattern","sleepFeedbackVibrationPool"]){const select=$(id);for(const c of vibMaterials){if(![...select.options].some(o=>o.value===c.id)){const o=document.createElement("option");o.value=c.id;o.textContent=c.name;select.append(o);}}}
+    for(const id of ["sleepFeedbackVibrationPattern","sleepFeedbackVibrationPool"]){const select=$(id),existingIds=new Set(vibMaterials.map(c=>c.id));for(const o of [...select.options])if(o.value.startsWith("vib_")&&!existingIds.has(o.value))o.remove();for(const c of vibMaterials){if(![...select.options].some(o=>o.value===c.id)){const o=document.createElement("option");o.value=c.id;o.textContent=c.name;select.append(o);}}}
    }
    if(evt.vibration_hardware){const v=evt.vibration_hardware;vibrationAvailable=!!v.available;vibrationAmplitudeControl=!!v.amplitude;$("sleepVibrationHardware").textContent=(v.model?v.model+" · ":"")+(!v.available?"未发现振动马达":v.amplitude?"支持振幅控制":"仅占空比")+(v.permission===false?" · VIBRATE 权限缺失":"")+(v.interruption_filter===2||v.interruption_filter===3||v.interruption_filter===4?" · 勿扰限制可能生效":"");if(!previewPending)previewBusy(false);}
    if(evt.experiment){lastExperiment=evt.experiment;renderTrialBoard(lastExperiment);const e=evt.experiment,l=e.last||{};const stats=e.channels||{};$("sleepExperimentChannels").textContent=[["纯声音","sound"],["纯震动","vib"],["混合","mix"]].map(([name,k])=>name+" "+(stats[k]?.stopped||0)+"/"+(stats[k]?.observed||0)).join(" · ");const restore=$("sleepExperimentRestoreKey");restore.replaceChildren();for(const key of [...(e.excluded||[]),...(e.soundLimit<100?["soundLimit"]:[]),...(e.vibrationLimit<100?["vibrationLimit"]:[]),...(e.soundDurationLimit<5000?["soundDurationLimit"]:[]),...(e.vibrationDurationLimit<2000?["vibrationDurationLimit"]:[])]){const o=document.createElement("option");o.value=key;o.textContent=key==="soundLimit"?"恢复声音上限":key==="vibrationLimit"?"恢复震动上限":key==="soundDurationLimit"?"恢复声音时长上限":key==="vibrationDurationLimit"?"恢复震动时长上限":key.replace("deny_sound_","声音：").replace("deny_vib_","震动：").replace("deny_pair_","搭配：").replace("deny_rhythm_","声音节奏：");restore.append(o);} $("sleepExperimentRestore").disabled=!restore.options.length;for(const o of $("sleepFeedbackSoundPool").options){o.disabled=(e.excluded||[]).includes("deny_sound_"+o.value);if(o.disabled)o.selected=false;}for(const o of $("sleepFeedbackVibrationPool").options){o.disabled=(e.excluded||[]).includes("deny_vib_"+o.value);if(o.disabled)o.selected=false;}
@@ -1544,6 +1546,19 @@
    labels();renderVibrationPattern();
    if(save()){materialMessage(c.name+(action==="pool"?(option.selected?" · 已加入候选池":" · 已移出候选池"):" · 已设为反馈素材（不开启反馈）"));renderMaterials();}
   }
+  let materialPending=false;
+  function manageMaterial(kind,c,action){
+   if(materialPending)return;
+   if(!bridge()?.sleepMaterialAction){materialMessage("请安装支持素材管理的完整 APK");return;}
+   if(action==="delete"){
+    if(feedbackActive||previewPending||padActive||padArmed){materialMessage("请先关闭自动反馈、试听和振动录制");return;}
+    const current=$(kind==="sound"?"sleepFeedbackSound":"sleepFeedbackVibrationPattern").value===c.id;
+    const fallback=current?(kind==="sound"?" 当前声音将切换为轻柔短音。":" 当前振动将关闭，类型恢复为三连。"):"";
+    if(!confirm("删除本机 "+c.name+"？已上传的 GitHub 备份和历史记录保留。"+fallback))return;
+   }else if(!confirm("将 "+c.name+" 的原始"+(kind==="sound"?"短录音":"振动曲线")+"上传到私有 GitHub 数据仓库？"))return;
+   materialPending=true;materialMessage(action==="upload"?"正在上传…":"正在删除…");renderMaterials();
+   bridge().sleepMaterialAction(kind,c.id,action);
+  }
   function renderMaterials(){
    for(const [kind,items,id] of [["sound",soundMaterials,"sleepMaterialSoundList"],["vibration",vibMaterials,"sleepMaterialVibList"]]){
     const root=$(id);root.replaceChildren();
@@ -1557,6 +1572,9 @@
      const o=[...pool.options].find(o=>o.value===c.id);
      for(const [action,label] of [["preview","试听"],["select","设为反馈"],["pool",o?.selected?"✓ 候选池":"＋候选池"]]){
       const button=document.createElement("button");button.type="button";button.className="secondary mini";button.textContent=label;button.disabled=action!=="preview"&&!!o?.disabled;button.onclick=()=>useMaterial(kind,c,action);actions.append(button);
+     }
+     for(const [action,label] of [["upload","上传 GitHub"],["delete","删除"]]){
+      const button=document.createElement("button");button.type="button";button.className="secondary mini";button.textContent=label;button.disabled=materialPending||(action==="delete"&&(feedbackActive||previewPending));button.onclick=()=>manageMaterial(kind,c,action);actions.append(button);
      }
      row.append(actions);root.append(row);
     }
@@ -1641,6 +1659,8 @@
     clearTimeout(selfTimer);selfPending=false;
     if(evt.ok){renderSelfReport(evt.state);if(Number(evt.state?.next_gain)>0){nextDirectGain=Number(evt.state.next_gain);directLocked=true;directCanExtend=false;renderPlan();}$("sleepSelfStatus").textContent="✓ 已记录 "+clock(Date.now())+(evt.state?.next_gain?" · 下次 "+evt.state.next_gain+"%":"")+" · 可以锁屏继续睡";bridge()?.sleepFeedbackStatus?.();}
     else {renderSelfReport(selfState);$("sleepSelfStatus").textContent=evt.message||"保存失败";bridge()?.sleepFeedbackStatus?.();}
+   }else if(evt.type==="sleep_feedback_material_action"){
+    materialPending=false;materialMessage(evt.message||(evt.ok?"操作成功":"操作失败"));toast(evt.message||(evt.ok?"操作成功":"操作失败"),!evt.ok);renderMaterials();
    }else if(evt.type==="sleep_feedback_material_saved"){
     if(evt.kind==="vibration"){padSaving=false;padSaved=true;drawPad();$("sleepPadStatus").textContent="✓ 已保存 · 在下方试听或加入候选池";}
     else materialMessage("✓ 自录声音已保存 · 在下方试听或设为反馈");

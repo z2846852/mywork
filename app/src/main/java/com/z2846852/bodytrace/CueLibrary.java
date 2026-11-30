@@ -74,6 +74,20 @@ final class CueLibrary {
         long length=target.length();if(length<2||length%2!=0||length>CuePcm.MAX*2L)throw new IOException("提示录音PCM损坏");
         short[] a=new short[(int)(length/2)];try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(target)))){for(int i=0;i<a.length;i++)a[i]=in.readShort();}return a;
     }
+    static synchronized byte[] backup(Context c,String id)throws Exception{
+        File f=file(c,id);
+        if(!f.isFile()||f.length()<1||f.length()>4*1024*1024)throw new IOException("录音素材不存在或损坏");
+        byte[] data=new byte[(int)f.length()];
+        try(DataInputStream in=new DataInputStream(new FileInputStream(f))){in.readFully(data);}
+        return data;
+    }
+    static synchronized void remove(Context c,String id)throws Exception{
+        File original=file(c,id),pcm=pcmFile(c,id);
+        if(!original.isFile())throw new IOException("录音素材不存在");
+        // Remove the derived cache first. If original removal fails it remains recoverable.
+        if(pcm.exists()&&!pcm.delete())throw new IOException("无法删除录音缓存");
+        if(!original.delete())throw new IOException("无法删除录音素材");
+    }
     static JSONArray list(Context c)throws Exception{
         JSONArray a=new JSONArray();File[] files=dir(c).listFiles();if(files==null)return a;
         java.util.Arrays.sort(files,java.util.Comparator.comparingLong(File::lastModified));

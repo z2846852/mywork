@@ -390,6 +390,39 @@ final class GitHubApi {
         return path;
     }
 
+    /** Manual backups of individual custom cues only, never full-night audio. */
+    String uploadFeedbackMaterial(String token,String kind,String id,byte[] bytes)throws Exception{
+        boolean sound="sound".equals(kind)&&CueLibrary.validId(id);
+        boolean vibration="vibration".equals(kind)&&VibrationLibrary.validId(id);
+        if((!sound&&!vibration)||bytes==null||bytes.length==0||bytes.length>(sound?4*1024*1024:12000))
+            throw new IllegalArgumentException("素材无效");
+        JSONObject repo=new JSONObject(request("GET",REPO,token,null));
+        if(!"z2846852/-".equalsIgnoreCase(repo.optString("full_name"))||
+                !repo.optBoolean("private",false)||!"private".equals(repo.optString("visibility")))
+            throw new SecurityException("素材仅允许上传到已验证的私有数据仓库");
+        String path="data/sleep/materials/"+kind+"/"+id+(sound?".audio":".json");
+        String url=REPO+"/contents/"+path;
+        // Git blob hash works even when Contents omits base64 for files >1 MB.
+        java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-1");
+        md.update(("blob "+bytes.length+"\0").getBytes(StandardCharsets.UTF_8));
+        StringBuilder hash=new StringBuilder();
+        for(byte x:md.digest(bytes))hash.append(String.format(java.util.Locale.ROOT,"%02x",x&255));
+        String existing=request("GET",url+"?ref=main",token,null,true);
+        if(existing!=null){
+            if(hash.toString().equals(new JSONObject(existing).optString("sha")))return path;
+            throw new IllegalStateException("云端同名素材内容不同，未覆盖");
+        }
+        JSONObject body=new JSONObject().put("message","sleep: back up custom feedback material")
+                .put("branch","main").put("content",Base64.encodeToString(bytes,Base64.NO_WRAP));
+        try{request("PUT",url,token,body.toString());}
+        catch(ApiStatusException e){
+            if(e.status!=409&&e.status!=422)throw e;
+            JSONObject saved=new JSONObject(request("GET",url+"?ref=main",token,null));
+            if(!hash.toString().equals(saved.optString("sha")))throw e;
+        }
+        return path;
+    }
+
     private static final class ApiStatusException extends IllegalStateException {
         final int status;
         ApiStatusException(int status, String text) {

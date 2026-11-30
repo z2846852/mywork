@@ -2549,6 +2549,45 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void sleepMaterialAction(String kind,String id,String action){
+            worker.execute(()->{
+                try{
+                    boolean sound="sound".equals(kind)&&CueLibrary.validId(id);
+                    boolean vibration="vibration".equals(kind)&&VibrationLibrary.validId(id);
+                    if(!sound&&!vibration)throw new IllegalArgumentException("只能操作自定义素材");
+                    String msg;
+                    if("upload".equals(action)){
+                        String token=vault.read("token");
+                        if(token==null||token.isEmpty())throw new IllegalStateException("请先在日志页连接私有 GitHub 数据仓库");
+                        byte[] bytes=sound?CueLibrary.backup(MainActivity.this,id):
+                            VibrationLibrary.load(MainActivity.this,id).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        github.uploadFeedbackMaterial(token,kind,id,bytes);
+                        msg="已备份到私有 GitHub";
+                    }else if("delete".equals(action)){
+                        if(SleepRecorderService.isFeedbackEnabled()||SnoreFeedbackController.isCuePlaying())
+                            throw new IllegalStateException("请先关闭自动反馈和试听");
+                        // Validate existence before adjusting the saved selection.
+                        if(sound){if(!CueLibrary.file(MainActivity.this,id).isFile())throw new IllegalStateException("录音素材不存在");}
+                        else VibrationLibrary.load(MainActivity.this,id);
+                        SnoreFeedbackController.Settings settings=SnoreFeedbackController.Settings.load(MainActivity.this);
+                        if(sound&&id.equals(settings.sound)){settings.sound="soft";settings.soundRhythm="single";settings.soundMs=0;}
+                        if(vibration&&id.equals(settings.vibrationPattern)){settings.vibrationPattern="triplet";settings.vibrate=false;}
+                        java.util.ArrayList<String> pool=new java.util.ArrayList<>(java.util.Arrays.asList((sound?settings.soundPool:settings.vibrationPool).split(",")));
+                        pool.removeIf(id::equals);
+                        String remaining=String.join(",",pool);
+                        if(remaining.isEmpty())remaining="__none__";
+                        if(sound)settings.soundPool=remaining;else settings.vibrationPool=remaining;
+                        SnoreFeedbackController.Settings.save(MainActivity.this,settings.json().toString());
+                        if(sound)CueLibrary.remove(MainActivity.this,id);else VibrationLibrary.remove(MainActivity.this,id);
+                        msg="已删除本机素材，GitHub 备份及历史记录保留";
+                    }else throw new IllegalArgumentException("未知素材操作");
+                    reply(message("sleep_feedback_material_action").put("ok",true).put("kind",kind).put("id",id).put("action",action).put("message",msg));
+                    reply(SleepRecorderService.feedbackStatus(MainActivity.this));
+                }catch(Exception e){
+                    try{reply(message("sleep_feedback_material_action").put("ok",false).put("kind",kind).put("id",id).put("action",action).put("message",safeMessage(e)));reply(SleepRecorderService.feedbackStatus(MainActivity.this));}catch(Exception ignored){}
+                }
+            });
+        }
         @JavascriptInterface public void sleepVibrationSave(String raw){
             worker.execute(()->{try{
                 JSONObject cue=VibrationLibrary.save(MainActivity.this,raw);
