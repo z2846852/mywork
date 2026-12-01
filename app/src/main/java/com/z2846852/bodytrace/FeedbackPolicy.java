@@ -110,7 +110,7 @@ final class FeedbackPolicy {
             if(!valid||hit){quiet=0;lastQuietSecond=Long.MIN_VALUE;return false;}
             if(lastQuietSecond==Long.MIN_VALUE||second!=lastQuietSecond+1)quiet=0;
             lastQuietSecond=second;
-            if(++quiet<30)return false;
+            if(++quiet<SustainedSnoreGate.QUIET)return false;
             seed=Math.min(ceiling,locked?next:played);resetBout();return true;
         }
         synchronized int report(long arm,String id,boolean tooStrong){
@@ -127,7 +127,9 @@ final class FeedbackPolicy {
                     manual=true;locked=true;break;
                 case "gain_hold":
                     if(!manual&&!rejected)next=played;
-                    locked=true;break;
+                    seed=Math.min(ceiling,next);locked=true;blocked=true;break;
+                case "false_alarm":
+                    blocked=true;rejected=true;break;
                 default:return -1;
             }
             return next;
@@ -149,6 +151,56 @@ final class FeedbackPolicy {
     static boolean strongContextSnore(double snore,double breathing,double other,double threshold){
         return contextSnore(snore,breathing,other,threshold)&&snore>=Math.max(.85,threshold)
             &&snore>=.85*breathing&&snore-other>=.15;
+    }
+    // V5: rolling, contiguous evidence; a high classifier score alone never qualifies.
+    // Timing is an engineering default, not a clinically validated threshold.
+    static final class SustainedSnoreGate {
+        static final int WINDOW=60, REQUIRED=20, CONTINUOUS=15, QUIET=60;
+        static final double RISE_DB=6.0;
+        private final boolean[] ring=new boolean[WINDOW];
+        private int filled, hits, cursor, run, quiet;
+        private long last=Long.MIN_VALUE;
+        void reset(){java.util.Arrays.fill(ring,false);filled=hits=cursor=run=quiet=0;last=Long.MIN_VALUE;}
+        void update(long second,boolean valid,boolean positive){
+            if(!valid){reset();return;}
+            if(last!=Long.MIN_VALUE&&second!=last+1)reset();
+            last=second;
+            if(filled==WINDOW){if(ring[cursor])hits--;}else filled++;
+            ring[cursor]=positive;cursor=(cursor+1)%WINDOW;
+            if(positive){hits++;run++;quiet=0;}else{run=0;quiet++;}
+        }
+        boolean ready(){return run>0&&(run>=CONTINUOUS||(filled>=30&&hits>=REQUIRED));}
+        int hits(){return hits;}
+        int continuous(){return run;}
+        int quiet(){return quiet;}
+        int valid(){return filled;}
+    }
+    // 50ms RMS envelope, minimum 150ms dwell. Track the quieter part of
+    // valid non-snoring blocks; freeze the floor on positive blocks/output.
+    static final class SnoreLoudnessGate {
+        private double floor=Double.NaN, peak=Double.NaN;
+        private boolean loud;
+        void reset(){floor=peak=Double.NaN;loud=false;}
+        boolean update(boolean valid,short[] pcm,int rate,boolean ai){
+            loud=false;
+            if(!valid||rate<20||pcm.length!=rate)return false;
+            double[] db=new double[20];int n=rate/20;peak=-100;
+            for(int i=0;i<20;i++){
+                double sum=0;
+                for(int k=i*n;k<(i+1)*n;k++){double v=pcm[k]/32768.0;sum+=v*v;}
+                db[i]=10*Math.log10(Math.max(1e-10,sum/n));peak=Math.max(peak,db[i]);
+            }
+            double[] sorted=db.clone();java.util.Arrays.sort(sorted);
+            double low=sorted[3];
+            if(!Double.isFinite(floor))floor=low;
+            double enter=Math.max(-75,floor+SustainedSnoreGate.RISE_DB);
+            int dwell=0;
+            for(double x:db){dwell=x>=enter?dwell+1:0;if(dwell>=3)loud=true;}
+            if(!ai)floor=Math.max(-96,Math.min(0,floor+(low-floor)*(low<floor?.45:.08)));
+            return loud;
+        }
+        double floor(){return floor;}
+        double peak(){return peak;}
     }
     interface PulseClassifier { boolean confirm(short[] pcm,int length); }
     static final int SNORE_WINDOW_SECONDS=300;
