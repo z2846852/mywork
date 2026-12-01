@@ -91,7 +91,7 @@ final class SleepSessions {
         String extension="m4a";
         try {
             File meta=json(context,id);
-            if(meta.isFile()){
+            if(DurableJsonFiles.hasCommittedFile(meta)){
                 JSONObject data=loadMetadata(context,id);
                 String saved=data.optString("audio_extension","m4a");
                 if(saved.matches("[a-z0-9]{2,5}"))extension=saved;
@@ -135,8 +135,7 @@ final class SleepSessions {
     }
 
     static String findExternalByUri(Context context,Uri uri) throws Exception {
-        File[] files=sessionDir(context).listFiles((dir,name)->
-            name.matches("[0-9a-zA-Z_-]{6,80}\\.json"));
+        File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
         if(files==null)return "";
         for(File file:files){
             try{
@@ -161,9 +160,7 @@ final class SleepSessions {
     }
 
     private static JSONObject readJson(File file,long sizeLimit) throws Exception {
-        if(!file.isFile()||file.length()>sizeLimit)
-            throw new IllegalArgumentException("睡眠数据不存在或损坏");
-        try(FileInputStream in=new FileInputStream(file);
+        try(FileInputStream in=new AtomicFile(file).openRead();
             java.io.ByteArrayOutputStream output=new java.io.ByteArrayOutputStream()){
             byte[] buffer=new byte[8192];
             int n;
@@ -190,6 +187,7 @@ final class SleepSessions {
         JSONObject metrics=snoreSummary(windows,events);
         meta.put("snore_windows_v1",windows).put("snore_settings_v1",changes).put("snore_metrics",metrics).put("trigger_diagnostics_v1",diagnostics);
         meta.put("feedback_report_v1",feedbackReport(diagnostics,events,feedbackFile(context,id).isFile()));
+        if("recording".equals(meta.optString("status")))meta.put("checkpoint_duration_ms",Math.max(meta.optLong("checkpoint_duration_ms",0),windows.length()*1000L));
         write(context,meta);
     }
     // Compact derived report; the full raw trace and journal remain the evidence.
@@ -361,7 +359,7 @@ final class SleepSessions {
      * personal voice clips, image files, filesystem paths and authorization data. */
     /** Scan every local session, not only the 50 rows shown in the UI. */
     static synchronized java.util.List<String> experimentSyncIds(Context context)throws Exception{
-        File[] files=sessionDir(context).listFiles((dir,name)->name.matches("[0-9a-zA-Z_-]{6,80}\\.json"));
+        File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
         if(files==null)throw new IllegalStateException("无法读取本地睡眠目录");
         java.util.Arrays.sort(files,java.util.Comparator.comparingLong(File::lastModified).reversed());
         java.util.List<String> ids=new java.util.ArrayList<>();
@@ -459,7 +457,7 @@ final class SleepSessions {
         JSONObject doc=loadMetadata(context,id);
         if(doc.optBoolean("levels_cached",false)&&!doc.has("levels_dbfs")){
             File cached=envelopeFile(context,id);
-            if(cached.isFile()){
+            if(DurableJsonFiles.hasCommittedFile(cached)){
                 JSONObject envelope=readJson(cached,10_000_000);
                 if(!id.equals(envelope.optString("id")))
                     throw new IllegalStateException("波形缓存 ID 不一致");
@@ -537,8 +535,7 @@ final class SleepSessions {
         return list(context,Double.NaN);
     }
     static synchronized JSONArray list(Context context,double comparisonThreshold) throws Exception {
-        File[] files = sessionDir(context).listFiles((dir,name)->
-            name.matches("[0-9a-zA-Z_-]{6,80}\\.json"));
+        File[] files = DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
         ArrayList<JSONObject> entries = new ArrayList<>();
         if (files != null) {
             for (File file : files) {
@@ -546,6 +543,14 @@ final class SleepSessions {
                 try {
                     String id=file.getName().replace(".json","");
                     JSONObject s=loadMetadata(context,id);
+                    // Persist interrupted status and last committed evidence; never claim the M4A was finalized.
+                    if("recording".equals(s.optString("status"))&&!SleepRecorderService.isCurrentSession(id)){
+                        long checkpoint=DurableJsonFiles.recoveredDuration(s.optLong("duration_ms",0),s.optLong("checkpoint_duration_ms",0),s.optString("snore_windows_v1","").length());
+                        s.put("status","interrupted").put("duration_ms",checkpoint).put("duration_is_lower_bound",true)
+                            .put("error","录音异常中断；时长为已保存证据下限，音频可能未完成封装");
+                        if(checkpoint>0&&s.optLong("started_ms",0)>0)s.put("ended_ms",s.optLong("started_ms")+checkpoint);
+                        write(context,s);
+                    }
                     // Migrate old inline-array caches once, retaining the data.
                     if(s.has("levels_dbfs")&&s.has("peak_levels_dbfs")){
                         try{

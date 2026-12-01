@@ -113,7 +113,8 @@ assert.equal(recordStatus.hidden,false,"Manual historical date has visible warni
 assert.equal(historicalClasses.has("record-date-historical"),true);
 assert.ok(html.includes('id="bodyWeightUnit"'));
 assert.ok(html.includes('id="heatScroll"'));
-assert.match(script,/state\.selected=ds\.at\(-1\)\|\|today;\s*renderHeat\(true\)/);
+// Selection follows indexData only in latest mode; executable sync/browsing cases below.
+assert.ok(script.includes("if(dates.length&&!state.calendarBrowsing)state.selected=dates[dates.length-1]"));
 const scrollHelper = script.slice(script.indexOf("function focusCalendarLatest()"),
   script.indexOf("function weight(r)"));
 const scroll={scrollWidth:1200,clientWidth:300,scrollLeft:0};

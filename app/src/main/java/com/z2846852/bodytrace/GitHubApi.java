@@ -15,6 +15,10 @@ import java.nio.charset.StandardCharsets;
 final class GitHubApi {
     private static final String REPO = "https://api.github.com/repos/z2846852/-";
     private static final int LIMIT = 4 * 1024 * 1024;
+    interface Transport { String request(String method,String address,String token,String json,boolean allowMissing)throws Exception; }
+    private final Transport testTransport;
+    GitHubApi(){this(null);}
+    GitHubApi(Transport transport){this.testTransport=transport;}
 
     /** Distinguish private-repository PAT authorization from data-file access. */
     void verifyRepositoryAccess(String token) throws Exception {
@@ -423,7 +427,7 @@ final class GitHubApi {
         return path;
     }
 
-    private static final class ApiStatusException extends IllegalStateException {
+    static final class ApiStatusException extends IllegalStateException {
         final int status;
         ApiStatusException(int status, String text) {
             super(text);
@@ -447,6 +451,7 @@ final class GitHubApi {
         if (token == null || token.trim().isEmpty()) {
             throw new IllegalArgumentException("Missing GitHub token");
         }
+        if(testTransport!=null)return testTransport.request(method,address,token,json,allowMissing);
         HttpsURLConnection connection = (HttpsURLConnection) new URL(address).openConnection();
         try {
             connection.setRequestMethod(method);

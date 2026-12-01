@@ -117,7 +117,7 @@ Android 应用私有 files/bodytrace/
 - 纯前端变化可使用 `BodyTrace-ui.zip` 小包；**仅当原生指纹兼容且每个文件哈希均通过**才允许覆盖 WebView 资源，否则回退 APK 内置 UI。新增 Java 桥接/原生权限/模型运行时需要完整 APK。
 - ZIPA 模型权重**不内置 APK**：在声音页按需一次下载缺失资源，三种模型可单独选择/删除，下载与安装检查 SHA256。内置英文 IPA/中文释义词典在打包时生成，缺失应修复 APK，不伪造结果。
 - 主要模型：ZIPA 300k 和 500k（**CC BY 4.0**），NS 700k（**CC BY-NC-SA 4.0，限非商业用途**）；相关出处见 [ZIPA](https://github.com/lingjzhu/zipa) 和 [AnySpeech](https://huggingface.co/anyspeech/models)。YAMNet 用于睡眠声学分类，不能作为医疗检测。
-- [nightly-tests.yml](.github/workflows/nightly-tests.yml) 每夜运行回归，也可手动运行；测试脚本或本工作流改动时独立触发，普通 APK 变更不要求每次运行。各独立步骤在未取消的情况下继续执行，即使某项失败也保留整次失败状态；独立 Chromium 冒烟任务按 Android 的资源注入顺序加载真实前端，点击七个底部页面、检查导航与日期交互和 JS 异常，生成逐页 JSON 和失败截图；原生桥仅模拟导航，不代表 Android 真机。声音模型发布有独立的 [voice-models.yml](.github/workflows/voice-models.yml)，不会替代正式 APK。**有失败的测试必须如实报告，不将“发布成功”称为“全部测试通过”。**
+- [nightly-tests.yml](.github/workflows/nightly-tests.yml) 每夜运行回归，也可手动运行；测试脚本或本工作流改动时独立触发，普通 APK 变更不要求每次运行。新增本机 JSON 恢复及 GitHub 同步回归：读取通过 AtomicFile.openRead 恢复旧备份；目录扫描识别已提交的旧 .bak，不将孤立 .new 当作已保存数据；异常中断录音标记 interrupted 并保存证据时长下限（不保证 M4A 可解码）。测试以假传输执行真实 GitHubApi 合并、冲突重试、断网和已提交响应丢失场景，不联网访问私人数据。各独立步骤在未取消的情况下继续执行，即使某项失败也保留整次失败状态；独立 Chromium 冒烟任务按 Android 的资源注入顺序加载真实前端，点击七个底部页面、检查导航与日期交互和 JS 异常，生成逐页 JSON 和失败截图；原生桥仅模拟导航，不代表 Android 真机。声音模型发布有独立的 [voice-models.yml](.github/workflows/voice-models.yml)，不会替代正式 APK。**有失败的测试必须如实报告，不将“发布成功”称为“全部测试通过”。**
 - `README.md` **仅修改文档时通常不会触发 APK 出包**，因为 `android.yml` 使用了路径过滤。这是预期行为；需要新 APK 时应有实际程序改动或用户明确手动触发工作流。
 
 ### APK 版本查询与交付核对（后续窗口必须遵循）

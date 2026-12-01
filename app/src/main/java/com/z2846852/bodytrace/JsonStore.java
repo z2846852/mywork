@@ -9,7 +9,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -31,9 +30,16 @@ final class JsonStore {
     }
 
     private String read(File path) throws Exception {
-        if (!path.isFile()) return null;
-        if (path.length() > 8 * 1024 * 1024) throw new IllegalStateException("JSON file too large");
-        return new String(Files.readAllBytes(path.toPath()), StandardCharsets.UTF_8);
+        if (!DurableJsonFiles.hasCommittedFile(path)) return null;
+        try(java.io.FileInputStream in=new AtomicFile(path).openRead();
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
+            byte[] buffer=new byte[8192];int n;
+            while((n=in.read(buffer))!=-1){
+                if(bytes.size()+n>8*1024*1024)throw new IllegalStateException("JSON file too large");
+                bytes.write(buffer,0,n);
+            }
+            return new String(bytes.toByteArray(),StandardCharsets.UTF_8);
+        }
     }
 
     private static void atomicWrite(File destination, String value) throws Exception {
@@ -50,8 +56,7 @@ final class JsonStore {
     }
 
     synchronized JSONArray getDays() throws Exception {
-        File[] list = daysDir.listFiles((dir, name) ->
-                name.matches("\\d{4}-\\d{2}-\\d{2}\\.json"));
+        File[] list = DurableJsonFiles.list(daysDir,"\\d{4}-\\d{2}-\\d{2}\\.json");
         if (list == null) throw new IllegalStateException("Unable to list local daily JSON");
         Arrays.sort(list, (a,b) -> a.getName().compareTo(b.getName()));
         JSONArray data = new JSONArray();

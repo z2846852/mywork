@@ -12,6 +12,7 @@ on:
       - ".github/workflows/nightly-tests.yml"
       - "scripts/*Test.java"
       - "scripts/java_tests/**"
+      - "scripts/host_stubs/**"
       - "scripts/test_*.js"
       - "scripts/test_*.cjs"
       - "scripts/test_*.py"
@@ -145,6 +146,16 @@ jobs:
         run: |
           bash scripts/fetch_yamnet.sh
           python3 scripts/inspect_yamnet.py
+      - name: Validate durable JSON recovery and GitHub conflict/offline idempotency
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
+          mkdir -p "$d"
+          curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/java_tests/com/z2846852/bodytrace/{DurableJsonFilesTest,GitHubApiSyncTest}.java
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.DurableJsonFilesTest
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.GitHubApiSyncTest
       - name: Verify optional UI-only update bundle
         if: ${{ !cancelled() }}
         run: |
