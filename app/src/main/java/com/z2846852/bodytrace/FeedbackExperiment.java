@@ -11,6 +11,8 @@ final class FeedbackExperiment {
     private final SharedPreferences prefs;
     private JSONObject pending;
     private int samples, hits;
+    private final FeedbackPolicy.SustainedSnoreGate responseGate=new FeedbackPolicy.SustainedSnoreGate();
+    private final ArrayDeque<Boolean> baselineQualified=new ArrayDeque<>();
     private boolean observing;
     private double afterSum,baselineThreshold=Double.NaN;
     private long outcomeRevision;
@@ -95,12 +97,12 @@ final class FeedbackExperiment {
         return new JSONObject().put("session_id",session).put("trial_id",id).put("cue",linked?last:new JSONObject()).put("checked",saved).put("gain_adjustable",adjustable);
     }
     static synchronized JSONObject selfReport(Context c,String kind,String expectedTrial)throws Exception{
-        if(!Arrays.asList("felt_vibration","heard_snoring","aware_snoring","turned_side","awake_unsure","gain_hold","gain_too_strong","gain_too_weak").contains(kind))throw new IllegalArgumentException("未知自报项目");
+        if(!Arrays.asList("felt_vibration","heard_snoring","aware_snoring","turned_side","awake_unsure","gain_hold","gain_too_strong","gain_too_weak","false_alarm","sound_too_loud").contains(kind))throw new IllegalArgumentException("未知自报项目");
         JSONObject state=reportStatus(c);
         String session=state.optString("session_id"),trial=state.optString("trial_id");
         boolean adjustable=state.optBoolean("gain_adjustable");
-        boolean gainAction=kind.startsWith("gain_");
-        boolean repeatable=kind.equals("gain_too_strong")||kind.equals("gain_too_weak");
+        boolean gainAction=kind.startsWith("gain_")||kind.equals("false_alarm")||kind.equals("sound_too_loud");
+        boolean repeatable=kind.equals("gain_too_strong")||kind.equals("gain_too_weak")||kind.equals("sound_too_loud");
         if(session.isEmpty()&&!adjustable)throw new IllegalStateException("请先开始录音或等待直接反馈");
         if(gainAction&&!adjustable)throw new IllegalStateException("没有可调节的当前反馈，请刷新");
         if(!trial.equals(expectedTrial))throw new IllegalStateException("近期刺激已变化，请刷新后确认");
@@ -122,10 +124,25 @@ final class FeedbackExperiment {
         }
         if(!edit.commit())throw new IOException("自报状态保存失败");
         int next=-1;
-        if(adjustable&&gainAction)next=SleepRecorderService.reportDirectGain(trial,kind);
+        if(adjustable&&gainAction){
+            if("false_alarm".equals(kind)){
+                if(!p.edit().putBoolean("false_alarm_"+trial,true).commit())throw new IOException("误报标记保存失败");
+                next=SleepRecorderService.reportDirectGain(trial,"false_alarm");
+            }else if("sound_too_loud".equals(kind)){
+                JSONObject cue=state.optJSONObject("cue");
+                if(cue==null||!cue.optBoolean("soundEnabled"))throw new IllegalStateException("当前反馈未启用声音");
+                int prior=p.getInt("soundLimit",100);
+                int cap=Math.max(1,Math.min(prior,cue.optInt("volume",prior))-10);
+                if(!p.edit().putInt("soundLimit",cap).commit())throw new IOException("声音限制保存失败");
+                next=SleepRecorderService.reportDirectGain(trial,"gain_hold");
+            }else next=SleepRecorderService.reportDirectGain(trial,kind);
+        }
         if(next>=0){
             JSONObject cue=state.optJSONObject("cue");
             String profile=cue==null?"":cue.optString("direct_profile");
+            if(!profile.isEmpty()&&"gain_hold".equals(kind)){
+                if(!p.edit().putInt("direct_seed_"+profile,next).commit())throw new IOException("确认档位保存失败");
+            }
             if(!profile.isEmpty()&&"gain_too_strong".equals(kind)){
                 if(!p.edit().putInt("direct_cap_"+profile,Math.min(next,p.getInt("direct_cap_"+profile,100))).commit())throw new IOException("刺激上限保存失败");
             }
@@ -219,22 +236,23 @@ final class FeedbackExperiment {
         append(c,note);if(!edit.commit())throw new IOException("排除规则保存失败");
     }
     static String key(JSONObject e){return (e.optBoolean("soundEnabled")?e.optString("sound"):"off")+"|"+(e.optBoolean("vibrate")?e.optString("vibrationPattern"):"off");}
-    synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn)throws Exception{
+    synchronized void observe(long second,double score,boolean muted,long now,double threshold,boolean screenOn,boolean qualified)throws Exception{
         boolean gap=last>=0&&second!=last+1;last=second;
-        if(gap||muted||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0)baseline.clear();
+        if(gap||muted||!Double.isFinite(score)||Double.compare(baselineThreshold,threshold)!=0){baseline.clear();baselineQualified.clear();}
         baselineThreshold=threshold;
-        if(!muted&&Double.isFinite(score)){baseline.addLast(score);while(baseline.size()>30)baseline.removeFirst();}
+        if(!muted&&Double.isFinite(score)){baseline.addLast(score);baselineQualified.addLast(qualified);while(baseline.size()>60){baseline.removeFirst();baselineQualified.removeFirst();}}
         if(pending==null||!observing)return;
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
         if(now<lastEnd)return;
-        if(now-lastEnd>90000L){finish("incomplete");return;}
-        // Direct feedback: a fresh positive after washout means recurrence; do not wait 30 seconds to respond.
-        // Missing audio is never silence and never a reason to increase volume.
+        if(now-lastEnd>180000L){finish("incomplete");return;}
+        // Do not escalate from one new positive. Require fresh persistent
+        // acoustic evidence after the actual output and washout.
         if(muted||!Double.isFinite(score)||gap){if(samples>0)finish("incomplete");return;}
-        samples++;afterSum+=score;
-        if(score>=pending.optDouble("threshold",.5)){hits++;finish("continued");return;}
-        if(samples>=30)finish("stopped");
+        samples++;afterSum+=score;if(qualified)hits++;
+        responseGate.update(second,true,qualified);
+        if(responseGate.quiet()>=FeedbackPolicy.SustainedSnoreGate.QUIET){finish("stopped");return;}
+        if(samples>=30&&responseGate.ready()){finish("continued");return;}
     }
     synchronized boolean hasPending(){return pending!=null;}
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
@@ -267,7 +285,7 @@ final class FeedbackExperiment {
                 }
             }
         }
-        String resultKey=(pending.optInt("observation_schema",1)==3?"direct_result_":control?"control_result_":"stimulus_result_")+result;
+        String resultKey=(pending.optInt("observation_schema",1)>=3?"direct_result_":control?"control_result_":"stimulus_result_")+result;
         ed.putInt(resultKey,prefs.getInt(resultKey,0)+1);
         if(!"incomplete".equals(result)){
             String observed=control?"controlObserved":"observed",stopped=control?"controlStopped":"stopped";
@@ -293,7 +311,7 @@ final class FeedbackExperiment {
                 int n=prefs.getInt(k,0)+1;ed.putInt(k,n);
                 // Observed acoustic response is not proof of efficacy or comfort.
                 // Retain the last played gain after a quiet observation.
-                if("stopped".equals(result))ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),gain));
+                if("stopped".equals(result)&&!prefs.getBoolean("false_alarm_"+pending.optString("id"),false))ed.putInt("direct_seed_"+profile,Math.min(prefs.getInt("direct_cap_"+profile,100),gain));
             }
         }
         if(!ed.commit())throw new IOException("实验统计保存失败");
@@ -342,10 +360,10 @@ final class FeedbackExperiment {
         if(pending!=null)return false;
         if(!"direct".equals(x.mode))throw new IllegalArgumentException("仅支持录音自动反馈流程");
         int trial=prefs.getInt("trials",0);boolean control=false; // every accepted direct trigger plays the selected cue
-        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",3);
-        double sum=0;int beforeHits=0;for(double value:baseline){sum+=value;if(value>=x.threshold)beforeHits++;}
+        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",5);
+        double sum=0;int beforeHits=0;for(double value:baseline)sum+=value;for(boolean positive:baselineQualified)if(positive)beforeHits++;
         pending.put("baseline_seconds",baseline.size()).put("baseline_snore_seconds",beforeHits).put("baseline_mean_score",baseline.isEmpty()?0:sum/baseline.size());
-        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;observing=false;lastEnd=now+6000;
+        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;responseGate.reset();observing=false;lastEnd=now+6000;
         append(c,pending);
         SharedPreferences.Editor progress=prefs.edit().putInt("trials",trial+1).putInt("controls",prefs.getInt("controls",0)+(control?1:0)).putString("night",night()).putInt("nightCount",nightCount(prefs)+1).putLong("lastTrialWall",System.currentTimeMillis());
         if("vibration_threshold".equals(x.mode))progress.putInt("vth_trials",prefs.getInt("vth_trials",0)+1);
