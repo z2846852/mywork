@@ -507,12 +507,15 @@ public final class SleepRecorderService extends Service {
                 sustainedGate.update(block.second,triggerValid,qualified);
                 snoreTrigger.update(block.second,triggerValid,qualified?1.0:0.0,settings.threshold,settings.decaySeconds);
                 snoreTriggerCount=sustainedGate.hits();snoreSustainedSeconds=sustainedGate.continuous();snoreEnvelopeCount=envelopeTrigger.peaks();
-                if(!diagnosticSession.isEmpty()&&triggerValid&&qualified)
+                if(!diagnosticSession.isEmpty()&&triggerValid&&snoreTrigger.confirmedInSecond(block.second)>0)
                     trialRecordingEvent(this,diagnosticSession,"snore_detected",score,null,block.second,0);
                 if(armed&&directGainState.observeQuiet(block.second,triggerValid,qualified)){
                     if(!FeedbackExperiment.prefs(this).edit().putInt("direct_seed_"+profile,directGainState.next()).commit())throw new java.io.IOException("保留音量失败");
                     SnoreFeedbackController.Settings retained=SnoreFeedbackController.Settings.parse(settings.json().toString());
-                    retained.directGainPercent=directGainState.next();retained.volume=retained.directGainPercent==0?0:FeedbackPolicy.scaleGain(FeedbackPolicy.directSoundCap(settings.volume,FeedbackExperiment.prefs(this).getInt("soundLimit",100)),retained.directGainPercent);
+                    retained.directGainPercent=directGainState.next();
+                    retained.vibrationAmplitude=retained.vibrate&&retained.directGainPercent>0?FeedbackPolicy.scaleGain(Math.min(Math.min(settings.vibrationAmplitude,settings.vibrationMax),FeedbackExperiment.prefs(this).getInt("vibrationLimit",100)),retained.directGainPercent):0;
+                    int retainedSoundCap=FeedbackPolicy.directSoundCap(settings.volume,FeedbackExperiment.prefs(this).getInt("soundLimit",100));
+                    retained.volume=retained.soundEnabled&&retained.directGainPercent>0?(settings.vibrate?Math.min(retainedSoundCap,FeedbackPolicy.scaleGain(settings.volume,settings.startGain)):FeedbackPolicy.scaleGain(retainedSoundCap,retained.directGainPercent)):0;
                     trialRecordingEvent(this,diagnosticSession,"quiet_rearmed",score,retained,block.second,0);
                     snoreTrigger.reset();envelopeTrigger.reset();sustainedGate.reset();snoreTriggerCount=0;snoreSustainedSeconds=0;
                 }
@@ -556,12 +559,13 @@ public final class SleepRecorderService extends Service {
                     selected.directRepeats=1;
                     selected.triggerPath=triggerPath;
                     selected.triggerSustainedSeconds=snoreSustainedSeconds;
-                    selected.triggerPeakCount=snoreTriggerCount;
+                    selected.triggerPeakCount=envelopeTrigger.count();
+                    selected.triggerQualifiedSeconds=snoreTriggerCount;
                     int soundCap=FeedbackPolicy.directSoundCap(settings.volume,FeedbackExperiment.prefs(this).getInt("soundLimit",100));
                     int vibrationCap=Math.min(Math.min(settings.vibrationAmplitude,settings.vibrationMax),FeedbackExperiment.prefs(this).getInt("vibrationLimit",100));
                     if(selected.soundEnabled&&soundCap<=0||selected.vibrate&&vibrationCap<=0){triggerReason="已达人工强度限制";replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"user_amplitude_limit");sendFeedbackStatus();continue;}
                     // When vibration is enabled, grade vibration first; sound stays at the configured starting level.
-                    selected.volume=selected.soundEnabled?FeedbackPolicy.scaleGain(soundCap,settings.vibrate?settings.startGain:selected.directGainPercent):settings.volume;
+                    selected.volume=selected.soundEnabled?(settings.vibrate?Math.min(soundCap,FeedbackPolicy.scaleGain(settings.volume,settings.startGain)):FeedbackPolicy.scaleGain(soundCap,selected.directGainPercent)):settings.volume;
                     selected.vibrationAmplitude=selected.vibrate?FeedbackPolicy.scaleGain(vibrationCap,selected.directGainPercent):settings.vibrationAmplitude;
                      selected.speechBoost=settings.speechBoost&&FeedbackExperiment.prefs(this).getInt("soundLimit",100)==100&&FeedbackExperiment.prefs(this).getInt("direct_cap_"+profile,100)==100;
                      try{selected.appVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
