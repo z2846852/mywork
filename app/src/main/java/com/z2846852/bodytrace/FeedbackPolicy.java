@@ -80,27 +80,29 @@ final class FeedbackPolicy {
         synchronized boolean matches(long arm,String id){return epoch==arm&&!trial.isEmpty()&&trial.equals(id);}
         synchronized void started(long arm,String id,int gain){
             if(epoch!=arm||id==null||id.isEmpty())return;
-            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;awaiting=true;boutActive=true;followup=false;
+            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;manual=false;awaiting=true;boutActive=true;followup=false;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;
             Integer previous=levels.lower(played);lower=previous==null?0:previous;
             levels.add(played);
         }
         synchronized void completed(long arm,String id,boolean ok){
             if(!matches(arm,id))return;
-            if(!ok){awaiting=false;blocked=true;}
+            if(!ok){awaiting=false;followup=false;if(!rejected&&!locked){next=manual?next:played;blocked=false;}}
             // Playback completion is not evidence for increasing intensity.
         }
         synchronized void outcome(long arm,String id,String result,int valid,int hits){
             if(!matches(arm,id)||!awaiting)return;
             awaiting=false;
             if(rejected){blocked=true;return;}
-            if("incomplete".equals(result)){blocked=true;return;}
+            if("incomplete".equals(result)){followup=false;if(!locked){next=manual?next:played;blocked=false;}return;}
             if("stopped".equals(result)&&valid>=SustainedSnoreGate.QUIET&&hits==0){
                 seed=Math.min(ceiling,locked?next:played);resetBout();return;
             }
             if("continued".equals(result)&&valid>=30&&hits>=15){
-                if(!sweep||locked||played>=ceiling){blocked=true;return;}
-                next=Math.min(ceiling,played+10);followup=true;return;
+                if(locked){blocked=true;return;}
+                // Fresh sustained evidence permits another cue at the ceiling, never above it.
+                next=manual?Math.min(ceiling,next):sweep?Math.min(ceiling,played+10):ceiling;
+                followup=true;return;
             }
             blocked=true;
         }
@@ -124,7 +126,10 @@ final class FeedbackPolicy {
                     ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);manual=true;locked=true;rejected=true;blocked=true;break;
                 case "gain_too_weak":
                     next=Math.min(ceiling,(manual?next:played)+10);
-                    manual=true;locked=true;break;
+                    manual=true;
+                    // Explicit too-weak request selects the next level; do not override an earlier objection.
+                    if(!rejected){locked=false;blocked=false;}
+                    break;
                 case "gain_hold":
                     if(!manual&&!rejected)next=played;
                     seed=Math.min(ceiling,next);locked=true;blocked=true;break;

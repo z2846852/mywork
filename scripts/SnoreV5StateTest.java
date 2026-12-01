@@ -28,6 +28,7 @@ public final class SnoreV5StateTest {
             if(pending&&!outputBusy){
                 String result=observation.accept(second,valid,positive,now,readyMs);
                 if(result!=null){
+                    if("incomplete".equals(result))gate.reset();
                     results.add(result);pending=false;
                     gain.outcome(epoch,trial,result,"stopped".equals(result)?observation.quiet():observation.samples(),
                             "stopped".equals(result)?0:observation.hits());
@@ -45,7 +46,7 @@ public final class SnoreV5StateTest {
         void complete(boolean success){
             check(outputBusy,"must have a pending output");outputBusy=false;
             gain.completed(epoch,trial,success);
-            if(!success){pending=false;results.add("incomplete");}
+            if(!success){pending=false;results.add("incomplete");gate.reset();}
             else readyMs=(second+1)*1000L+1500L;
         }
         void cue(){start();complete(true);}
@@ -65,24 +66,26 @@ public final class SnoreV5StateTest {
 
         Night b=new Night(30,100);
         b.ticks(15,true,true);b.cue();b.ticks(8,true,true);b.tick(false,false);
-        check(b.results.equals(List.of("incomplete"))&&b.gain.next()==30&&!b.gain.ready(),"lost data never raises gain");
-        b.ticks(59,true,false);check(!b.gain.ready(),"59 valid quiet seconds insufficient");
-        b.tick(false,false);b.ticks(60,true,false);check(b.gain.ready(),"gap resets quiet counter");
-        b.ticks(15,true,true);check(b.plans.size()==2,"next bout allowed");
+        check(b.results.equals(List.of("incomplete"))&&b.gain.next()==30&&b.gain.ready(),"lost data never raises gain");
+        b.ticks(50,true,true);check(b.plans.size()==1,"gap does not bypass cooldown");
+        b.tick(true,true);check(b.plans.equals(List.of(14L,74L)),"fresh evidence retries despite continuing snore");
+        b.cue();check(b.played.equals(List.of(30,30)),"retry is same gain");
+        b.ticks(61,true,false);check(b.gain.ready(),"quiet retains gain");
 
         Night c=new Night(30,40);
-        c.ticks(15,true,true);c.cue();c.ticks(60,true,true);c.cue();c.ticks(180,true,true);
-        check(c.plans.size()==2&&c.gain.next()==40&&!c.gain.ready(),"upper bound stops repeated escalation");
-        c.ticks(60,true,false);check(c.gain.ready(),"quiet re-arms even at cap");
+        c.ticks(15,true,true);c.cue();c.ticks(60,true,true);c.cue();c.ticks(60,true,true);c.cue();
+        check(c.played.equals(List.of(30,40,40)),"upper bound stops escalation, not fresh same-gain cues");
+        c.ticks(61,true,false);check(c.gain.ready()&&c.gain.next()==40,"quiet re-arms even at cap");
 
         Night d=new Night(30,100);
         d.ticks(15,true,true);d.start();d.gain.adjust(d.epoch,d.trial,"gain_too_strong");d.complete(true);
         d.ticks(120,true,true);check(d.plans.size()==1&&d.gain.next()==20,"explicit objection overrides continuation");
 
         Night e=new Night(30,100);
-        e.ticks(15,true,true);e.start();e.complete(false);e.ticks(120,true,true);
-        check(e.plans.size()==1&&e.gain.next()==30&&!e.gain.ready(),"output failure does not imply a response");
-        e.ticks(60,true,false);check(e.gain.ready(),"rearm after failure");
+        e.ticks(15,true,true);e.start();e.complete(false);e.ticks(59,true,true);
+        check(e.plans.size()==1&&e.gain.next()==30&&e.gain.ready(),"output failure does not imply a response");
+        e.tick(true,true);e.cue();check(e.played.equals(List.of(30,30)),"failed output retries only after fresh evidence and cooldown");
+        e.ticks(61,true,false);check(e.gain.ready(),"rearm after failure");
 
         Night f=new Night(30,100);
         f.cap=1;f.ticks(15,true,true);f.cue();f.ticks(61,true,false);f.ticks(100,true,true);
@@ -91,6 +94,10 @@ public final class SnoreV5StateTest {
         for(int i=0;i<12;i++){g.ticks(15,true,true);g.cue();g.ticks(61,true,false);}
         check(g.plans.size()==12&&g.played.stream().allMatch(x->x==30),"unlimited default has no hidden eight-cue limit");
 
+        Night weak=new Night(30,50);weak.ticks(15,true,true);weak.start();
+        weak.gain.adjust(weak.epoch,weak.trial,"gain_too_weak");weak.complete(true);weak.ticks(60,true,true);weak.cue();
+        check(weak.played.equals(List.of(30,40)),"too-weak action applies exactly one step");
+        weak.ticks(60,true,true);weak.cue();check(weak.played.equals(List.of(30,40,50)),"later recurrence still escalates within cap");
         FeedbackPolicy.ResponseObservation obs=new FeedbackPolicy.ResponseObservation();
         check(obs.accept(0,true,true,1499,1500)==null&&obs.samples()==0,"washout is not observed");
         check("incomplete".equals(obs.accept(1,false,false,181501,1500)),"observation timeout");

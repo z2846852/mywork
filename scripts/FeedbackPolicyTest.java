@@ -116,11 +116,11 @@ public final class FeedbackPolicyTest {
         check(gains.next()==20&&gains.ready()&&!gains.followup(),"quiet keeps last played gain");
         gains.started(10,"c",20);gains.completed(10,"c",true);
         gains.outcome(10,"c","incomplete",8,4);
-        check(gains.next()==20&&!gains.ready(),"missing observations block escalation");
-        for(int i=0;i<59;i++)gains.observeQuiet(i,true,false);
-        check(!gains.ready(),"requires 60 contiguous quiet seconds");
+        check(gains.next()==20&&gains.ready()&&!gains.followup(),"missing observations permit same-gain retry, not escalation");
+        for(int i=0;i<59;i++)check(!gains.observeQuiet(i,true,false),"requires 60 contiguous quiet seconds");
         gains.observeQuiet(59,false,false);
-        for(int i=60;i<120;i++)gains.observeQuiet(i,true,false);
+        for(int i=60;i<119;i++)check(!gains.observeQuiet(i,true,false),"gap resets quiet counter");
+        check(gains.observeQuiet(119,true,false),"60 valid quiet seconds ends bout");
         check(gains.ready()&&gains.next()==20&&!gains.followup(),"quiet re-arms at retained gain");
         for(int i=120;i<180;i++)check(!gains.observeQuiet(i,true,false),"rearmed idle never repeatedly resets");
         gains.started(10,"d",20);gains.completed(10,"d",true);
@@ -132,7 +132,7 @@ public final class FeedbackPolicyTest {
             String id="level"+level;gains.started(11,id,level);gains.completed(11,id,true);
             gains.outcome(11,id,"continued",30,20);
         }
-        check(!gains.ready()&&!gains.canExtend(),"maximum does not repeat");
+        check(gains.ready()&&gains.next()==100&&!gains.canExtend(),"maximum permits fresh same-gain cue without increasing or extending");
         check(gains.report(11,"stale",false)==-1,"stale trial rejected");
         gains.ensure(12,false);check(gains.next()==100,"explicit fixed option preserved");
 
@@ -241,6 +241,12 @@ public final class FeedbackPolicyTest {
         manual.outcome(21,"b","continued",30,20);check(!manual.ready()&&manual.next()==30,"no escalation after acknowledgment");
         manual.ensure(22,true,"v5",30,60);manual.started(22,"c",40);
         check(manual.adjust(22,"c","false_alarm")==30&&!manual.ready(),"false alarm restores prior seed");
+        manual.ensure(23,true,"v5",30,50);manual.started(23,"weak",30);
+        check(manual.adjust(23,"weak","gain_too_weak")==40&&!manual.ready(),"too weak selects next level but waits for observation");
+        manual.completed(23,"weak",true);manual.outcome(23,"weak","continued",30,20);
+        check(manual.ready()&&manual.next()==40,"explicit next gain is not double incremented");
+        manual.started(23,"retry",40);manual.completed(23,"retry",false);
+        check(manual.ready()&&manual.next()==40,"failed output retries without escalation");
         System.out.println("FeedbackPolicy checks passed");
     }
 }

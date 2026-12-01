@@ -527,7 +527,10 @@ public final class SleepRecorderService extends Service {
                 if(armed)experiment.observe(block.second,score,!triggerValid,block.capturedElapsedMs,settings.threshold,screenOn,qualified);
                 else experiment.close();
                 long revision=experiment.outcomeRevision();
-                if(revision!=publishedOutcome){publishedOutcome=revision;sendFeedbackStatus();}
+                if(revision!=publishedOutcome){publishedOutcome=revision;
+                    // A failed/incomplete observation cannot reuse pre-failure evidence.
+                    if(!directGainState.followup()){sustainedGate.reset();snoreTriggerCount=0;snoreSustainedSeconds=0;}
+                    sendFeedbackStatus();}
                 boolean followup=directGainState.followup();
                 boolean readyToTrigger=sustainedGate.ready();
                 String triggerPath=readyToTrigger?(followup?"sustained_followup":"sustained_density"):"";
@@ -540,10 +543,10 @@ public final class SleepRecorderService extends Service {
                 else if(!triggerValid){triggerReason="等待有效录音";diagnosticReason="invalid_input";}
                 else if(experiment.hasPending()){triggerReason="反馈后观察：仍持续打鼾才升级，连续60秒未检出则结束本轮";diagnosticReason="observing";}
                 else if(directGainState.next()==0){triggerReason="该配置已被人工拒绝";diagnosticReason="profile_excluded";}
-                else if(!directGainState.ready()){triggerReason="当前轮已达强度上限或观察无效；未确认停止打鼾，等待60秒有效安静后重新计数";diagnosticReason="awaiting_quiet";}
+                else if(!directGainState.ready()){triggerReason="当前轮已被人工暂停或拒绝，等待60秒有效安静后重新计数";diagnosticReason="awaiting_quiet";}
                 else if(!FeedbackExperiment.directAllowed(this,settings.maxCues)){triggerReason="达到设置的本晚反馈次数上限 "+settings.maxCues;diagnosticReason="night_limit";}
                 else if(repeatCooling){triggerReason="等待最短反馈间隔 "+FeedbackPolicy.effectiveRepeatSeconds(settings.repeat)+"秒";diagnosticReason="cooldown";}
-                else if(followup){triggerReason="持续鼾声，满足条件后提高一档";diagnosticReason="followup";}
+                else if(followup){triggerReason="持续鼾声，满足条件后按当前下一档反馈";diagnosticReason="followup";}
                 else if(readyToTrigger){triggerReason="持续鼾声达到门槛，准备反馈";diagnosticReason="trigger_ready";}
                 else{triggerReason="最近60秒鼾声 "+snoreTriggerCount+"/20秒 · 连续 "+snoreSustainedSeconds+"/15秒";diagnosticReason="below_trigger_count";}
                 countTriggerDiagnostic(diagnosticSession,diagnosticReason,snoreTriggerCount);
