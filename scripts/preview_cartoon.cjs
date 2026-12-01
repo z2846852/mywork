@@ -159,6 +159,18 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    });
    window.bodyTraceReceive({type:"data",cached:false,days:window.__previewDays});
   });
+  // The preceding shoulder-point selection intentionally pins its card.
+  // Verify that refresh preserves that selection, then clear it before
+  // checking the independent default recent-first ordering.
+  const pinned=page.locator("#strengthList .strength-exercise-card").first();
+  if(await pinned.getAttribute("data-exercise-id")!=="shoulder_press"||
+     await pinned.getAttribute("data-trend-selected")!=="true")
+   throw Error("Refreshing data lost the focused exercise card");
+  const selectedLegend=page.locator("#trendLegendArea .combined-trend-legend-item[aria-pressed=true]");
+  if(await selectedLegend.count()!==1)throw Error("Missing selected curve before clearing focus");
+  await selectedLegend.evaluate(button=>button.click());
+  if(await page.locator("#strengthList .strength-exercise-card[data-trend-selected=true]").count())
+   throw Error("Clearing curve focus did not restore recent-first ordering");
   const newest=await page.locator("#strengthList .strength-exercise-card").first()
    .getAttribute("data-exercise-id");
   if(newest!=="smith_bench")
