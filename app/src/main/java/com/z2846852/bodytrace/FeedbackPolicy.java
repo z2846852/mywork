@@ -95,10 +95,10 @@ final class FeedbackPolicy {
             awaiting=false;
             if(rejected){blocked=true;return;}
             if("incomplete".equals(result)){blocked=true;return;}
-            if("stopped".equals(result)&&valid>=30&&hits==0){
+            if("stopped".equals(result)&&valid>=SustainedSnoreGate.QUIET&&hits==0){
                 seed=Math.min(ceiling,locked?next:played);resetBout();return;
             }
-            if("continued".equals(result)&&valid>0&&hits>0){
+            if("continued".equals(result)&&valid>=30&&hits>=15){
                 if(!sweep||locked||played>=ceiling){blocked=true;return;}
                 next=Math.min(ceiling,played+10);followup=true;return;
             }
@@ -111,7 +111,7 @@ final class FeedbackPolicy {
             if(lastQuietSecond==Long.MIN_VALUE||second!=lastQuietSecond+1)quiet=0;
             lastQuietSecond=second;
             if(++quiet<SustainedSnoreGate.QUIET)return false;
-            seed=Math.min(ceiling,locked?next:played);resetBout();return true;
+            if(!rejected||manual)seed=Math.min(ceiling,locked?next:played);resetBout();return true;
         }
         synchronized int report(long arm,String id,boolean tooStrong){
             return adjust(arm,id,tooStrong?"gain_too_strong":"gain_hold");
@@ -120,7 +120,7 @@ final class FeedbackPolicy {
             if(!matches(arm,id))return -1;
             switch(action){
                 case "gain_too_strong":
-                    next=played<=1?0:manual?Math.max(0,next-10):Math.max(1,Math.min(played-1,(played+lower)/2));
+                    next=played<=1?0:Math.max(1,(manual?next:played)-10);
                     ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);manual=true;locked=true;rejected=true;blocked=true;break;
                 case "gain_too_weak":
                     next=Math.min(ceiling,(manual?next:played)+10);
@@ -129,7 +129,7 @@ final class FeedbackPolicy {
                     if(!manual&&!rejected)next=played;
                     seed=Math.min(ceiling,next);locked=true;blocked=true;break;
                 case "false_alarm":
-                    blocked=true;rejected=true;break;
+                    blocked=true;rejected=true;manual=false;next=seed;break;
                 default:return -1;
             }
             return next;
