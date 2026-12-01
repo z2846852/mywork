@@ -53,6 +53,8 @@ jobs:
           java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreMetricsTest
       - name: Validate Beijing date rollover, workout edits and heatmap
         run: node scripts/test_workout_date_heat.js
+      - name: Replay V5 qualified evidence with production duration gate
+        run: python3 scripts/replay_snore_v5.py --self-test
       - name: Validate inferred recording start timestamps (plain Java)
         run: |
           mkdir -p "$RUNNER_TEMP/bodytrace-timestamp-test"
