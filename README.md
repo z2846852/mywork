@@ -179,3 +179,6 @@ Android 应用私有 files/bodytrace/
 - 音量自动调档允许重复明确反馈；太强降低并保存同配置上限，太弱不得越过已拒绝范围。感知记录不调档。
 
 历史分支已执行一次性归档清理，旧分支的独有提交可从 [归档清单](https://github.com/z2846852/mywork/blob/archive/retired-branches-2026-12-01/archived-branches.tsv) 按原 SHA 查找。归档标签不属于日常开发，也不合并旧代码树；恢复有用功能时必须先与当前 main 比较，按当前需求移植，不重新创建历史开发分支。
+
+## 统一 APK 更新交互
+按 [MyKit 更新规范](https://github.com/z2846852/mykit/blob/b275855f62c232a0017f39272248f9a338afa4e0/docs/update-ux.md)，常用入口仅「检查并更新」。下载阶段显示实际差分/完整包、下载量、总量、百分比和实时速度，校验通过自动进入 Android 安装。版本历史、仅界面更新和本地补丁仍在高级区，不影响正常路径。保留现有静态索引、签名、BTDPAT01 和数据兼容性。

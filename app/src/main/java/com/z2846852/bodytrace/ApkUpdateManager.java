@@ -155,6 +155,11 @@ final class ApkUpdateManager {
         }finally{conn.disconnect();}
     }
 
+    private static String formatBytes(long n){
+        if(n>=1048576L)return String.format(Locale.ROOT,"%.2f MB",n/1048576.0);
+        if(n>=1024L)return String.format(Locale.ROOT,"%.1f KB",n/1024.0);
+        return n+" B";
+    }
     /** Resumable download. A partial file is reused only for the same expected SHA256. */
     private void download(String url,File file,long limit,String digest,
             Reporter reporter,String label) throws Exception {
@@ -191,7 +196,11 @@ final class ApkUpdateManager {
                 if(!resume){have=0;Files.deleteIfExists(file.toPath());}
                 long length=conn.getContentLengthLong();
                 if(length>limit-have)throw new SecurityException("更新文件超过大小限制");
-                long read=have,nextNotify=have;
+                long read=have,lastBytes=have,lastMs=android.os.SystemClock.elapsedRealtime();
+                long total=length>=0?have+length:-1;
+                reporter.report(status("downloading",label+(total>0?" · "+formatBytes(total):""))
+                    .put("method",label.contains("差分")?"delta":"full")
+                    .put("downloaded_bytes",have).put("total_bytes",total).put("bytes_per_second",0));
                 try(InputStream in=new BufferedInputStream(conn.getInputStream());
                     FileOutputStream out=new FileOutputStream(file,resume)){
                     byte[] bytes=new byte[BUFFER];int n;
@@ -199,12 +208,15 @@ final class ApkUpdateManager {
                         read+=n;
                         if(read>limit)throw new SecurityException("更新文件超过大小限制");
                         out.write(bytes,0,n);
-                        if(read>=nextNotify){
-                            long total=length>=0?have+length:-1;
-                            String percent=total>0?Math.min(100,read*100/total)+"%":
-                                String.format(Locale.ROOT,"%.1f MB",read/1048576.0);
-                            progress(reporter,"downloading",label+" "+percent);
-                            nextNotify=read+512*1024;
+                        long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-lastMs;
+                        if(elapsed>=350 || (total>0 && read==total)){
+                            long speed=elapsed>0?(read-lastBytes)*1000L/elapsed:0;
+                            String detail=label+" · "+formatBytes(read)+(total>0?" / "+formatBytes(total)+" · "+Math.min(100,read*100/total)+"%":"")
+                                +" · "+(speed>0?formatBytes(speed)+"/s":"— /s");
+                            reporter.report(status("downloading",detail)
+                                .put("method",label.contains("差分")?"delta":"full")
+                                .put("downloaded_bytes",read).put("total_bytes",total).put("bytes_per_second",speed));
+                            lastBytes=read;lastMs=now;
                         }
                     }
                     out.getFD().sync();

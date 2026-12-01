@@ -1214,7 +1214,9 @@ body.overview-muscle-open{overflow:hidden}
      <div class="apk-history-heading">
       <h3>版本更新历史</h3>
       <div class="apk-history-heading-buttons">
-       <button type="button" id="checkApkVersionHelp" class="secondary mini">主动检查</button>
+       <button type="button" id="checkApkVersionHelp" class="secondary mini">仅检查版本</button>
+       <button type="button" class="secondary mini" id="checkApkVersion" hidden>检查</button>
+       <button type="button" class="secondary mini" id="importApkPatch">导入本地补丁</button>
        <button type="button" id="loadReleaseHistory" class="secondary mini">查看历史</button>
       </div>
      </div>
@@ -1244,9 +1246,7 @@ body.overview-muscle-open{overflow:hidden}
    <span>最新 <strong id="apkLatestVersion">未查询</strong></span>
   </div>
   <div class="apk-update-actions">
-   <button type="button" class="secondary mini" id="checkApkVersion">检查</button>
    <button type="button" class="primary mini" id="checkApkUpdate">检查并更新</button>
-   <button type="button" class="secondary mini" id="importApkPatch">导入补丁</button>
   </div>
  </div>
  <div class="row wrap" style="gap:8px;margin-top:6px">
@@ -1257,7 +1257,7 @@ body.overview-muscle-open{overflow:hidden}
   <div id="githubRequestHistory" class="sub" style="white-space:pre-line"></div>
   <p class="sub">只统计此版本开始的更新模块 HTTP 请求，不含数据同步；不代表 GitHub 全局额度。</p>
  </details>
- <p id="apkUpdateStatus" class="sub" role="status" aria-live="polite">左边只检查版本；发现新版后右边直接更新、不重复查询；未发现新版时右边检查并更新。</p>
+ <p id="apkUpdateStatus" class="sub" role="status" aria-live="polite">点击一次，自动检查、下载差分或完整 APK、校验并进入系统安装。</p>
 </div>
 <div class="panel" id="gitHistoryPanel">
  <div class="row wrap"><div><h2>Git log · 最近10次提交</h2>
@@ -2265,7 +2265,7 @@ $("checkApkUpdate").onclick=()=>{
  $("checkApkUpdate").disabled=true;
  if(apkKnownNewer){
   $("checkApkUpdate").textContent="准备更新…";
-  $("apkUpdateStatus").textContent="直接使用左侧已确认的新版信息，准备下载与校验…";
+  $("apkUpdateStatus").textContent="准备下载与校验…";
  }else{
   $("checkApkUpdate").textContent="检查中…";
   $("apkLatestVersion").textContent="查询中…";
@@ -2418,7 +2418,7 @@ window.bodyTraceReceive=function(evt){
     if(evt.state==="version_error")$("apkLatestVersion").textContent="查询失败";
     if(evt.state==="version_deferred")$("apkLatestVersion").textContent=
       evt.latest_version!==undefined?"缓存 v0.2."+evt.latest_version:"暂不可查";
-    $("checkApkUpdate").textContent=apkKnownNewer?"更新":"检查并更新";
+    $("checkApkUpdate").textContent="检查并更新";
     $("checkApkUpdate").disabled=evt.state==="version_checking";
    }
    if((evt.state==="version_deferred"||evt.state==="up_to_date")&&apkUpdating){
