@@ -11,7 +11,7 @@ final class FeedbackExperiment {
     private final SharedPreferences prefs;
     private JSONObject pending;
     private int samples, hits;
-    private final FeedbackPolicy.SustainedSnoreGate responseGate=new FeedbackPolicy.SustainedSnoreGate();
+    private final FeedbackPolicy.ResponseObservation responseGate=new FeedbackPolicy.ResponseObservation();
     private final ArrayDeque<Boolean> baselineQualified=new ArrayDeque<>();
     private boolean observing;
     private double afterSum,baselineThreshold=Double.NaN;
@@ -245,15 +245,12 @@ final class FeedbackExperiment {
         if(prefs.getBoolean("false_alarm_"+pending.optString("id"),false)){finish("incomplete");return;}
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
-        if(now<lastEnd)return;
-        if(now-lastEnd>180000L){finish("incomplete");return;}
-        // Do not escalate from one new positive. Require fresh persistent
-        // acoustic evidence after the actual output and washout.
-        if(muted||!Double.isFinite(score)||gap){if(samples>0)finish("incomplete");return;}
-        samples++;afterSum+=score;if(qualified)hits++;
-        responseGate.update(second,true,qualified);
-        if(responseGate.quiet()>=FeedbackPolicy.SustainedSnoreGate.QUIET){finish("stopped");return;}
-        if(samples>=30&&responseGate.ready()){finish("continued");return;}
+        // The pure policy owns timing, valid evidence and outcome decisions.
+        int before=responseGate.samples();
+        String result=responseGate.accept(second,!muted&&Double.isFinite(score)&&!gap,qualified,now,lastEnd);
+        samples=responseGate.samples();hits=responseGate.hits();
+        if(samples>before)afterSum+=score;
+        if(result!=null)finish(result);
     }
     synchronized boolean hasPending(){return pending!=null;}
     synchronized void close()throws Exception{if(pending!=null)finish("incomplete");}
