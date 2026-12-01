@@ -101,6 +101,16 @@ public final class SnoreV5StateTest {
         FeedbackPolicy.ResponseObservation obs=new FeedbackPolicy.ResponseObservation();
         check(obs.accept(0,true,true,1499,1500)==null&&obs.samples()==0,"washout is not observed");
         check("incomplete".equals(obs.accept(1,false,false,181501,1500)),"observation timeout");
-        System.out.println("V5 lifecycle regression passed");
+        Night longNight=new Night(30,50);
+        for(int t=0;t<43200;t++){
+            boolean valid=t%997!=0;
+            boolean positive=t%240<150;
+            longNight.tick(valid,positive);
+            if(longNight.outputBusy){longNight.start();longNight.complete(t%11!=0);}
+        }
+        check(longNight.plans.size()>12,"12-hour virtual night continues beyond initial bouts");
+        for(int i=1;i<longNight.plans.size();i++)check(longNight.plans.get(i)-longNight.plans.get(i-1)>=60,"cooldown holds throughout 12-hour simulation");
+        check(longNight.played.stream().allMatch(v->v>=1&&v<=50),"all simulated output stays inside user cap");
+        System.out.println("V5 lifecycle regression passed (including 43,200 virtual seconds)");
     }
 }

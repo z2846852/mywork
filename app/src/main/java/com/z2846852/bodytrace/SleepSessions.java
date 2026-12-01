@@ -389,7 +389,7 @@ final class SleepSessions {
         String date=java.time.Instant.ofEpochMilli(started).atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate().toString();
         JSONObject data=new JSONObject().put("schema_version",1).put("session_id",id)
             .put("date",date).put("timezone","Asia/Shanghai").put("started_ms",started)
-            .put("duration_ms",duration).put("date_basis",meta.optString("date_basis","recorded_at"))
+            .put("duration_ms",duration).put("duration_is_lower_bound",meta.optBoolean("duration_is_lower_bound",false)).put("date_basis",meta.optString("date_basis","recorded_at"))
             .put("feedback_journal_version",meta.optInt("feedback_journal_version",0));
         JSONObject original=offlineSnoreMetrics(context,id);
         data.put("snore_metrics",original==null?JSONObject.NULL:original);
@@ -583,7 +583,7 @@ final class SleepSessions {
                     }
                     JSONObject summary = new JSONObject();
                     for (String key : new String[]{"id","started_ms","ended_ms","status","error",
-                            "source","date_basis","original_name","duration_ms","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1"}) {
+                            "source","date_basis","original_name","duration_ms","duration_is_lower_bound","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1"}) {
                         if (s.has(key)) summary.put(key, s.get(key));
                     }
                     boolean external=isExternal(s);

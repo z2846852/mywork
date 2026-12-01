@@ -161,7 +161,7 @@ assert.ok(!html.includes('id="avatarPicture"')&&!html.includes('id="avatarWarpCa
 assert.ok(!html.includes('id="avatarImport"')&&!html.includes('id="bodyWarpEnabled"'));
 assert.ok(!html.includes('id="analyticsExercise"')&&html.includes('id="strengthList"'));
 assert.ok(features.includes("orderedExerciseGroups(state.rows)"));
-assert.ok(features.includes("for(const group of groups)"));
+assert.ok(features.includes("for(const [recentRank,group] of groups.entries())"));
 assert.ok(features.includes("musclePaths")&&features.includes("drawMuscleMap()"));
 assert.ok(native.includes('readUiAsset("wheel.js")')&&!native.includes('readAsset("avatar_morph.js")'));
 const manifest=fs.readFileSync(path.join(root,"app/src/main/AndroidManifest.xml"),"utf8");

@@ -48,6 +48,8 @@ public final class SleepRecorderService extends Service {
     private static final int SAMPLE_RATE = 16000;
     private static final long MAX_DURATION_MS = 12L*60*60*1000;
     private static volatile String currentId = "";
+    // Protect metadata during writer creation/finalization without exposing an unfinished session to inference.
+    private static volatile String lifecycleId = "";
     private static volatile boolean microphoneActive;
     private static volatile boolean feedbackEnabled;
     private static volatile double lastFeedbackScore;
@@ -224,7 +226,7 @@ public final class SleepRecorderService extends Service {
 
     static boolean isRecording() { return !currentId.isEmpty(); }
     static boolean isMicrophoneActive() { return microphoneActive; }
-    static boolean isCurrentSession(String session) { return currentId.equals(session); }
+    static boolean isCurrentSession(String session) { return !session.isEmpty()&&(currentId.equals(session)||lifecycleId.equals(session)); }
     static String currentSessionId() { return currentId; }
     static boolean isFeedbackEnabled() { return feedbackEnabled; }
 
@@ -342,6 +344,7 @@ public final class SleepRecorderService extends Service {
         recordedStartMs=System.currentTimeMillis();
         startMs=recordedStartMs;
         id=startMs+"-"+UUID.randomUUID().toString().substring(0,8);
+        lifecycleId=id;
         JSONObject session=new JSONObject()
             .put("id",id).put("started_ms",startMs)
             .put("status","recording").put("codec","AAC-LC")
@@ -353,7 +356,7 @@ public final class SleepRecorderService extends Service {
             recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";
             snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
-            started=true;currentId=id;
+            started=true;currentId=id;lifecycleId="";
             feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
             feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待持续鼾声达到门槛";
             feedbackEnabled=true;
@@ -663,7 +666,8 @@ public final class SleepRecorderService extends Service {
     }
 
     private void finalizeSession(boolean valid,String problem){
-        if(!started){currentId="";return;}
+        if(!started){currentId="";lifecycleId="";return;}
+        lifecycleId=id;
         started=false;
         synchronized(SleepRecorderService.class){
             try{saveNight(this);}catch(Exception e){journalError="最终鼾声实验保存失败："+e.getMessage();sendError(journalError);}
@@ -681,6 +685,7 @@ public final class SleepRecorderService extends Service {
             File audio=SleepSessions.audio(this,id);
             bytes=audio.isFile()?audio.length():0;
             saved=valid&&bytes>1024;
+            session.remove("duration_is_lower_bound");
             session.put("ended_ms",ended).put("duration_ms",elapsed)
                 .put("audio_bytes",bytes).put("status",saved?"completed":"failed");
             if(!saved){
@@ -691,7 +696,7 @@ public final class SleepRecorderService extends Service {
         }catch(Exception e){
             saved=false;
             failure="录音数据保存失败："+e.getClass().getSimpleName();
-        }
+        }finally{lifecycleId="";}
         try{
             broadcast(new JSONObject().put("type","sleep_recording_finished")
                 .put("id",id).put("saved",saved)

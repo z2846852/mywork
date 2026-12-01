@@ -17,6 +17,8 @@ on:
       - "scripts/test_*.cjs"
       - "scripts/test_*.py"
       - "scripts/replay_snore_v5.py"
+      - "scripts/replay_snore_pcm_v5.py"
+      - "scripts/SnoreV5PcmReplay.java"
 
 permissions:
   contents: read
@@ -153,7 +155,7 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           mkdir -p "$d"
           curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
-          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/java_tests/com/z2846852/bodytrace/{DurableJsonFilesTest,GitHubApiSyncTest}.java
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/host_stubs/com/z2846852/bodytrace/*.java scripts/java_tests/com/z2846852/bodytrace/{DurableJsonFilesTest,GitHubApiSyncTest}.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.DurableJsonFilesTest
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.GitHubApiSyncTest
       - name: Verify optional UI-only update bundle
@@ -182,3 +184,22 @@ jobs:
           name: browser-smoke-results
           path: test-results/browser-smoke/
           if-no-files-found: warn
+
+  pcm-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned host inference runtime
+        run: python -m pip install numpy==1.26.4 tflite-runtime==2.14.0
+      - name: Replay actual PCM through YAMNet and production V5 acoustic gates
+        run: |
+          bash scripts/fetch_yamnet.sh
+          python scripts/replay_snore_pcm_v5.py --self-test
