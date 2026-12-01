@@ -247,6 +247,10 @@ public final class FeedbackPolicyTest {
         check(manual.ready()&&manual.next()==40,"explicit next gain is not double incremented");
         manual.started(23,"retry",40);manual.completed(23,"retry",false);
         check(manual.ready()&&manual.next()==40,"failed output retries without escalation");
+        check(FeedbackPolicy.soundFramesComplete(16000,16000)&&!FeedbackPolicy.soundFramesComplete(15999,16000)&&!FeedbackPolicy.soundFramesComplete(0,0),"sound must consume all expected frames");
+        check(FeedbackPolicy.requestedOutputComplete(true,false,true,false)&&FeedbackPolicy.requestedOutputComplete(false,true,false,true),"independent sound and vibration completion");
+        check(!FeedbackPolicy.requestedOutputComplete(true,true,false,true)&&!FeedbackPolicy.requestedOutputComplete(true,true,true,false),"partial mixed cue must not escalate");
+        check(FeedbackPolicy.requestedOutputComplete(true,true,true,true)&&!FeedbackPolicy.requestedOutputComplete(false,false,false,false),"all requested channels must complete");
         System.out.println("FeedbackPolicy checks passed");
     }
 }

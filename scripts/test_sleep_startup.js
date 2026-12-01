@@ -83,6 +83,9 @@ assert.ok(visual.includes("seconds=60")&&sleep.includes("micHistory.slice(-liveS
 const sessions=read("app/src/main/java/com/z2846852/bodytrace/SleepSessions.java");
 assert.ok(sessions.includes("appendFeedback")&&sessions.includes("getFD().sync()")&&sessions.includes("readFeedback"),"Feedback persisted per session");
 assert.ok(recorder.includes('trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration)')&&recorder.includes('recordingEvent(this,"feedback_on"'),"Actual output start and toggle events journaled");
+assert.ok(tones.includes('if(s.soundEnabled) try {')&&tones.includes('if(s.vibrate)try{')&&tones.includes('Sound channel failed')&&tones.includes('Vibration channel failed'),"Output channels have independent error handling");
+assert.ok(tones.includes('soundFramesComplete(s.playedFrames,samples.length)')&&tones.includes('requestedOutputComplete(s.soundEnabled,s.vibrate,s.soundCompleted,s.vibrationDispatched)'),"Partial output cannot become a successful mixed response");
+assert.ok(recorder.includes('settings.actualVibrationMs>0)recordingVibrationCount++')&&recorder.includes('settings.actualSoundMs>0)recordingSoundCount++'),"Live counts track started channels rather than requested settings");
 assert.ok(main.includes('answer.put("feedback_events"')&&visual.includes('result.feedback_events')&&sleep.includes('renderRecordedFeedback'),"Persistent feedback reaches analysis timeline and list");
 console.log("SleepFeedbackTest passed: decoupled mic/recording and input/output graph contracts");
 for(const id of ["sleepMetricsTab","sleepAnalysisArea","sleepFeedbackVibratePreview","sleepFeedbackMixedPreview","sleepVibrationTrack"]){

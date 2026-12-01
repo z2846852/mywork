@@ -5,6 +5,16 @@ on:
     # GitHub cron runs in UTC; 19:00 UTC = 03:00 Asia/Shanghai.
     - cron: '0 19 * * *'
   workflow_dispatch:
+  # Test changes trigger the independent regression; ordinary APK-only changes do not.
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/nightly-tests.yml"
+      - "scripts/*Test.java"
+      - "scripts/java_tests/**"
+      - "scripts/test_*.js"
+      - "scripts/test_*.py"
+      - "scripts/replay_snore_v5.py"
 
 permissions:
   contents: read

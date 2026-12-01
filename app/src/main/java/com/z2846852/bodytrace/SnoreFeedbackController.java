@@ -33,6 +33,8 @@ final class SnoreFeedbackController {
         String appVersion="",triggerPath="";
         int triggerSustainedSeconds=0,triggerPeakCount=0,triggerQualifiedSeconds=0;
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
+        boolean soundCompleted=false,vibrationDispatched=false;
+        String soundError="",vibrationError="";
         boolean pauseOnScreen=false, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
         String soundRhythm="single", soundRhythmPool="single,triplet,rising,falling,shortlong", trialId="", directProfile="";
@@ -111,6 +113,7 @@ final class SnoreFeedbackController {
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
                 .put("trial_id",trialId).put("direct_profile",directProfile).put("direct_gain_percent",directGainPercent).put("direct_repeats",directRepeats).put("actualSoundMs",actualSoundMs).put("actualVibrationMs",actualVibrationMs)
+                .put("sound_completed",soundCompleted).put("vibration_dispatched",vibrationDispatched).put("sound_error",soundError).put("vibration_error",vibrationError)
                 .put("soundMin",soundMin).put("vibrationMin",vibrationMin).put("soundMsMax",soundMsMax).put("vibrationMsMax",vibrationMsMax).put("pauseOnScreen",pauseOnScreen).put("soundRhythmPool",soundRhythmPool)
                 .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues).put("feedback_policy_version",4).put("startGain",startGain).put("speechBoost",speechBoost).put("systemMediaVolume",systemMediaVolume).put("systemMediaMax",systemMediaMax).put("pcmPeak",pcmPeak).put("playedFrames",playedFrames).put("appVersion",appVersion)
                 .put("delayMinutes",delayMinutes).put("mode",mode).put("directGain",directGain).put("directExtend",directExtend).put("soundPool",soundPool).put("vibrationPool",vibrationPool);
@@ -217,13 +220,14 @@ final class SnoreFeedbackController {
         AudioTrack track=null;
         Vibrator vibrator=null;
         short[] samples=new short[0];
+        s.actualSoundMs=s.actualVibrationMs=0;s.soundCompleted=s.vibrationDispatched=false;s.soundError=s.vibrationError="";s.playedFrames=-1;
         try{
             int rate=DreamCueSynth.RATE;
             boolean dream=DreamCueSynth.supports(s.sound);
             int duration=dream?DreamCueSynth.durationMs(s.sound):"double".equals(s.sound)?470:
                 "bell".equals(s.sound)?510:
                 "low".equals(s.sound)?330:270;
-            if(s.soundEnabled) {
+            if(s.soundEnabled) try {
                 boolean clip=CueLibrary.validId(s.sound);
                 if(clip){samples=CueLibrary.loadPcm(context,s.sound);if(s.speechBoost)samples=CuePcm.prepareSpoken(samples);}
                 else if(dream){samples=DreamCueSynth.synthesize(s.sound,100);}
@@ -273,19 +277,27 @@ final class SnoreFeedbackController {
                 int written=track.write(samples,0,samples.length);
                 if(written!=samples.length||track.getState()!=AudioTrack.STATE_INITIALIZED)
                     throw new IllegalStateException("声音缓冲区写入失败："+written);
-            }
-            if(s.vibrate){vibrator=getVibrator(context);if(vibrator==null||!vibrator.hasVibrator())throw new IllegalStateException("设备没有可用震动马达");}
-            if(Thread.currentThread().isInterrupted())return false;
-            if(track!=null){
+
+                if(Thread.currentThread().isInterrupted())return false;
+                if(track!=null){
                 android.media.AudioManager audio=(android.media.AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
                 if(audio!=null){s.systemMediaVolume=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);s.systemMediaMax=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);}
                 if(s.systemMediaVolume==0)
                     throw new IllegalStateException("系统媒体音量为0，请调高媒体音量");
                 track.play();
                 if(track.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING)
+
                     throw new IllegalStateException("系统未进入播放状态");
+                }
+                s.actualSoundMs=duration;
+            }catch(Exception failure){
+                s.soundError=failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage());
+                android.util.Log.e("SleepFeedback","Sound channel failed",failure);
+                if(track!=null){try{track.stop();}catch(Exception ignored){}try{track.release();}catch(Exception ignored){}track=null;}
+                samples=new short[0];
             }
-            if(s.vibrate){
+            if(Thread.currentThread().isInterrupted())return false;
+            if(s.vibrate)try{
                 vibrator=getVibrator(context);
                 if(vibrator==null||!vibrator.hasVibrator())
                     throw new IllegalStateException("设备没有可用震动马达");
@@ -300,15 +312,29 @@ final class SnoreFeedbackController {
                 }else if(android.os.Build.VERSION.SDK_INT>=33){
                     int usage=foregroundPreview?android.os.VibrationAttributes.USAGE_MEDIA:android.os.VibrationAttributes.USAGE_NOTIFICATION;
                     vibrator.vibrate(effect,new android.os.VibrationAttributes.Builder().setUsage(usage).build());
+
                 }else vibrator.vibrate(effect,attrs);
+                s.vibrationDispatched=true;s.actualVibrationMs=s.vibrationMs;
+            }catch(Exception failure){
+                s.vibrationError=failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage());
+                android.util.Log.e("SleepFeedback","Vibration channel failed",failure);
             }
-            if(!s.soundEnabled&&!s.vibrate)return false;
-            s.actualSoundMs=s.soundEnabled?duration:0;s.actualVibrationMs=s.vibrate?s.vibrationMs:0;
             duration=Math.max(s.actualSoundMs,s.actualVibrationMs);
-            if(listener!=null)listener.onStart(samples,rate,duration,s.vibrate);
+            if(duration<=0){
+                if(!s.soundEnabled&&!s.vibrate)return false;
+                throw new IllegalStateException("声音："+s.soundError+"；震动："+s.vibrationError);
+            }
+            if(listener!=null)listener.onStart(samples,rate,duration,s.vibrationDispatched);
             Thread.sleep(duration+60L);
-            if(track!=null)s.playedFrames=track.getPlaybackHeadPosition();
-            return true;
+            if(track!=null){
+                try{
+                    s.playedFrames=track.getPlaybackHeadPosition();
+                    s.soundCompleted=FeedbackPolicy.soundFramesComplete(s.playedFrames,samples.length);
+                    if(!s.soundCompleted)s.soundError="播放帧数不足："+s.playedFrames+"/"+samples.length;
+                }catch(Exception failure){s.soundError="读取播放进度失败："+failure.getMessage();}
+            }
+            // A partial output still occurred and was logged, but cannot be used to raise the requested mixed gain.
+            return FeedbackPolicy.requestedOutputComplete(s.soundEnabled,s.vibrate,s.soundCompleted,s.vibrationDispatched);
         }catch(InterruptedException stopped){
             Thread.currentThread().interrupt();return false;
         }catch(Exception failure){

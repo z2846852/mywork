@@ -136,7 +136,8 @@ public final class SleepRecorderService extends Service {
             if(Double.isFinite(score))event.put("score",score);
             if("feedback_on".equals(kind))event.put("media_volume",SnoreFeedbackController.mediaVolumeStatus(context));
             if(settings!=null)event.put("sound",settings.sound).put("volume",settings.volume)
-                .put("vibration",settings.vibrate).put("sound_enabled",settings.soundEnabled)
+                .put("vibration","cue".equals(kind)?settings.actualVibrationMs>0:settings.vibrate)
+                .put("sound_enabled","cue".equals(kind)?settings.actualSoundMs>0:settings.soundEnabled)
                 .put("parameters",settings.json()).put("threshold",settings.threshold)
                 .put("minimum",settings.minimum).put("repeat",settings.repeat);
             if(duration>0)event.put("planned_duration_ms",duration);
@@ -147,8 +148,8 @@ public final class SleepRecorderService extends Service {
             SleepSessions.appendFeedback(context,session,event);
             if("cue".equals(kind)){
                 recordingCueCount++;
-                if(settings!=null&&settings.vibrate)recordingVibrationCount++;
-                if(settings!=null&&settings.soundEnabled)recordingSoundCount++;
+                if(settings!=null&&settings.actualVibrationMs>0)recordingVibrationCount++;
+                if(settings!=null&&settings.actualSoundMs>0)recordingSoundCount++;
             }
         }catch(Exception e){
             journalError="反馈日志保存失败："+e.getMessage();
@@ -597,18 +598,17 @@ public final class SleepRecorderService extends Service {
                                         directGainState.started(arm,selected.trialId,selected.directGainPercent);
                                         try{experiment.started(selected);}catch(Exception e){sendError("实验开始日志失败："+e.getMessage());}
                                         trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration);
+
                                         sendSpeakerWave(samples,rate,duration,vibration,"鼾声触发");
+                                        feedbackCount++;lastFeedbackMs=System.currentTimeMillis();
+                                        addLiveLog("cue",score,selected.actualSoundMs>0?selected.sound:"off",selected.actualSoundMs>0?selected.volume:0,selected.actualVibrationMs>0,block.second);
                                         sendFeedbackStatus();
                                     },screenOn,false)){
                                 success=true;
-                                if(running){
-                                    feedbackCount++;lastFeedbackMs=System.currentTimeMillis();
-                                    addLiveLog("cue",score,selected.sound,selected.volume,selected.vibrate,block.second);
-                                }
                             }
                         }catch(Exception e){if(running)sendError("自动提示音失败："+e.getMessage());}
                         finally{directGainState.completed(arm,selected.trialId,success);trialRecordingEvent(this,diagnosticSession,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(selected.trialId,success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
-                        if(running){triggerReason=success?"播报已完成 · 正在监听是否仍有鼾声":"反馈未执行 · 检查系统设置";sendFeedbackStatus();}
+                        if(running){triggerReason=success?"播报已完成 · 正在监听是否仍有鼾声":"反馈未完整执行 · 检查声音及震动日志";sendFeedbackStatus();}
                     },"sleep-auto-cue");
                     autoCueThread=cue;cue.start();
                 }

@@ -96,7 +96,7 @@ final class FeedbackPolicy {
             if(rejected){blocked=true;return;}
             if("incomplete".equals(result)){followup=false;if(!locked){next=manual?next:played;blocked=false;}return;}
             if("stopped".equals(result)&&valid>=SustainedSnoreGate.QUIET&&hits==0){
-                seed=Math.min(ceiling,locked?next:played);resetBout();return;
+                seed=Math.min(ceiling,(locked||manual)?next:played);resetBout();return;
             }
             if("continued".equals(result)&&valid>=30&&hits>=15){
                 if(locked){blocked=true;return;}
@@ -113,7 +113,7 @@ final class FeedbackPolicy {
             if(lastQuietSecond==Long.MIN_VALUE||second!=lastQuietSecond+1)quiet=0;
             lastQuietSecond=second;
             if(++quiet<SustainedSnoreGate.QUIET)return false;
-            if(!rejected||manual)seed=Math.min(ceiling,locked?next:played);resetBout();return true;
+            if(!rejected||manual)seed=Math.min(ceiling,(locked||manual)?next:played);resetBout();return true;
         }
         synchronized int report(long arm,String id,boolean tooStrong){
             return adjust(arm,id,tooStrong?"gain_too_strong":"gain_hold");
@@ -139,6 +139,10 @@ final class FeedbackPolicy {
             }
             return next;
         }
+    }
+    static boolean soundFramesComplete(int played,int expected){return expected>0&&played>=expected;}
+    static boolean requestedOutputComplete(boolean sound,boolean vibration,boolean soundComplete,boolean vibrationDispatched){
+        return (sound||vibration)&&(!sound||soundComplete)&&(!vibration||vibrationDispatched);
     }
     static int scaleGain(int max,int gain){return Math.max(1,Math.min(100,Math.round(max*gain/100f)));}
     static boolean thresholdBaseline(int valid,int hits){return valid>=10&&hits>=3;}

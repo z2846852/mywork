@@ -371,7 +371,7 @@ final class FeedbackExperiment {
     }
     synchronized void started(SnoreFeedbackController.Settings selected)throws Exception{
         if(pending==null||!selected.trialId.equals(pending.optString("id")))return;
-        pending.put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs).put("systemMediaVolume",selected.systemMediaVolume).put("systemMediaMax",selected.systemMediaMax).put("pcmPeak",selected.pcmPeak).put("speechBoost",selected.speechBoost).put("appVersion",selected.appVersion).put("started_ms",System.currentTimeMillis());
+        pending.put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs).put("vibration_dispatched",selected.vibrationDispatched).put("sound_error",selected.soundError).put("vibration_error",selected.vibrationError).put("systemMediaVolume",selected.systemMediaVolume).put("systemMediaMax",selected.systemMediaMax).put("pcmPeak",selected.pcmPeak).put("speechBoost",selected.speechBoost).put("appVersion",selected.appVersion).put("started_ms",System.currentTimeMillis());
         if(!pending.optBoolean("control")&&!prefs.edit().putString("last",pending.toString()).commit())throw new IOException("最近实验保存失败");
         rememberTrial(prefs,pending,"pending",0,0);
         append(c,new JSONObject().put("kind","started").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis()).put("actualSoundMs",selected.actualSoundMs).put("actualVibrationMs",selected.actualVibrationMs));
