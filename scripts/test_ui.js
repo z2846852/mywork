@@ -86,20 +86,31 @@ const dateLogic=script.slice(script.indexOf("function refreshToday(){"),
 assert.ok(dateLogic.startsWith("function refreshToday()"));
 const dateFields=Object.fromEntries(["recordDate","intakeDate","foodDate","bodyEntryDate"]
  .map(id=>[id,{value:"2026-11-24"}]));
+const recordStatus={hidden:false};
+const historicalClasses=new Set();
+dateFields.recordDate.classList={toggle:(name,flag)=>flag?historicalClasses.add(name):historicalClasses.delete(name)};
+const flagLogic=script.slice(script.indexOf("function updateRecordDateFlag(){"),script.indexOf("\nupdateRecordDateFlag();"));
+assert.ok(flagLogic.startsWith("function updateRecordDateFlag()"));
 const dateScope={
  today:"2026-11-24",todayShanghai:()=>"2026-11-25",
  dateInputsAutoReset:Object.keys(dateFields),dateManuallyChosen:new Set(["foodDate"]),
- $:id=>dateFields[id],
+ $:id=>id==="recordDateStatus"?recordStatus:dateFields[id],
  state:{calendarBrowsing:false,selected:"2026-11-24"},
  renderHeat(){},renderDay(){},
  window:{BodyTraceRenderFeatures(){}}
 };
-vm.runInNewContext(dateLogic+"\nrefreshToday();",dateScope);
+vm.runInNewContext(flagLogic+"\n"+dateLogic+"\nrefreshToday();",dateScope);
 assert.equal(dateFields.recordDate.value,"2026-11-25");
 assert.equal(dateFields.bodyEntryDate.value,"2026-11-25");
 assert.equal(dateFields.foodDate.value,"2026-11-24",
  "Manual historical date must survive midnight");
 assert.equal(dateScope.state.selected,"2026-11-25");
+assert.equal(recordStatus.hidden,true,"Rollover clears historical-date warning");
+assert.equal(historicalClasses.has("record-date-historical"),false);
+dateFields.recordDate.value="2026-11-24";
+vm.runInNewContext(flagLogic+"\nupdateRecordDateFlag();",dateScope);
+assert.equal(recordStatus.hidden,false,"Manual historical date has visible warning");
+assert.equal(historicalClasses.has("record-date-historical"),true);
 assert.ok(html.includes('id="bodyWeightUnit"'));
 assert.ok(html.includes('id="heatScroll"'));
 assert.match(script,/state\.selected=ds\.at\(-1\)\|\|today;\s*renderHeat\(true\)/);

@@ -600,9 +600,12 @@ public final class SleepRecorderService extends Service {
                                         trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration);
 
                                         sendSpeakerWave(samples,rate,duration,vibration,"鼾声触发");
-                                        feedbackCount++;lastFeedbackMs=System.currentTimeMillis();
-                                        addLiveLog("cue",score,selected.actualSoundMs>0?selected.sound:"off",selected.actualSoundMs>0?selected.volume:0,selected.actualVibrationMs>0,block.second);
-                                        sendFeedbackStatus();
+
+                                        if(running&&feedbackEnabled&&feedbackStartedMs==arm&&diagnosticSession.equals(currentId)){
+                                            feedbackCount++;lastFeedbackMs=System.currentTimeMillis();
+                                            addLiveLog("cue",score,selected.actualSoundMs>0?selected.sound:"off",selected.actualSoundMs>0?selected.volume:0,selected.actualVibrationMs>0,block.second);
+                                            sendFeedbackStatus();
+                                        }
                                     },screenOn,false)){
                                 success=true;
                             }

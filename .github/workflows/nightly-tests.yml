@@ -13,6 +13,7 @@ on:
       - "scripts/*Test.java"
       - "scripts/java_tests/**"
       - "scripts/test_*.js"
+      - "scripts/test_*.cjs"
       - "scripts/test_*.py"
       - "scripts/replay_snore_v5.py"
 
@@ -149,3 +150,24 @@ jobs:
         run: |
           python3 scripts/build_ui_bundle.py --version "$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
           python3 scripts/test_ui_bundle.py
+
+  browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Chromium test runtime
+        run: |
+          npm install --no-save --ignore-scripts --no-fund --no-audit playwright@1.56.1
+          npx --no-install playwright install chromium
+      - name: Exercise all seven actual WebView pages in Chromium
+        run: node scripts/test_browser_smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-smoke-results
+          path: test-results/browser-smoke/
+          if-no-files-found: warn
