@@ -501,7 +501,7 @@ public final class SleepRecorderService extends Service {
                 boolean stale=SystemClock.elapsedRealtime()-block.capturedElapsedMs>2000L;
                 boolean outputBusy=SnoreFeedbackController.suppressMicrophone()||(autoCueThread!=null&&autoCueThread.isAlive());
                 long now=SystemClock.elapsedRealtime();
-                boolean repeatCooling=previousCue!=0&&now-previousCue<Math.max(60,settings.repeat)*1000L;
+                boolean repeatCooling=FeedbackPolicy.repeatCooling(previousCue,now,settings.repeat);
                 boolean triggerValid=!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy&&(!armed||block.second*SAMPLE_RATE>=recordingBaseSamples);
                 // Restore the independent acoustic envelope and contextual classifier gates.
                 boolean contextPositive=classifier.contextConfirms(settings.threshold);
@@ -542,7 +542,7 @@ public final class SleepRecorderService extends Service {
                 else if(directGainState.next()==0){triggerReason="该配置已被人工拒绝";diagnosticReason="profile_excluded";}
                 else if(!directGainState.ready()){triggerReason="当前轮已达强度上限或观察无效；未确认停止打鼾，等待60秒有效安静后重新计数";diagnosticReason="awaiting_quiet";}
                 else if(!FeedbackExperiment.directAllowed(this,settings.maxCues)){triggerReason="达到设置的本晚反馈次数上限 "+settings.maxCues;diagnosticReason="night_limit";}
-                else if(repeatCooling){triggerReason="等待最短反馈间隔 "+Math.max(60,settings.repeat)+"秒";diagnosticReason="cooldown";}
+                else if(repeatCooling){triggerReason="等待最短反馈间隔 "+FeedbackPolicy.effectiveRepeatSeconds(settings.repeat)+"秒";diagnosticReason="cooldown";}
                 else if(followup){triggerReason="持续鼾声，满足条件后提高一档";diagnosticReason="followup";}
                 else if(readyToTrigger){triggerReason="持续鼾声达到门槛，准备反馈";diagnosticReason="trigger_ready";}
                 else{triggerReason="最近60秒鼾声 "+snoreTriggerCount+"/20秒 · 连续 "+snoreSustainedSeconds+"/15秒";diagnosticReason="below_trigger_count";}
@@ -554,9 +554,9 @@ public final class SleepRecorderService extends Service {
                     .put("second",block.second).put("score",score)
                     .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("sustained_seconds",snoreSustainedSeconds).put("envelope_count",snoreEnvelopeCount).put("trigger_required",20).put("qualified",qualified).put("loudness_gate",loud).put("background_dbfs",Double.isFinite(loudnessGate.floor())?loudnessGate.floor():-100).put("short_rms_dbfs",Double.isFinite(loudnessGate.peak())?loudnessGate.peak():-100).put("direct_followup",followup).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
                     .put("dropped_windows",droppedWindows));
-                if(armed&&(settings.soundEnabled||settings.vibrate)&&triggerValid&&!experiment.hasPending()&&readyToTrigger&&
-                        directGainState.ready()&&FeedbackExperiment.directAllowed(this,settings.maxCues)&&!repeatCooling&&
-                        !SnoreFeedbackController.isCuePlaying()&&(autoCueThread==null||!autoCueThread.isAlive())){
+                if(FeedbackPolicy.canPlanV5(armed,settings.soundEnabled||settings.vibrate,triggerValid,experiment.hasPending(),
+                        readyToTrigger,directGainState.ready(),FeedbackExperiment.directAllowed(this,settings.maxCues),repeatCooling,
+                        SnoreFeedbackController.isCuePlaying()||(autoCueThread!=null&&autoCueThread.isAlive()))){
                     final SnoreFeedbackController.Settings selected=SnoreFeedbackController.Settings.parse(settings.json().toString());
                     selected.directGain=true;
                     selected.directProfile=profile;
