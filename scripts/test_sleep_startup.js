@@ -82,7 +82,7 @@ assert.ok(main.includes("SleepRecorderService.markSnore(MainActivity.this)")&&ma
 assert.ok(visual.includes("seconds=60")&&sleep.includes("micHistory.slice(-liveSpan)"),"Selectable live chart spans share renderer");
 const sessions=read("app/src/main/java/com/z2846852/bodytrace/SleepSessions.java");
 assert.ok(sessions.includes("appendFeedback")&&sessions.includes("getFD().sync()")&&sessions.includes("readFeedback"),"Feedback persisted per session");
-assert.ok(recorder.includes('recordingEvent(this,"cue",score,settings,block.second,duration)')&&recorder.includes('recordingEvent(this,"feedback_on"'),"Actual output start and toggle events journaled");
+assert.ok(recorder.includes('trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration)')&&recorder.includes('recordingEvent(this,"feedback_on"'),"Actual output start and toggle events journaled");
 assert.ok(main.includes('answer.put("feedback_events"')&&visual.includes('result.feedback_events')&&sleep.includes('renderRecordedFeedback'),"Persistent feedback reaches analysis timeline and list");
 console.log("SleepFeedbackTest passed: decoupled mic/recording and input/output graph contracts");
 for(const id of ["sleepMetricsTab","sleepAnalysisArea","sleepFeedbackVibratePreview","sleepFeedbackMixedPreview","sleepVibrationTrack"]){
@@ -103,3 +103,11 @@ assert.ok(main.includes('CueLibrary.remove(MainActivity.this,id)')&&main.include
 assert.ok(main.includes('settings.sound="soft"')&&main.includes('settings.vibrate=false')&&main.includes('pool.removeIf(id::equals)'));
 assert.ok(githubApi.includes('data/sleep/materials/')&&githubApi.includes('素材仅允许上传到已验证的私有数据仓库')&&githubApi.includes('云端同名素材内容不同，未覆盖'));
 assert.ok(cueLibrary.includes('pcm.delete()')&&cueLibrary.includes('original.delete()')&&vibrationLibrary.includes('static synchronized void remove'));
+
+for(const id of ["sleepNightDecisionSummary","sleepNightDecisionHours","sleepNightDecisionReasons"]){
+ assert.ok(html.includes('id="'+id+'"')&&sleep.includes('$("'+id+'")'),"Nightly report UI wired: "+id);
+}
+assert.ok(sleep.includes("renderNightDecisionReport(chosen)")&&sleep.includes("旧录音尚无独立策略报告"),"Nightly report keeps unknown legacy data distinct");
+assert.ok(sessions.includes('meta.put("feedback_report_v1",feedbackReport')&&sessions.includes('"qualified_windows_v1"'),"Night report derived from actual stored evidence");
+const exp=read("app/src/main/java/com/z2846852/bodytrace/FeedbackExperiment.java");
+assert.ok(exp.includes('!trialId.equals(pending.optString("id"))')&&recorder.includes("experiment.executed(selected.trialId,success)"),"Stale completion cannot finish another trial");
