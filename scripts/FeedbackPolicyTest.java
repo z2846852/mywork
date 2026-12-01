@@ -7,7 +7,7 @@ public final class FeedbackPolicyTest {
         check(FeedbackPolicy.mediaVolumePercent(0,15)==0&&FeedbackPolicy.mediaVolumePercent(7,15)==46&&FeedbackPolicy.mediaVolumePercent(14,15)==93&&FeedbackPolicy.mediaVolumePercent(15,15)==100&&FeedbackPolicy.mediaVolumePercent(-1,15)==-1&&FeedbackPolicy.mediaVolumePercent(1,0)==-1&&FeedbackPolicy.mediaVolumePercent(16,15)==-1,"media stream percent and unknown states");
         check(FeedbackPolicy.directSoundCap(100,100)==100&&FeedbackPolicy.directSoundCap(100,35)==35&&FeedbackPolicy.directSoundCap(40,0)==0,"single volume cap honors manual rejection");
         FeedbackPolicy.DirectGainState replay=new FeedbackPolicy.DirectGainState();replay.ensure(99,true,"night",30,100);
-        for(int bout=0;bout<12;bout++){String id="bout"+bout;int gain=replay.next();replay.started(99,id,gain);replay.completed(99,id,true);replay.outcome(99,id,"stopped",30,0);check(replay.ready()&&replay.next()==30&&FeedbackPolicy.directNightAllowed(bout+1,0),"night continues after eight successful bouts");}
+        for(int bout=0;bout<12;bout++){String id="bout"+bout;int gain=replay.next();replay.started(99,id,gain);replay.completed(99,id,true);replay.outcome(99,id,"stopped",60,0);check(replay.ready()&&replay.next()==30&&FeedbackPolicy.directNightAllowed(bout+1,0),"night continues after eight successful bouts");}
         check(FeedbackPolicy.lowerLimit(100,50)==49,"reject 50 excludes 50+");
         check(FeedbackPolicy.lowerLimit(40,50)==40,"rejection cannot relax constraints");
         check(FeedbackPolicy.lowerLimit(100,1)==0,"zero channel limit");
@@ -109,20 +109,20 @@ public final class FeedbackPolicyTest {
 
         gains.started(10,"a",10);gains.completed(10,"a",true);
         check(gains.next()==10&&!gains.ready(),"playback is not an outcome");
-        gains.outcome(10,"a","continued",1,1);
-        check(gains.next()==20&&gains.ready()&&gains.followup(),"fresh recurrence advances immediately");
+        gains.outcome(10,"a","continued",30,20);
+        check(gains.next()==20&&gains.ready()&&gains.followup(),"persistent recurrence advances one stage");
         gains.started(10,"b",20);gains.completed(10,"b",true);
-        gains.outcome(10,"b","stopped",30,0);
+        gains.outcome(10,"b","stopped",60,0);
         check(gains.next()==20&&gains.ready()&&!gains.followup(),"quiet keeps last played gain");
         gains.started(10,"c",20);gains.completed(10,"c",true);
         gains.outcome(10,"c","incomplete",8,4);
         check(gains.next()==20&&!gains.ready(),"missing observations block escalation");
-        for(int i=0;i<29;i++)gains.observeQuiet(i,true,false);
-        check(!gains.ready(),"requires 30 contiguous quiet seconds");
-        gains.observeQuiet(29,false,false);
-        for(int i=30;i<60;i++)gains.observeQuiet(i,true,false);
+        for(int i=0;i<59;i++)gains.observeQuiet(i,true,false);
+        check(!gains.ready(),"requires 60 contiguous quiet seconds");
+        gains.observeQuiet(59,false,false);
+        for(int i=60;i<120;i++)gains.observeQuiet(i,true,false);
         check(gains.ready()&&gains.next()==20&&!gains.followup(),"quiet re-arms at retained gain");
-        for(int i=60;i<120;i++)check(!gains.observeQuiet(i,true,false),"rearmed idle never repeatedly resets");
+        for(int i=120;i<180;i++)check(!gains.observeQuiet(i,true,false),"rearmed idle never repeatedly resets");
         gains.started(10,"d",20);gains.completed(10,"d",true);
         check(gains.report(10,"d",true)==10&&!gains.ready(),"explicit objection pauses bout");
         gains.outcome(10,"d","continued",30,5);
@@ -130,7 +130,7 @@ public final class FeedbackPolicyTest {
         gains.ensure(11,true);
         for(int level=10;level<=100;level+=10){
             String id="level"+level;gains.started(11,id,level);gains.completed(11,id,true);
-            gains.outcome(11,id,"continued",30,10);
+            gains.outcome(11,id,"continued",30,20);
         }
         check(!gains.ready()&&!gains.canExtend(),"maximum does not repeat");
         check(gains.report(11,"stale",false)==-1,"stale trial rejected");
@@ -204,16 +204,43 @@ public final class FeedbackPolicyTest {
         check(gains.next()==30,"profile starts from bounded seed");
         gains.started(13,"r",30);gains.outcome(13,"r","reduced",30,3);
         check(gains.next()==30,"reduced does not escalate");
-        gains.started(13,"s",30);gains.outcome(13,"s","stopped",30,0);
+        gains.started(13,"s",30);gains.outcome(13,"s","stopped",60,0);
         check(gains.next()==30&&!gains.followup(),"next bout retains played response");
         gains.started(13,"x",30);gains.adjust(13,"x","gain_too_strong");
-        gains.outcome(13,"x","stopped",30,0);
+        gains.outcome(13,"x","stopped",60,0);
         check(!gains.ready(),"quiet outcome cannot override explicit rejection");
         gains.ensure(14,true,"rejected",10,0);
         check(!gains.ready()&&gains.next()==0,"persisted exclusion blocks all output");
         gains.ensure(15,true,"minimum",1,1);
         gains.started(15,"min",1);
         check(gains.adjust(15,"min","gain_too_strong")==0&&!gains.ready(),"minimum rejection disables configuration");
+        FeedbackPolicy.SustainedSnoreGate sustained=new FeedbackPolicy.SustainedSnoreGate();
+        for(int i=0;i<60;i++){sustained.update(i,true,i==0||i==10||i==20||i==30);check(!sustained.ready(),"four isolated events never trigger");}
+        sustained.reset();
+        for(int i=0;i<14;i++){sustained.update(i,true,true);check(!sustained.ready(),"no trigger before 15 consecutive positives");}
+        sustained.update(14,true,true);check(sustained.ready(),"continuous positive evidence");
+        sustained.reset();
+        for(int i=0;i<39;i++){sustained.update(i,true,i%2==0);if(i<38)check(!sustained.ready(),"intermittent threshold not reached");}
+        check(sustained.ready()&&sustained.hits()==20,"rolling density triggers");
+        sustained.update(40,false,false);check(!sustained.ready()&&sustained.quiet()==0,"invalid is not silence or evidence");
+        for(int i=41;i<=99;i++)sustained.update(i,true,false);
+        check(sustained.quiet()==59,"not quiet at 59");sustained.update(100,true,false);check(sustained.quiet()==60,"quiet at 60");
+        sustained.update(102,true,false);check(sustained.quiet()==1,"missing block breaks quiet");
+        FeedbackPolicy.SnoreLoudnessGate acoustic=new FeedbackPolicy.SnoreLoudnessGate();
+        short[] background=new short[16000];java.util.Arrays.fill(background,(short)100);
+        check(!acoustic.update(true,background,16000,false),"learn quiet background");
+        check(!acoustic.update(true,background,16000,true),"quiet high AI score excluded");
+        short[] pulse=new short[16000];java.util.Arrays.fill(pulse,(short)1000);
+        check(acoustic.update(true,pulse,16000,true),"loud positive survives");
+        check(!acoustic.update(false,pulse,16000,true),"feedback-contaminated window excluded");
+        FeedbackPolicy.DirectGainState manual=new FeedbackPolicy.DirectGainState();
+        manual.ensure(20,true,"v5",30,60);manual.started(20,"a",30);manual.completed(20,"a",true);
+        manual.outcome(20,"a","continued",1,1);check(!manual.ready()&&manual.next()==30,"single positive cannot escalate");
+        manual.ensure(21,true,"v5",30,60);manual.started(21,"b",30);manual.completed(21,"b",true);
+        check(manual.adjust(21,"b","gain_hold")==30&&!manual.ready(),"acknowledgment pauses current bout");
+        manual.outcome(21,"b","continued",30,20);check(!manual.ready()&&manual.next()==30,"no escalation after acknowledgment");
+        manual.ensure(22,true,"v5",30,60);manual.started(22,"c",40);
+        check(manual.adjust(22,"c","false_alarm")==30&&!manual.ready(),"false alarm restores prior seed");
         System.out.println("FeedbackPolicy checks passed");
     }
 }
