@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/nightly-tests.yml"
+      - "mykit.lock"
       - "scripts/*Test.java"
       - "scripts/java_tests/**"
       - "scripts/host_stubs/**"
@@ -33,6 +34,39 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve pinned MyKit SDK
+        id: mykit_pin
+        env:
+          MYKIT_READ_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          pin="$(tr -d '\r\n' < mykit.lock)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+          if [[ -n "${MYKIT_READ_TOKEN:-}" && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "remote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "remote=false" >> "$GITHUB_OUTPUT"
+            echo "MyKit read token unavailable or non-main; using existing pinned local sources."
+          fi
+      - name: Checkout private MyKit at exact commit
+        if: steps.mykit_pin.outputs.remote == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/mykit
+          ref: ${{ steps.mykit_pin.outputs.ref }}
+          token: ${{ secrets.MYKIT_READ_TOKEN }}
+          path: .mykit-sdk
+          persist-credentials: false
+          sparse-checkout: |
+            compat/mywork
+            scripts
+            mykit/src/main/java/com/z2846852/mykit
+      - name: Use MyKit compatible components
+        if: steps.mykit_pin.outputs.remote == 'true'
+        run: |
+          test "$(git -C .mykit-sdk rev-parse HEAD)" = "$(tr -d '\r\n' < mykit.lock)"
+          bash .mykit-sdk/scripts/materialize-compat.sh mywork "$GITHUB_WORKSPACE"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -169,6 +203,39 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve pinned MyKit SDK
+        id: mykit_pin
+        env:
+          MYKIT_READ_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          pin="$(tr -d '\r\n' < mykit.lock)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+          if [[ -n "${MYKIT_READ_TOKEN:-}" && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "remote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "remote=false" >> "$GITHUB_OUTPUT"
+            echo "MyKit read token unavailable or non-main; using existing pinned local sources."
+          fi
+      - name: Checkout private MyKit at exact commit
+        if: steps.mykit_pin.outputs.remote == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/mykit
+          ref: ${{ steps.mykit_pin.outputs.ref }}
+          token: ${{ secrets.MYKIT_READ_TOKEN }}
+          path: .mykit-sdk
+          persist-credentials: false
+          sparse-checkout: |
+            compat/mywork
+            scripts
+            mykit/src/main/java/com/z2846852/mykit
+      - name: Use MyKit compatible components
+        if: steps.mykit_pin.outputs.remote == 'true'
+        run: |
+          test "$(git -C .mykit-sdk rev-parse HEAD)" = "$(tr -d '\r\n' < mykit.lock)"
+          bash .mykit-sdk/scripts/materialize-compat.sh mywork "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -190,6 +257,39 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve pinned MyKit SDK
+        id: mykit_pin
+        env:
+          MYKIT_READ_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          pin="$(tr -d '\r\n' < mykit.lock)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+          if [[ -n "${MYKIT_READ_TOKEN:-}" && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "remote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "remote=false" >> "$GITHUB_OUTPUT"
+            echo "MyKit read token unavailable or non-main; using existing pinned local sources."
+          fi
+      - name: Checkout private MyKit at exact commit
+        if: steps.mykit_pin.outputs.remote == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/mykit
+          ref: ${{ steps.mykit_pin.outputs.ref }}
+          token: ${{ secrets.MYKIT_READ_TOKEN }}
+          path: .mykit-sdk
+          persist-credentials: false
+          sparse-checkout: |
+            compat/mywork
+            scripts
+            mykit/src/main/java/com/z2846852/mykit
+      - name: Use MyKit compatible components
+        if: steps.mykit_pin.outputs.remote == 'true'
+        run: |
+          test "$(git -C .mykit-sdk rev-parse HEAD)" = "$(tr -d '\r\n' < mykit.lock)"
+          bash .mykit-sdk/scripts/materialize-compat.sh mywork "$GITHUB_WORKSPACE"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

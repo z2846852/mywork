@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'mykit.lock'
       - 'scripts/build_ui_bundle.py'
       - 'scripts/apk_delta.py'
       - 'scripts/build_pronunciation_lexicon.py'
@@ -29,6 +30,40 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve pinned MyKit SDK
+        id: mykit_pin
+        env:
+          MYKIT_READ_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          pin="$(tr -d '\r\n' < mykit.lock)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+          if [[ -n "${MYKIT_READ_TOKEN:-}" && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "remote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "remote=false" >> "$GITHUB_OUTPUT"
+            echo "MyKit read token unavailable or non-main; using existing pinned local sources."
+          fi
+      - name: Checkout private MyKit at exact commit
+        if: steps.mykit_pin.outputs.remote == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/mykit
+          ref: ${{ steps.mykit_pin.outputs.ref }}
+          token: ${{ secrets.MYKIT_READ_TOKEN }}
+          path: .mykit-sdk
+          persist-credentials: false
+          sparse-checkout: |
+            compat/mywork
+            scripts
+            mykit/src/main/java/com/z2846852/mykit
+            signing/legacy/mywork
+      - name: Use MyKit compatible components
+        if: steps.mykit_pin.outputs.remote == 'true'
+        run: |
+          test "$(git -C .mykit-sdk rev-parse HEAD)" = "$(tr -d '\r\n' < mykit.lock)"
+          bash .mykit-sdk/scripts/materialize-compat.sh mywork "$GITHUB_WORKSPACE"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -111,7 +146,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Load fixed public signing identity
+      - name: Load original signing identity from MyKit
+        if: steps.mykit_pin.outputs.remote == 'true'
+        run: bash .mykit-sdk/scripts/load-legacy-signing.sh mywork
+      - name: Load existing local signing fallback
+        if: steps.mykit_pin.outputs.remote != 'true'
         shell: bash
         run: |
           set -euo pipefail

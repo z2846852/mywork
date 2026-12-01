@@ -1,0 +1,3 @@
+# My Work developer rules
+
+Read README's My Kit section and [MyKit instructions](https://github.com/z2846852/mykit/blob/4869a6f7de97038dbb8606f9a74f455bb61cfa73/AGENTS.md). Preserve existing package, signature and version; use mykit.lock, separate fast APK and nightly regression, direct main commits. Do not regenerate signing key or substitute another app's key. Private SDK checkout requires MYKIT_READ_TOKEN (Contents Read only), with local fallback when absent. Shared changes update both pin and fallback. No arbitrary new review/approval flows.

@@ -1,5 +1,15 @@
 # Better
 
+## My Kit 公共 SDK 与固定签名（开发必读）
+
+公共组件维护在 [My Kit](https://github.com/z2846852/mykit)，本仓库 `mykit.lock` 固定源码版本。CI 配置 `MYKIT_READ_TOKEN` 后从私库精确 checkout 并使用 My Work 兼容源码（ApkDeltaPatch、DurableJsonFiles、GitHubRequestStats、SecureStore、差分脚本），以及原有独立 APK 签名身份；不配置时保留现有本地源码和签名 fallback，保证出包不被跨库权限阻塞。配置方法见 [跨库 SDK 手册](https://github.com/z2846852/mykit/blob/main/docs/cross-repo-sdk.md)。
+
+- 保持现有 applicationId、v0.2.<run>、BodyTrace-release.apk、BodyTrace-updates.json、BTDPAT01 与原签名。不要生成新密钥、使用 Replay/MySoul 的签名或改用 Replay 差分协议。
+- 原公开个人预览签名已在 My Kit 私库按项目归档；原本地文件暂时保留，不要将 PAT 或新私钥提交到代码。跨库 token 仅授权 My Kit Contents Read；Release 仍由本仓库 GITHUB_TOKEN 发布。
+- 日常唯一快速出包仍是 android.yml，完整回归仍是 nightly-tests.yml。两者分别取消同组旧任务，不创建 PR。修改公共组件先改 MyKit、更新 pin 和 fallback，再检查同 SHA 构建/测试结果。
+- 授权后检查日志 "MyKit compatible source overlay" / "Loaded original signing identity for mywork"。没有日志不能声称远程 SDK 已验证。
+
+
 > **统一开发与 CI/CD 约定：** 所有活跃工程均采用 `main` 作为唯一日常开发分支。ChatGPT、Codex 及其他开发者直接在 `main` 修改、提交和推送，无需创建功能分支或 PR、无需额外合并环节，以便快速触发已配置的 CI/CD（持续集成与持续交付）。具体触发范围以各仓库现有工作流为准；保留必要的构建、签名、完整性验证及独立自动化测试。除非仓库所有者明确要求，否则不得改变此开发方式。
 
 原名 MyWork / 体迹（BodyTrace）。仅更新显示名称，保留原 Android 包名、签名、仓库与升级文件名，兼容既有数据和差分升级。
