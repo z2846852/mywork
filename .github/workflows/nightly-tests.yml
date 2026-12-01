@@ -26,6 +26,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate feedback policy, legacy V4 replay and JavaScript syntax
+        run: |
+          set -euo pipefail
+          node --check app/src/main/assets/sleep.js
+          mkdir -p /tmp/feedback-tests
+          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/FeedbackPolicy.java scripts/FeedbackPolicyTest.java
+          java -cp /tmp/feedback-tests com.z2846852.bodytrace.FeedbackPolicyTest
+          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/AiSnoreCounter.java scripts/AiSnoreCounterTest.java
+          java -cp /tmp/feedback-tests com.z2846852.bodytrace.AiSnoreCounterTest
+          javac -cp /tmp/feedback-tests -d /tmp/feedback-tests scripts/SnoreReplayGate.java
+          seq 0 6 | awk '{print $1, 1, ($1 % 2 == 0 ? 0.9 : 0.01)}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-replay.jsonl
+          grep -F '"second":6,"path":"peaks"' /tmp/snore-replay.jsonl
+          grep -F '"would_trigger":1' /tmp/snore-replay.jsonl
+          seq 0 3 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-continuous.jsonl
+          grep -F '"second":3,"path":"sustained"' /tmp/snore-continuous.jsonl
+          grep -F '"would_trigger":1' /tmp/snore-continuous.jsonl
+          seq 0 2 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-short.jsonl
+          grep -F '"would_trigger":0' /tmp/snore-short.jsonl
+          printf '0 1 0.9\n1 1 0.9\n2 1 0.9\n3 0 0.9\n4 1 0.9\n5 1 0.9\n6 1 0.9\n7 1 0.9\n' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-gap.jsonl
+          grep -F '"second":7,"path":"sustained"' /tmp/snore-gap.jsonl
+          grep -F '"would_trigger":1' /tmp/snore-gap.jsonl
+          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/CuePcm.java scripts/CuePcmTest.java
+          java -cp /tmp/feedback-tests com.z2846852.bodytrace.CuePcmTest
+          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/SnoreMetrics.java scripts/SnoreMetricsTest.java
+          java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreMetricsTest
+      - name: Validate Beijing date rollover, workout edits and heatmap
+        run: node scripts/test_workout_date_heat.js
       - name: Validate inferred recording start timestamps (plain Java)
         run: |
           mkdir -p "$RUNNER_TEMP/bodytrace-timestamp-test"
