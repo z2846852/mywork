@@ -242,6 +242,7 @@ final class FeedbackExperiment {
         baselineThreshold=threshold;
         if(!muted&&Double.isFinite(score)){baseline.addLast(score);baselineQualified.addLast(qualified);while(baseline.size()>60){baseline.removeFirst();baselineQualified.removeFirst();}}
         if(pending==null||!observing)return;
+        if(prefs.getBoolean("false_alarm_"+pending.optString("id"),false)){finish("incomplete");return;}
         if(screenOn)pending.put("screen_on_during_observation",true);
         if(Double.compare(threshold,pending.optDouble("threshold"))!=0){finish("incomplete");return;}
         if(now<lastEnd)return;
@@ -266,7 +267,7 @@ final class FeedbackExperiment {
     }
     private void finish(String result)throws Exception{
         JSONObject e=new JSONObject().put("kind","outcome").put("id",pending.optString("id")).put("time_ms",System.currentTimeMillis())
-            .put("result",result).put("valid_seconds",samples).put("snore_seconds",hits).put("mean_score",samples>0?afterSum/samples:0).put("settings",pending);
+            .put("result",result).put("valid_seconds",samples).put("snore_seconds",hits).put("quiet_seconds",responseGate.quiet()).put("mean_score",samples>0?afterSum/samples:0).put("settings",pending);
         append(c,e);
         boolean control=pending.optBoolean("control");SharedPreferences.Editor ed=prefs.edit();
         if("vibration_threshold".equals(pending.optString("mode"))){
@@ -323,7 +324,7 @@ final class FeedbackExperiment {
             catch(Exception ex){android.util.Log.w("SleepFeedback","session outcome journal",ex);}
         }
         if("direct".equals(pending.optString("mode"))&&!control)
-            SleepRecorderService.directOutcome(pending.optString("id"),result,samples,hits);
+            SleepRecorderService.directOutcome(pending.optString("id"),result,"stopped".equals(result)?responseGate.quiet():samples,"stopped".equals(result)?0:hits);
         outcomeRevision++;pending=null;observing=false;samples=hits=0;afterSum=0;
     }
     // Every automatic path uses the same final constraints, including direct and threshold modes.
