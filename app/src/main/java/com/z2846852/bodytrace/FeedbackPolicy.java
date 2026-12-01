@@ -175,6 +175,36 @@ final class FeedbackPolicy {
         int quiet(){return quiet;}
         int valid(){return filled;}
     }
+    // Pure post-output observation. Runtime and host replay share these transitions.
+    static final class ResponseObservation {
+        static final long TIMEOUT_MS=180000L;
+        static final int MIN_CONTINUED_SAMPLES=30;
+        private final SustainedSnoreGate gate=new SustainedSnoreGate();
+        private int samples,hits;
+        void reset(){gate.reset();samples=hits=0;}
+        int samples(){return samples;}
+        int hits(){return hits;}
+        int quiet(){return gate.quiet();}
+        String accept(long second,boolean valid,boolean qualified,long capturedMs,long readyMs){
+            if(capturedMs<readyMs)return null;
+            if(capturedMs-readyMs>TIMEOUT_MS)return "incomplete";
+            if(!valid)return samples>0?"incomplete":null;
+            samples++;if(qualified)hits++;
+            gate.update(second,true,qualified);
+            if(gate.quiet()>=SustainedSnoreGate.QUIET)return "stopped";
+            if(samples>=MIN_CONTINUED_SAMPLES&&gate.ready())return "continued";
+            return null;
+        }
+    }
+    static int effectiveRepeatSeconds(int configured){return Math.max(60,configured);}
+    static boolean repeatCooling(long previousCue,long now,int configured){
+        return previousCue!=0&&now-previousCue<effectiveRepeatSeconds(configured)*1000L;
+    }
+    // Same admission rule for live execution and deterministic host tests.
+    static boolean canPlanV5(boolean armed,boolean channel,boolean valid,boolean pending,
+            boolean gateReady,boolean gainReady,boolean budgetAllowed,boolean cooling,boolean outputBusy){
+        return armed&&channel&&valid&&!pending&&gateReady&&gainReady&&budgetAllowed&&!cooling&&!outputBusy;
+    }
     // 50ms RMS envelope, minimum 150ms dwell. Track the quieter part of
     // valid non-snoring blocks; freeze the floor on positive blocks/output.
     static final class SnoreLoudnessGate {
