@@ -186,9 +186,58 @@ final class SleepSessions {
 
     static synchronized void saveSnoreMetrics(Context context,String id,String windows,JSONArray changes,JSONObject diagnostics)throws Exception{
         JSONObject meta=loadMetadata(context,id);
-        JSONObject metrics=snoreSummary(windows,readFeedback(context,id));
+        JSONArray events=readFeedback(context,id);
+        JSONObject metrics=snoreSummary(windows,events);
         meta.put("snore_windows_v1",windows).put("snore_settings_v1",changes).put("snore_metrics",metrics).put("trigger_diagnostics_v1",diagnostics);
+        meta.put("feedback_report_v1",feedbackReport(diagnostics,events,feedbackFile(context,id).isFile()));
         write(context,meta);
+    }
+    // Compact derived report; the full raw trace and journal remain the evidence.
+    private static JSONObject feedbackReport(JSONObject diagnostics,JSONArray events,boolean journalPresent)throws Exception{
+        JSONObject report=new JSONObject().put("schema_version",1).put("journal_present",journalPresent);
+        if(diagnostics!=null&&diagnostics.optInt("qualified_rule_version")==5&&diagnostics.has("qualified_windows_v1")){
+            String trace=diagnostics.getString("qualified_windows_v1");
+            int armed=0,positive=0,silent=0,silentPositive=0,unknown=0;
+            JSONArray hourly=new JSONArray();
+            for(int start=0;start<trace.length();start+=3600){
+                int a=0,h=0,q=0,j=0,u=0;
+                for(int i=start;i<Math.min(start+3600,trace.length());i++){
+                    switch(trace.charAt(i)){
+                        case 'H':h++;a++;break;
+                        case 'Q':a++;break;
+                        case 'h':j++;q++;break;
+                        case 'q':q++;break;
+                        default:u++;
+                    }
+                }
+                armed+=a;positive+=h;silent+=q;silentPositive+=j;unknown+=u;
+                hourly.put(new JSONObject().put("offset_seconds",start).put("armed_valid_seconds",a)
+                    .put("armed_qualified_seconds",h).put("silent_valid_seconds",q)
+                    .put("silent_qualified_seconds",j).put("unknown_seconds",u));
+            }
+            report.put("rule_version",5).put("trace_seconds",trace.length())
+                .put("armed_valid_seconds",armed).put("armed_qualified_seconds",positive)
+                .put("silent_valid_seconds",silent).put("silent_qualified_seconds",silentPositive)
+                .put("unknown_seconds",unknown).put("hourly",hourly);
+        }
+        if(diagnostics!=null&&diagnostics.optJSONObject("gate_window_counts")!=null)
+            report.put("gate_window_counts",diagnostics.getJSONObject("gate_window_counts"));
+        if(journalPresent){
+            JSONObject counts=new JSONObject();
+            for(String kind:new String[]{"planned","cue","execution_completed","execution_failed","quiet_rearmed","self_report","v5_stopped","v5_continued","v5_incomplete","other_outcome"})
+                counts.put(kind,0);
+            for(int i=0;i<events.length();i++){
+                JSONObject e=events.optJSONObject(i);if(e==null)continue;
+                String kind=e.optString("kind");
+                if("trial_outcome".equals(kind)){
+                    String result=e.optString("result");
+                    kind=e.optInt("observation_schema")==5&&("stopped".equals(result)||"continued".equals(result)||"incomplete".equals(result))?"v5_"+result:"other_outcome";
+                }
+                if(counts.has(kind))counts.put(kind,counts.getInt(kind)+1);
+            }
+            report.put("event_counts",counts);
+        }
+        return report;
     }
     private static JSONObject statsJson(SnoreMetrics.Stats s)throws Exception{
         return new JSONObject().put("valid_seconds",s.valid).put("snore_seconds",s.hit)
@@ -346,7 +395,7 @@ final class SleepSessions {
             .put("feedback_journal_version",meta.optInt("feedback_journal_version",0));
         JSONObject original=offlineSnoreMetrics(context,id);
         data.put("snore_metrics",original==null?JSONObject.NULL:original);
-        for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1","trigger_diagnostics_v1"})
+        for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1","trigger_diagnostics_v1","feedback_report_v1"})
             data.put(key,meta.has(key)?meta.get(key):JSONObject.NULL);
         double threshold=SnoreFeedbackController.Settings.load(context).threshold;
         JSONObject comparison=offlineSnoreMetrics(context,id,true,threshold);
@@ -529,7 +578,7 @@ final class SleepSessions {
                     }
                     JSONObject summary = new JSONObject();
                     for (String key : new String[]{"id","started_ms","ended_ms","status","error",
-                            "source","date_basis","original_name","duration_ms","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1"}) {
+                            "source","date_basis","original_name","duration_ms","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1"}) {
                         if (s.has(key)) summary.put(key, s.get(key));
                     }
                     boolean external=isExternal(s);
