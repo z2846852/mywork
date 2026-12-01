@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "status": "published",
-  "version": "v0.2.429",
-  "version_code": 429,
-  "run_number": 429,
-  "run_id": 46631028893,
-  "source_commit": "9af3da1df547ef65a41edac2e2bf27a51afa5385",
-  "published_at": "2026-12-01T10:54:35Z",
-  "actions_url": "https://github.com/z2846852/mywork/actions/runs/46631028893",
-  "release_url": "https://github.com/z2846852/mywork/releases/tag/v0.2.429",
-  "apk_download_url": "https://github.com/z2846852/mywork/releases/download/v0.2.429/BodyTrace-release.apk"
+  "version": "v0.2.431",
+  "version_code": 431,
+  "run_number": 431,
+  "run_id": 46680135726,
+  "source_commit": "c2ec88bf544b14a200e73505d10e1a65a05f424b",
+  "published_at": "2026-12-01T15:33:08Z",
+  "actions_url": "https://github.com/z2846852/mywork/actions/runs/46680135726",
+  "release_url": "https://github.com/z2846852/mywork/releases/tag/v0.2.431",
+  "apk_download_url": "https://github.com/z2846852/mywork/releases/download/v0.2.431/BodyTrace-release.apk"
 }
