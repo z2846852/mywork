@@ -585,9 +585,9 @@ public final class SleepRecorderService extends Service {
                     trialRecordingEvent(this,diagnosticSession,"planned",score,selected,block.second,0);
                     // Longer dream motifs never block the YAMNet inference thread.
                     Thread cue=new Thread(()->{
-                        if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted()){try{experiment.executed(false);}catch(Exception ignored){}return;}
                         boolean success=false;
                         try{
+                            if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted())return;
                             if(!diagnosticSession.equals(currentId)||!originalSettings.equals(SnoreFeedbackController.Settings.load(this).json().toString())||!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
@@ -604,7 +604,7 @@ public final class SleepRecorderService extends Service {
                                 }
                             }
                         }catch(Exception e){if(running)sendError("自动提示音失败："+e.getMessage());}
-                        finally{directGainState.completed(arm,selected.trialId,success);trialRecordingEvent(this,diagnosticSession,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
+                        finally{directGainState.completed(arm,selected.trialId,success);trialRecordingEvent(this,diagnosticSession,success?"execution_completed":"execution_failed",score,selected,block.second,0);try{experiment.executed(selected.trialId,success);}catch(Exception e){feedbackEnabled=false;sendError("实验日志失败："+e.getMessage());}}
                         if(running){triggerReason=success?"播报已完成 · 正在监听是否仍有鼾声":"反馈未执行 · 检查系统设置";sendFeedbackStatus();}
                     },"sleep-auto-cue");
                     autoCueThread=cue;cue.start();
