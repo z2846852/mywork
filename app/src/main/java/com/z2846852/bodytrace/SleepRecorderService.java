@@ -79,6 +79,8 @@ public final class SleepRecorderService extends Service {
     private static int recordingCueCount,recordingSoundCount,recordingVibrationCount;
     private static volatile String journalError="";
     private static final StringBuilder snoreWindows=new StringBuilder();
+    // Keep the policy input separate from the raw classifier candidate timeline.
+    private static final StringBuilder qualifiedWindows=new StringBuilder();
     private static final JSONArrayHolder snoreConfig=new JSONArrayHolder();
     private static final class JSONArrayHolder { JSONArray changes=new JSONArray(); String last=""; }
     private static int snoreLastCheckpoint;
@@ -94,8 +96,8 @@ public final class SleepRecorderService extends Service {
         int n=triggerDiagnostics.getOrDefault(previous,0);
         if(n>0){triggerDiagnostics.put(previous,n-1);triggerDiagnostics.put(actual,triggerDiagnostics.getOrDefault(actual,0)+1);}
     }
-    private static synchronized void observeNight(android.content.Context c,long second,double score,boolean invalid,boolean armed,SnoreFeedbackController.Settings settings){
-        if(currentId.isEmpty())return;
+    private static synchronized void observeNight(android.content.Context c,String session,long second,double score,boolean invalid,boolean armed,SnoreFeedbackController.Settings settings,boolean triggerValid,boolean qualified){
+        if(session.isEmpty()||!session.equals(currentId))return;
         long offset=second*SAMPLE_RATE-recordingBaseSamples;
         if(offset<0)return; // never include a window beginning before recording
         int index=(int)(offset/SAMPLE_RATE);
@@ -109,6 +111,8 @@ public final class SleepRecorderService extends Service {
             }
             char value=invalid||!Double.isFinite(score)?'?':score>=settings.threshold?(armed?'H':'h'):(armed?'Q':'q');
             SnoreMetrics.record(snoreWindows,index,value);
+            char policyValue=!triggerValid?'?':qualified?(armed?'H':'h'):(armed?'Q':'q');
+            SnoreMetrics.record(qualifiedWindows,index,policyValue);
             if(snoreWindows.length()-snoreLastCheckpoint>=30){
                 saveNight(c);snoreLastCheckpoint=snoreWindows.length();
             }
@@ -116,7 +120,8 @@ public final class SleepRecorderService extends Service {
     }
     private static synchronized void saveNight(android.content.Context c)throws Exception{
         if(!currentId.isEmpty())SleepSessions.saveSnoreMetrics(c,currentId,snoreWindows.toString(),snoreConfig.changes,
-            new JSONObject().put("schema_version",1).put("gate_window_counts",new JSONObject(triggerDiagnostics)).put("max_trigger_count",diagnosticMaxCount));
+            new JSONObject().put("schema_version",1).put("gate_window_counts",new JSONObject(triggerDiagnostics)).put("max_trigger_count",diagnosticMaxCount)
+                .put("qualified_windows_v1",qualifiedWindows.toString()).put("qualified_rule_version",5));
     }
     /** Timestamp at actual action, not after playback. Separate from live monitor-only history. */
     private static synchronized void recordingEvent(android.content.Context context,String kind,
@@ -286,7 +291,7 @@ public final class SleepRecorderService extends Service {
             }
             if(!feedbackEnabled){
                 feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
-                feedbackEnabled=true;triggerReason="等待4次鼾声或连续4秒阳性";
+                feedbackEnabled=true;triggerReason="等待持续鼾声达到门槛";
                 recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
             }
             sendFeedbackStatus();
@@ -345,11 +350,11 @@ public final class SleepRecorderService extends Service {
         synchronized(SleepRecorderService.class){
             recordingOriginElapsed=SystemClock.elapsedRealtime();recordingBaseSamples=capturedSamples;
             recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";
-            snoreWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
+            snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
             started=true;currentId=id;
             feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
-            feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待4次鼾声或连续4秒阳性";
+            feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待持续鼾声达到门槛";
             feedbackEnabled=true;
             recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
         }
@@ -489,7 +494,6 @@ public final class SleepRecorderService extends Service {
                 String diagnosticSession=currentId;
                 long arm=feedbackStartedMs;
                 boolean armed=feedbackEnabled&&!diagnosticSession.isEmpty();
-                observeNight(this,block.second,score,uncertain,armed,settings);
                 directGainState.ensure(arm,true,profile,FeedbackExperiment.prefs(this).getInt("direct_seed_"+profile,settings.startGain),FeedbackExperiment.prefs(this).getInt("direct_cap_"+profile,100));
                 if(arm!=triggerArm||armed!=previousArmed||Double.compare(triggerThreshold,settings.threshold)!=0||triggerRequired!=settings.minimum){
                     experiment.close();snoreTrigger.reset();envelopeTrigger.reset();sustainedGate.reset();loudnessGate.reset();previousCue=0;triggerArm=arm;previousArmed=armed;triggerThreshold=settings.threshold;triggerRequired=settings.minimum;
@@ -504,6 +508,7 @@ public final class SleepRecorderService extends Service {
                 boolean loud=loudnessGate.update(triggerValid,block.pcm,SAMPLE_RATE,contextPositive);
                 envelopeTrigger.updatePcm(block.second,triggerValid,block.pcm,SAMPLE_RATE,contextPositive,(pulse,len)->classifier.confirmPulse(pulse,len,settings.threshold));
                 boolean qualified=triggerValid&&((loud&&contextPositive)||envelopeTrigger.confirmedInSecond(block.second)>0);
+                observeNight(this,diagnosticSession,block.second,score,uncertain,armed,settings,triggerValid,qualified);
                 sustainedGate.update(block.second,triggerValid,qualified);
                 snoreTrigger.update(block.second,triggerValid,qualified?1.0:0.0,settings.threshold,settings.decaySeconds);
                 snoreTriggerCount=sustainedGate.hits();snoreSustainedSeconds=sustainedGate.continuous();snoreEnvelopeCount=envelopeTrigger.peaks();
