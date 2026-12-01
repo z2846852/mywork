@@ -669,6 +669,13 @@ body.overview-muscle-open{overflow:hidden}
    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px"><h3 style="flex:1;margin:0">本次录音</h3><button type="button" class="secondary mini" style="width:auto;min-width:0;flex:none" id="sleepNightRefreshPanel">刷新</button><button type="button" class="secondary mini" style="width:auto;min-width:0;flex:none" id="sleepNightCompare">统一回算</button><button type="button" class="secondary mini" id="sleepNightRebuild" hidden>补全 AI</button></div>
    <p id="sleepNightSummary" class="sub" style="margin:4px 0"></p><span id="sleepNightCompareHint" class="sub" hidden></span>
    <div id="sleepNightKpis" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0"></div>
+   <div class="sleep-io-card" id="sleepNightDecisionReport">
+    <div class="sleep-io-heading"><strong>本晚反馈分析</strong></div>
+    <p id="sleepNightDecisionSummary" class="sub" role="status">暂无可追溯的反馈报告</p>
+    <div id="sleepNightDecisionHours" style="display:grid;gap:4px"></div>
+    <details><summary>未触发原因与运行诊断</summary><div id="sleepNightDecisionReasons" style="display:grid;gap:4px;margin-top:6px"></div></details>
+    <p class="sub">实际记录与统一回算分开；未检出不等于未打鼾、未觉醒或治疗有效。</p>
+   </div>
    <details id="sleepWearableReview" open>
     <summary>手环交叉验证 · 心率 / 清醒</summary>
     <div id="sleepWearableSummary" class="sub" role="status">尚未录入手环数据</div>
