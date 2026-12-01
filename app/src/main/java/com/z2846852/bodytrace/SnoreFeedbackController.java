@@ -31,7 +31,7 @@ final class SnoreFeedbackController {
         int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1;
         boolean speechBoost=true;
         String appVersion="",triggerPath="";
-        int triggerSustainedSeconds=0,triggerPeakCount=0;
+        int triggerSustainedSeconds=0,triggerPeakCount=0,triggerQualifiedSeconds=0;
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
         boolean pauseOnScreen=false, directGain=true,directExtend=false;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
@@ -106,7 +106,7 @@ final class SnoreFeedbackController {
         private static String choice(String x,String fallback,String... values){for(String v:values)if(v.equals(x))return v;return fallback;}
         JSONObject json() throws Exception {
             return new JSONObject().put("sound",sound).put("volume",volume)
-                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",4).put("trigger_sustained_required_seconds",4).put("trigger_path",triggerPath).put("trigger_sustained_seconds",triggerSustainedSeconds).put("trigger_peak_count",triggerPeakCount).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
+                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",5).put("trigger_sustained_required_seconds",FeedbackPolicy.SustainedSnoreGate.CONTINUOUS).put("trigger_density_window_seconds",FeedbackPolicy.SustainedSnoreGate.WINDOW).put("trigger_density_required_seconds",FeedbackPolicy.SustainedSnoreGate.REQUIRED).put("trigger_quiet_required_seconds",FeedbackPolicy.SustainedSnoreGate.QUIET).put("trigger_rise_db",FeedbackPolicy.SustainedSnoreGate.RISE_DB).put("trigger_qualified_seconds",triggerQualifiedSeconds).put("trigger_path",triggerPath).put("trigger_sustained_seconds",triggerSustainedSeconds).put("trigger_peak_count",triggerPeakCount).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
                 .put("repeat",repeat).put("decaySeconds",decaySeconds).put("vibrate",vibrate).put("soundEnabled",soundEnabled).put("vibrationCompatibility",vibrationCompatibility)
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)
