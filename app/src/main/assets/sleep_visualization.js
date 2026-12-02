@@ -16,6 +16,14 @@
   return pad(Math.floor(t/3600))+":"+pad(Math.floor(t%3600/60))+":"+pad(t%60);
  };
  let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false;
+ let replayPreview=null;
+ const activeReplay=()=>replayPreview&&result?.id===replayPreview.id&&$("sleepShowReplayMarkers")?.checked?replayPreview:null;
+ function setReplayPreview(id,data){
+  replayPreview=data?{id,...data}:null;
+  canvas.classList.toggle("sleep-replay-expanded",!!activeReplay());
+  if(cursor>=0&&result?.id===id)showCursor(cursor);
+  schedule();
+ }
  const timeModeById=new Map();
  let timeAxisMode="relative";
  let playheadSeconds=-1,playheadActive=false,followPlayback=true;
@@ -99,7 +107,8 @@
  }
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
-  return {width,left:42,right:width-12,top:15,bottom:174,
+  const extra=activeReplay()?86:0;
+  return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
  function secAt(x){
@@ -188,7 +197,9 @@
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const height=208,dpr=Math.min(3,window.devicePixelRatio||1);
+  const replay=activeReplay(),extra=replay?86:0;
+  canvas.classList.toggle("sleep-replay-expanded",!!replay);
+  const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
    canvas.width=deviceW;canvas.height=deviceH;
@@ -202,6 +213,31 @@
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
+  if(replay){
+   const aiTop=13,aiBottom=82,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   ctx.font="10px system-ui,sans-serif";
+   for(const score of [0,.5,1]){
+    const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
+    ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+    ctx.fillStyle=COLORS.text;ctx.fillText(score.toFixed(1),4,y);
+   }
+   const scores=result.ai_snore_scores||[];
+   ctx.strokeStyle="#72b9ff";ctx.lineWidth=1.1;ctx.beginPath();
+   let started=false;
+   for(let px=0;px<plotWidth;px++){
+    const a=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
+    const b=Math.min(scores.length,Math.max(a+1,Math.ceil(windowStart+(px+1)/plotWidth*windowSpan)));
+    let lo=Infinity,hi=-Infinity;
+    for(let i=a;i<b;i++){const v=scores[i];if(v!=null&&Number.isFinite(Number(v))){lo=Math.min(lo,Number(v));hi=Math.max(hi,Number(v));}}
+    if(!Number.isFinite(hi)){started=false;continue;}
+    const x=left+px+.5;
+    if(windowSpan>plotWidth){ctx.moveTo(x,ay(lo));ctx.lineTo(x,ay(hi));started=false;}
+    else if(started)ctx.lineTo(x,ay(hi));else{ctx.moveTo(x,ay(hi));started=true;}
+   }
+   ctx.stroke();ctx.strokeStyle="#72b9ff";ctx.setLineDash([4,3]);ctx.beginPath();
+   ctx.moveTo(left,ay(replay.ai));ctx.lineTo(right,ay(replay.ai));ctx.stroke();ctx.setLineDash([]);
+   ctx.fillStyle="#72b9ff";ctx.fillText("AI",4,aiTop+12);
+  }
   const axisRange=axisMax-axisMin;
   const step=axisRange>70?20:axisRange>32?10:axisRange>16?5:2;
   for(let delta=Math.ceil(axisMin/step)*step;delta<=axisMax;delta+=step){
@@ -276,6 +312,17 @@
   ctx.fillText(label,labelX+5,labelY+8);
   ctx.restore();
   }
+  if(replay&&Array.isArray(replay.limits)){
+   ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
+   let started=false;
+   for(let px=0;px<plotWidth;px++){
+    const i=Math.max(0,Math.min(replay.limits.length-1,Math.floor(windowStart+px/plotWidth*windowSpan)));
+    const v=replay.limits[i];if(v==null||!Number.isFinite(Number(v))){started=false;continue;}
+    const x=left+px+.5,y=yAt(v);
+    if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
+   }
+   ctx.stroke();ctx.restore();
+  }
   // Vertical grid / axes. Reduce labels on narrow phones to avoid collisions.
   const ticks=width<400?2:3;
   ctx.textBaseline="alphabetic";ctx.font="10px system-ui,sans-serif";
@@ -287,13 +334,14 @@
    ctx.textAlign=i===0?"left":i===ticks?"right":"center";
    // Whole-night view does not need seconds in every tick label.
    const label=stamp(time);
-   ctx.fillText(windowSpan>=1800?label.slice(0,-3):label,x,196);
+   ctx.fillText(windowSpan>=1800?label.slice(0,-3):label,x,196+extra);
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
   if($("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
+    if(replay&&event.kind!=="cue")continue;
     if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
     const sec=Number(event.offset_ms)/1000;
     if(!Number.isFinite(sec)||sec<windowStart||sec>windowStart+windowSpan)continue;
@@ -311,10 +359,21 @@
    }
    ctx.globalAlpha=1;
   }
+  if(replay){
+   const shown=new Set();
+   ctx.save();ctx.strokeStyle="#42d9ad";ctx.fillStyle="#42d9ad";ctx.lineWidth=1;
+   for(const marker of replay.markers||[]){
+    const t=Number(marker.second);if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
+    const x=Math.round(xAt(t));if(shown.has(x))continue;shown.add(x);
+    ctx.globalAlpha=.48;ctx.beginPath();ctx.moveTo(x,13);ctx.lineTo(x,bottom);ctx.stroke();
+    ctx.globalAlpha=1;ctx.beginPath();ctx.moveTo(x,9);ctx.lineTo(x-3,14);ctx.lineTo(x+3,14);ctx.closePath();ctx.fill();
+   }
+   ctx.restore();
+  }
   if(cursor>=windowStart&&cursor<=windowStart+windowSpan){
    const x=xAt(cursor);
    ctx.strokeStyle="#ffe7b2";ctx.lineWidth=1.4;
-   ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(x,replay?13:top);ctx.lineTo(x,bottom);ctx.stroke();
    ctx.fillStyle="#ffe7b2";ctx.beginPath();ctx.arc(x,top+4,3.5,0,Math.PI*2);ctx.fill();
   }
   // Playback playhead has its own vivid red vertical cursor. Never move
@@ -373,6 +432,11 @@
      " · "+(Number.isFinite(detector)?detector.toFixed(1):"未知")+" dBFS")+
     " · "+(eligible?"候选":"未命中")+
     (aiMode()?" · "+(Number.isFinite(detector)?detector.toFixed(1):"未知")+" dBFS":"");
+  const replay=activeReplay();
+  if(replay){
+   const score=result.ai_snore_scores?.[cursor],limit=replay.limits?.[cursor];
+   $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · AI "+(score==null?"—":Number(score).toFixed(3))+" / "+Number(replay.ai).toFixed(2)+" · "+(Number.isFinite(detector)?detector.toFixed(1):"—")+" / "+(limit==null?"—":Number(limit).toFixed(1))+" dBFS";
+  }
   $("sleepPlaySelection").disabled=false;
   $("sleepFocusSelection").disabled=false;
   schedule();
@@ -664,6 +728,7 @@
   },
   focusFeedback(sec){if(!result)return;showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
   refreshFilters,
+  setReplayPreview,
   setCursor:showCursor,
   playFromCursor,playEvent,
   setTimeMode,

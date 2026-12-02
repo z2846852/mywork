@@ -765,6 +765,19 @@ body.overview-muscle-open{overflow:hidden}
    <p id="sleepDetectorNote" class="sub" hidden></p>
    <button type="button" class="secondary mini" id="sleepSpeechUpgrade" hidden>补充疑似梦话标签（旧录音需重新分析一次）</button>
    <span id="sleepTimeModeHint" class="sub sleep-time-warning" hidden></span>
+   <details id="sleepReplayControls" class="sleep-recorded-feedback sleep-replay-controls" hidden open>
+    <summary>触发模拟 · 历史录音</summary>
+    <div class="sleep-live-control-grid">
+     <label>窗口（秒）<input id="sleepReplayWindow" type="number" min="5" max="120" value="20"></label>
+     <label>次数<input id="sleepReplayCount" type="number" min="1" max="30" value="4"></label>
+     <label>AI 阈值<input id="sleepReplayAI" type="number" min=".01" max=".8" step=".01" value=".50"></label>
+     <label>高于背景（dB）<input id="sleepReplayRise" type="number" min="0" max="30" step="1" value="6"></label>
+     <label>提醒间隔（秒）<input id="sleepReplayRepeat" type="number" min="15" max="300" value="60"></label>
+    </div>
+    <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
+    <p class="sub" id="sleepReplaySummary"></p>
+    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示 AI 曲线与模拟刺激</label>
+   </details>
    <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
     <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
     <button type="button" class="mini secondary" data-sleep-zoom="3600">1小时</button>
@@ -777,7 +790,7 @@ body.overview-muscle-open{overflow:hidden}
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。双指水平缩放和上下双指移动纵轴"></canvas>
    </div>
-   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>红色：AI 候选</span><span class="cue">◆ 声音提示</span><span class="vibrate">◆ 震动</span><span class="switch">│ 反馈开关</span><span class="manual">⚑ 手动标记</span></div>
+   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>红色：AI 候选</span><span class="cue">◆ 声音提示</span><span class="vibrate">◆ 震动</span><span class="switch">│ 反馈开关</span><span class="manual">⚑ 手动标记</span><span style="color:#42d9ad">▲ 模拟刺激</span><span style="color:#72b9ff">AI 得分</span><span style="color:#efb36d">虚线：模拟响度阈值</span></div>
    <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">
     <div class="sleep-playbar">
@@ -792,19 +805,7 @@ body.overview-muscle-open{overflow:hidden}
     <p id="sleepPlaybackStatus" class="sub" role="status"></p>
    </div>
    <div id="sleepReplayPanel" class="sleep-recorded-feedback" hidden>
-    <strong>触发模拟 · 历史录音</strong>
-    <div class="sleep-live-control-grid">
-     <label>窗口（秒）<input id="sleepReplayWindow" type="number" min="5" max="120" value="20"></label>
-     <label>次数<input id="sleepReplayCount" type="number" min="1" max="30" value="4"></label>
-     <label>AI 阈值<input id="sleepReplayAI" type="number" min=".01" max=".8" step=".01" value=".50"></label>
-     <label>高于背景（dB）<input id="sleepReplayRise" type="number" min="0" max="30" step="1" value="6"></label>
-     <label>提醒间隔（秒）<input id="sleepReplayRepeat" type="number" min="15" max="300" value="60"></label>
-    </div>
-    <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
-    <p class="sub" id="sleepReplaySummary"></p>
-    <div class="actions"><button type="button" id="sleepReplayAll" class="secondary mini">整晚</button><button type="button" id="sleepReplayPrev" class="secondary mini">上一分钟</button><button type="button" id="sleepReplayNext" class="secondary mini">下一分钟</button></div>
-    <canvas id="sleepReplayCanvas" height="230" style="width:100%;display:block;touch-action:pan-y" aria-label="AI与响度双曲线、实际及模拟播报"></canvas>
-    <p class="sub">紫色：实际播报 · 绿色：模拟播报 · 虚线：阈值。点击曲线放大，点击列表定位回听。</p>
+    <strong>实际与模拟刺激记录</strong>
     <div id="sleepReplayList"></div>
    </div>
    <div id="sleepRecordedFeedback" class="sleep-recorded-feedback" hidden>

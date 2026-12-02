@@ -575,7 +575,7 @@
   }
   renderEvents();
  }
- let replayResult=null,replayFocus=null,replaySession="",replayTimer=0,replayLimit=60;
+ let replayResult=null,replaySession="",replayTimer=0,replayLimit=60;
  const replayIds=["sleepReplayWindow","sleepReplayCount","sleepReplayAI","sleepReplayRise","sleepReplayRepeat"];
  function replayParams(){
   const n=replayIds.map(id=>Number($(id).value));
@@ -591,10 +591,11 @@
  }
  function renderReplay(){
   const panel=$("sleepReplayPanel"),valid=analysis?.id===selectedId&&aiAvailable()&&Array.isArray(analysis.short_levels_dbfs)&&analysis.short_levels_dbfs.length===analysis.levels_dbfs.length;
-  panel.hidden=!valid;if(!valid)return;
-  if(replaySession!==selectedId){replaySession=selectedId;replayFocus=null;replayResult=null;replayLimit=60;loadReplaySettings();}
+  panel.hidden=!valid;$("sleepReplayControls").hidden=!valid;
+  if(!valid){window.BodyTraceSleepVisual?.setReplayPreview?.("",null);return;}
+  if(replaySession!==selectedId){replaySession=selectedId;replayResult=null;replayLimit=60;loadReplaySettings();}
   const p=replayParams();
-  if(!p){$("sleepReplaySummary").textContent="参数超出范围";return;}
+  if(!p){$("sleepReplaySummary").textContent="参数超出范围";window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,null);return;}
   if(!bridge()?.sleepReplayPreview){$("sleepReplaySummary").textContent="请更新完整 APK";return;}
   const key=selectedId+JSON.stringify(p);
   if(replayResult?.key!==key||replayResult.source!==analysis.ai_snore_scores){
@@ -612,35 +613,16 @@
    const label=document.createElement("strong");label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+(m.actual?"实际 "+(m.event.volume??"—")+"%":"模拟 "+m.count+"次");
    label.style.color=m.actual?"#9380ce":"#329875";
    const controls=document.createElement("div");controls.className="actions";
-   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{replayFocus=m.second;drawReplay();window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
+   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
    const info=document.createElement("div");info.append(label);if(m.actual){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
   }
   if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
-  drawReplay();
- }
- function drawReplay(){
-  if(!replayResult||!analysis||$("sleepReplayPanel").hidden)return;
-  const cv=$("sleepReplayCanvas"),ctx=cv.getContext("2d"),w=Math.max(300,cv.clientWidth||300);
-  if(!ctx)return;cv.width=w;cv.height=230;ctx.fillStyle="#101b22";ctx.fillRect(0,0,w,230);
-  const len=analysis.levels_dbfs.length,from=replayFocus===null?0:Math.max(0,Math.min(len-60,Math.floor(replayFocus)-30)),to=replayFocus===null?len:Math.min(len,from+60);
-  const x=t=>35+(t-from)/Math.max(1,to-from)*(w-45),ya=v=>95-Math.max(0,Math.min(1,v))*67,yd=v=>200-(Math.max(-96,Math.min(0,v))+96)/96*77;
-  ctx.font="11px sans-serif";ctx.fillStyle="#d4e4ef";ctx.fillText("AI 得分 0–1",8,15);ctx.fillText("短时 RMS -96–0 dBFS",8,115);
-  function curve(arr,map,color){ctx.strokeStyle=color;ctx.beginPath();let active=false;const step=Math.max(1,Math.floor((to-from)/(w*2)));for(let i=from;i<to;i+=step){let val=arr[i];for(let j=i+1;j<Math.min(to,i+step);j++)if(arr[j]!=null&&(val==null||arr[j]>val))val=arr[j];if(val==null||!Number.isFinite(Number(val))){active=false;continue;}const px=x(i),py=map(Number(val));if(active)ctx.lineTo(px,py);else ctx.moveTo(px,py);active=true;}ctx.stroke();}
-  curve(analysis.ai_snore_scores,ya,"#66b3ff");curve(analysis.short_levels_dbfs,yd,"#eab66c");
-  ctx.setLineDash([4,3]);curve(replayResult.limits,yd,"#ef8888");const p=replayParams();if(p){ctx.strokeStyle="#66b3ff";ctx.beginPath();ctx.moveTo(35,ya(p.ai));ctx.lineTo(w-10,ya(p.ai));ctx.stroke();}ctx.setLineDash([]);
-  function marker(t,color,top){if(t<from||t>=to)return;ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x(t),top);ctx.lineTo(x(t),204);ctx.stroke();}
-  for(const m of replayResult.markers)marker(m.second,"#32c99b",22);
-  for(const m of (analysis.feedback_events||[]))if(m.kind==="cue")marker(Number(m.offset_ms)/1000,"#b29af3",28);
-  ctx.fillStyle="#32c99b";for(const t of replayResult.hits)if(t>=from&&t<to)ctx.fillRect(x(t),205,2,3);
-  ctx.fillStyle="#d4e4ef";for(let i=0;i<=3;i++){const t=from+(to-from)*i/3;ctx.fillText(window.BodyTraceSleepVisual?.formatTime?.(t,analysis.id)||duration(t),Math.min(w-55,x(t)),224);}
-  cv.onclick=e=>{replayFocus=from+Math.max(0,Math.min(1,(e.offsetX-35)/(w-45)))*(to-from);drawReplay();};
+  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,ai:p.ai});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
  $("sleepReplayLoad").onclick=()=>{loadReplaySettings();renderReplay();};
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
- $("sleepReplayAll").onclick=()=>{replayFocus=null;drawReplay();};
- $("sleepReplayPrev").onclick=()=>{replayFocus=Math.max(0,(replayFocus??30)-60);drawReplay();};
- $("sleepReplayNext").onclick=()=>{replayFocus=Math.min((analysis?.levels_dbfs?.length||0)-1,(replayFocus??30)+60);drawReplay();};
+ $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
  function renderRecordedFeedback(){
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;
