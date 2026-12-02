@@ -776,7 +776,8 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
     <p class="sub" id="sleepReplaySummary"></p>
-    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示 AI 曲线与模拟刺激</label>
+    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示三条调参曲线</label>
+    <label class="sleep-replay-toggle">显示模式 <select id="sleepReplayView"><option value="all">全部</option><option value="trend">仅趋势</option><option value="trigger">仅换算与刺激</option></select></label>
    </details>
    <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
     <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
@@ -790,7 +791,7 @@ body.overview-muscle-open{overflow:hidden}
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。双指水平缩放和上下双指移动纵轴"></canvas>
    </div>
-   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>红色：AI 候选</span><span class="cue">◆ 声音提示</span><span class="vibrate">◆ 震动</span><span class="switch">│ 反馈开关</span><span class="manual">⚑ 手动标记</span><span style="color:#42d9ad">▲ 模拟刺激</span><span style="color:#72b9ff">AI 得分</span><span style="color:#efb36d">虚线：模拟响度阈值</span></div>
+   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>红色：AI 候选</span><span class="cue">◆ 声音提示</span><span class="vibrate">◆ 震动</span><span class="switch">│ 反馈开关</span><span class="manual">⚑ 手动标记</span><span id="sleepReplayLegend" hidden><span style="color:#72b9ff">蓝：AI</span> · <span style="color:#efb36d">橙：相对响度</span> · <span style="color:#42d9ad">绿：联合换算</span> · ▲ 模拟刺激</span></div>
    <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">
     <div class="sleep-playbar">

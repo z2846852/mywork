@@ -617,12 +617,13 @@
    const info=document.createElement("div");info.append(label);if(m.actual){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
   }
   if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
-  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,ai:p.ai});
+  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
  $("sleepReplayLoad").onclick=()=>{loadReplaySettings();renderReplay();};
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
  $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
+ $("sleepReplayView").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
  function renderRecordedFeedback(){
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;

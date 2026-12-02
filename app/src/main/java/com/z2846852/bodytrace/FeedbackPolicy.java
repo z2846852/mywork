@@ -190,16 +190,17 @@ final class FeedbackPolicy {
         private final int window,required;
         private final double threshold,rise;
         private final java.util.ArrayDeque<Long> events=new java.util.ArrayDeque<>();
-        private double floor=Double.NaN;
+        private double floor=Double.NaN,decisionFloor=Double.NaN,decisionLimit=Double.NaN;
         private long last=Long.MIN_VALUE;
         private boolean positive,previous;
         private int quiet,run;
         ReplayGate(int window,int required,double threshold,double rise){this.window=window;this.required=required;this.threshold=threshold;this.rise=rise;}
         void reset(){events.clear();positive=previous=false;last=Long.MIN_VALUE;quiet=run=0;}
         boolean update(long second,boolean valid,double score,double rms,double shortRms){
-            if(!valid||!Double.isFinite(score)||!Double.isFinite(rms)||!Double.isFinite(shortRms)){reset();return false;}
+            if(!valid||!Double.isFinite(score)||!Double.isFinite(rms)||!Double.isFinite(shortRms)){reset();decisionFloor=decisionLimit=Double.NaN;return false;}
             if(!Double.isFinite(floor))floor=rms;
-            boolean hit=score>=threshold&&shortRms>=limit();
+            decisionFloor=floor;decisionLimit=limit();
+            boolean hit=score>=threshold&&shortRms>=decisionLimit;
             if(score<threshold)floor=Math.max(-96,Math.min(0,floor+(rms-floor)*(rms<floor?.45:.02)));
             accept(second,true,hit);return hit;
         }
@@ -217,6 +218,8 @@ final class FeedbackPolicy {
         int quiet(){return quiet;}
         double floor(){return floor;}
         double limit(){return Math.max(-90,floor+rise);}
+        double decisionFloor(){return decisionFloor;}
+        double decisionLimit(){return decisionLimit;}
         void consume(){events.clear();}
     }
     static int replayRepeat(int configured){return Math.max(15,configured);}

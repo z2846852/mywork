@@ -2648,16 +2648,17 @@ public final class MainActivity extends Activity {
                 int window=Math.max(5,Math.min(120,input.getInt("window"))), required=Math.max(1,Math.min(Math.min(30,window),input.getInt("count")));
                 int repeat=FeedbackPolicy.replayRepeat(Math.min(300,input.getInt("repeat")));
                 FeedbackPolicy.ReplayGate gate=new FeedbackPolicy.ReplayGate(window,required,input.getDouble("ai"),input.getDouble("rise"));
-                JSONArray markers=new JSONArray(), hits=new JSONArray(), limits=new JSONArray();
+                JSONArray markers=new JSONArray(), hits=new JSONArray(), limits=new JSONArray(), floors=new JSONArray();
                 long last=-repeat;boolean previous=false;
                 for(int i=0;i<size;i++){
                     boolean hit=gate.update(i,!scores.isNull(i)&&!rms.isNull(i)&&!peaks.isNull(i),scores.optDouble(i,Double.NaN),rms.optDouble(i,Double.NaN),peaks.optDouble(i,Double.NaN));
                     if(hit&&!previous)hits.put(i);
                     previous=hit;
-                    limits.put(Double.isFinite(gate.limit())?gate.limit():JSONObject.NULL);
+                    limits.put(Double.isFinite(gate.decisionLimit())?gate.decisionLimit():JSONObject.NULL);
+                    floors.put(Double.isFinite(gate.decisionFloor())?gate.decisionFloor():JSONObject.NULL);
                     if(gate.ready()&&i-last>=repeat){markers.put(new JSONObject().put("second",i).put("count",gate.hits()));last=i;gate.consume();}
                 }
-                return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).toString();
+                return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).put("floors",floors).toString();
             }catch(Exception e){return "{\"error\":\"模拟失败，请重新分析录音\"}";}
         }
         @JavascriptInterface public boolean sleepFeedbackSave(String raw) {

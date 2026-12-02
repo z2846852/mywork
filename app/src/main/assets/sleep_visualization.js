@@ -107,7 +107,7 @@
  }
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
-  const extra=activeReplay()?86:0;
+  const extra=activeReplay()?126:0;
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -193,12 +193,22 @@
   }
   ctx.fillStyle=COLORS.text;ctx.textBaseline="bottom";ctx.fillText("-"+span+"s",left,h);ctx.textAlign="right";ctx.fillText("现在",right,h);ctx.textAlign="left";
  };
+ function replayValues(replay,i){
+  const a=result?.ai_snore_scores?.[i],d=shortRms()[i],limit=replay.limits?.[i];
+  const floor=replay.floors?.[i]??(limit==null?null:Number(limit)-Number(replay.rise));
+  if(a==null||d==null||limit==null||floor==null||![a,d,limit,floor].every(v=>Number.isFinite(Number(v))))return null;
+  const ai=Number(a),db=Number(d)-Number(floor);
+  const aiNorm=clamp((ai-replay.ai)/(1-replay.ai),0,1);
+  const dbNorm=clamp((Number(d)-Number(limit))/12,0,1);
+  return {ai,db,combined:Math.min(aiNorm,dbNorm),qualified:ai>=replay.ai&&Number(d)>=Number(limit)};
+ }
  function draw(){
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const replay=activeReplay(),extra=replay?86:0;
+  const replay=activeReplay(),extra=replay?126:0;
   canvas.classList.toggle("sleep-replay-expanded",!!replay);
+  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay;
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
@@ -213,30 +223,49 @@
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
+  const replayView=$("sleepReplayView")?.value||"all";
   if(replay){
-   const aiTop=13,aiBottom=82,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const aiTop=13,aiBottom=118,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const dbMax=40,dy=v=>ay(v/dbMax);
+   const scores=result.ai_snore_scores||[];
+   const get=(i)=>replayValues(replay,i);
+   ctx.save();
    ctx.font="10px system-ui,sans-serif";
-   for(const score of [0,.5,1]){
+   for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
-    ctx.fillStyle=COLORS.text;ctx.fillText(score.toFixed(1),4,y);
+    ctx.fillStyle=COLORS.text;ctx.fillText(score.toFixed(score%0.5===0?1:2),4,y);
+    ctx.fillStyle="#efb36d";ctx.textAlign="right";ctx.fillText("+"+Math.round(score*dbMax),right-2,y-5);ctx.textAlign="left";
    }
-   const scores=result.ai_snore_scores||[];
-   ctx.strokeStyle="#72b9ff";ctx.lineWidth=1.1;ctx.beginPath();
-   let started=false;
-   for(let px=0;px<plotWidth;px++){
-    const a=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
-    const b=Math.min(scores.length,Math.max(a+1,Math.ceil(windowStart+(px+1)/plotWidth*windowSpan)));
-    let lo=Infinity,hi=-Infinity;
-    for(let i=a;i<b;i++){const v=scores[i];if(v!=null&&Number.isFinite(Number(v))){lo=Math.min(lo,Number(v));hi=Math.max(hi,Number(v));}}
-    if(!Number.isFinite(hi)){started=false;continue;}
-    const x=left+px+.5;
-    if(windowSpan>plotWidth){ctx.moveTo(x,ay(lo));ctx.lineTo(x,ay(hi));started=false;}
-    else if(started)ctx.lineTo(x,ay(hi));else{ctx.moveTo(x,ay(hi));started=true;}
+   // Draw actual polyline vertices, not one min/max vertical stroke per pixel.
+   // For a wide time range, retain extrema in chronological order per bucket.
+   function line(value,yAt,color,width){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.lineCap="round";ctx.beginPath();
+    let connected=false;
+    const from=Math.max(0,Math.floor(windowStart)),to=Math.min(scores.length,Math.ceil(windowStart+windowSpan)+1);
+    const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,plotWidth)));
+    function point(i,v){if(v==null||!Number.isFinite(v)){connected=false;return;}const x=xAt(i+.5),y=yAt(v);if(connected)ctx.lineTo(x,y);else ctx.moveTo(x,y);connected=true;}
+    for(let a=from;a<to;a+=stride){
+     const b=Math.min(to,a+stride);let lo=null,hi=null,first=null,last=null,gap=false;
+     for(let i=a;i<b;i++){const v=value(i);if(v==null||!Number.isFinite(v)){gap=true;continue;}const p={i,v};if(!first)first=p;last=p;if(!lo||v<lo.v)lo=p;if(!hi||v>hi.v)hi=p;}
+     if(!first){connected=false;continue;}
+     if(gap)connected=false;
+     const points=[first,lo,hi,last].sort((p,q)=>p.i-q.i);
+     let prev=-1;for(const p of points){if(p.i!==prev){point(p.i,p.v);prev=p.i;}}
+     if(gap)connected=false;
+    }
+    ctx.stroke();
    }
-   ctx.stroke();ctx.strokeStyle="#72b9ff";ctx.setLineDash([4,3]);ctx.beginPath();
-   ctx.moveTo(left,ay(replay.ai));ctx.lineTo(right,ay(replay.ai));ctx.stroke();ctx.setLineDash([]);
-   ctx.fillStyle="#72b9ff";ctx.fillText("AI",4,aiTop+12);
+   ctx.beginPath();ctx.rect(left,aiTop,plotWidth,aiBottom-aiTop);ctx.clip();
+   if(replayView!=="trigger"){
+    line(i=>get(i)?.ai,ay,"#72b9ff",1.2);
+    line(i=>get(i)?.db,dy,"#efb36d",1.2);
+    ctx.setLineDash([4,3]);ctx.lineWidth=.9;
+    ctx.strokeStyle="#72b9ff";ctx.beginPath();ctx.moveTo(left,ay(replay.ai));ctx.lineTo(right,ay(replay.ai));ctx.stroke();
+    ctx.strokeStyle="#efb36d";ctx.beginPath();ctx.moveTo(left,dy(replay.rise));ctx.lineTo(right,dy(replay.rise));ctx.stroke();ctx.setLineDash([]);
+   }
+   line(i=>get(i)?.combined,ay,"#42d9ad",1.55);
+   ctx.restore();
   }
   const axisRange=axisMax-axisMin;
   const step=axisRange>70?20:axisRange>32?10:axisRange>16?5:2;
@@ -338,7 +367,7 @@
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
-  if($("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
+  if($("sleepShowFeedbackMarkers")?.checked&&(!replay||replayView!=="trend")&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
     if(replay&&event.kind!=="cue")continue;
@@ -359,7 +388,7 @@
    }
    ctx.globalAlpha=1;
   }
-  if(replay){
+  if(replay&&replayView!=="trend"){
    const shown=new Set();
    ctx.save();ctx.strokeStyle="#42d9ad";ctx.fillStyle="#42d9ad";ctx.lineWidth=1;
    for(const marker of replay.markers||[]){
@@ -434,8 +463,8 @@
     (aiMode()?" · "+(Number.isFinite(detector)?detector.toFixed(1):"未知")+" dBFS":"");
   const replay=activeReplay();
   if(replay){
-   const score=result.ai_snore_scores?.[cursor],limit=replay.limits?.[cursor];
-   $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · AI "+(score==null?"—":Number(score).toFixed(3))+" / "+Number(replay.ai).toFixed(2)+" · "+(Number.isFinite(detector)?detector.toFixed(1):"—")+" / "+(limit==null?"—":Number(limit).toFixed(1))+" dBFS";
+   const v=replayValues(replay,cursor);
+   $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+(v?" · AI "+v.ai.toFixed(3)+" / "+Number(replay.ai).toFixed(2)+" · 相对 "+v.db.toFixed(1)+" dB · 换算 "+v.combined.toFixed(3)+(v.qualified?" · 达标":" · 未达标"):" · 数据缺失");
   }
   $("sleepPlaySelection").disabled=false;
   $("sleepFocusSelection").disabled=false;
