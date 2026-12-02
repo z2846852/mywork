@@ -22,7 +22,8 @@ final class SnoreFeedbackController {
         String sound = "soft";
         int volume = 20;
         double threshold = 0.50;
-        int minimum = 4;
+        int minimum = 4, triggerWindow=20;
+        double triggerRise=6;
         int repeat = 15;
         int decaySeconds = AiSnoreCounter.DEFAULT_DECAY_SECONDS;
         boolean vibrate = false, soundEnabled = true, vibrationCompatibility=false;
@@ -50,8 +51,10 @@ final class SnoreFeedbackController {
                 throw new IllegalArgumentException("不支持的提示音");
             s.volume = json.optInt("volume", 20);
             s.threshold = json.optInt("ai_curve_version",0)==1?json.optDouble("threshold",0.50):0.50;
-            s.minimum = json.optInt("trigger_window_seconds",0)==FeedbackPolicy.SNORE_WINDOW_SECONDS?Math.max(3,json.optInt("trigger_episodes",4)):4;
-            s.repeat = json.optInt("repeat",15);
+            s.triggerWindow=json.optInt("trigger_rule_version",0)>=6?clamp(json.optInt("trigger_window_seconds",20),5,120):20;
+            s.minimum=json.optInt("trigger_rule_version",0)>=6?clamp(json.optInt("trigger_episodes",4),1,Math.min(30,s.triggerWindow)):4;
+            s.triggerRise=Math.max(0,Math.min(30,json.optDouble("trigger_rise_db",6)));
+            s.repeat = clamp(json.optInt("repeat",60),15,300);
             s.decaySeconds=AiSnoreCounter.clampDecay(json.optInt("decaySeconds",AiSnoreCounter.DEFAULT_DECAY_SECONDS));
             s.vibrate = json.optBoolean("vibrate", false);
             s.vibrationCompatibility=json.optBoolean("vibrationCompatibility",false);
@@ -74,7 +77,7 @@ final class SnoreFeedbackController {
             s.soundRhythm=choice(json.optString("soundRhythm"),"single","single","triplet","rising","falling","shortlong");
             s.mode="direct"; // single automatic feedback workflow
             s.directGain=true;
-            s.minimum=4;s.delayMinutes=0;s.pauseOnScreen=false;
+            s.delayMinutes=0;s.pauseOnScreen=false;
             s.directExtend=false; // no automatic doubled playback in direct feedback
             // All automatic modes honor configured trigger count and screen pause.
             s.soundRhythmPool=validateRhythms(json.optString("soundRhythmPool","single,triplet,rising,falling,shortlong"));
@@ -82,8 +85,8 @@ final class SnoreFeedbackController {
             s.vibrationPool=validatePool(json.optString("vibrationPool","continuous,triplet,rising,falling,shortlong"),false);
             if (s.volume < 1 || s.volume > 100 ||
                     !Double.isFinite(s.threshold) || s.threshold < 0.01 ||
-                    s.threshold > 0.80 || s.minimum < 3 || s.minimum > 5 ||
-                    s.repeat < 1 || s.repeat > 60)
+                    s.threshold > 0.80 || s.minimum < 1 || s.minimum > Math.min(30,s.triggerWindow) || !Double.isFinite(s.triggerRise) ||
+                    s.repeat < 15 || s.repeat > 300)
                 throw new IllegalArgumentException("反馈参数超出范围");
             return s;
         }
@@ -108,7 +111,7 @@ final class SnoreFeedbackController {
         private static String choice(String x,String fallback,String... values){for(String v:values)if(v.equals(x))return v;return fallback;}
         JSONObject json() throws Exception {
             return new JSONObject().put("sound",sound).put("volume",volume)
-                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",5).put("trigger_sustained_required_seconds",FeedbackPolicy.SustainedSnoreGate.CONTINUOUS).put("trigger_density_window_seconds",FeedbackPolicy.SustainedSnoreGate.WINDOW).put("trigger_density_required_seconds",FeedbackPolicy.SustainedSnoreGate.REQUIRED).put("trigger_quiet_required_seconds",FeedbackPolicy.SustainedSnoreGate.QUIET).put("trigger_rise_db",FeedbackPolicy.SustainedSnoreGate.RISE_DB).put("trigger_qualified_seconds",triggerQualifiedSeconds).put("trigger_path",triggerPath).put("trigger_sustained_seconds",triggerSustainedSeconds).put("trigger_peak_count",triggerPeakCount).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",FeedbackPolicy.SNORE_WINDOW_SECONDS)
+                .put("ai_curve_version",1).put("score_schema",SleepYamnetClassifier.MODEL_NAME).put("trigger_rule_version",6).put("trigger_quiet_required_seconds",FeedbackPolicy.SustainedSnoreGate.QUIET).put("trigger_rise_db",triggerRise).put("trigger_qualified_seconds",triggerQualifiedSeconds).put("trigger_path",triggerPath).put("trigger_sustained_seconds",triggerSustainedSeconds).put("trigger_peak_count",triggerPeakCount).put("threshold",threshold).put("minimum",minimum).put("trigger_episodes",minimum).put("trigger_window_seconds",triggerWindow).put("triggerWindow",triggerWindow).put("triggerRise",triggerRise)
                 .put("repeat",repeat).put("decaySeconds",decaySeconds).put("vibrate",vibrate).put("soundEnabled",soundEnabled).put("vibrationCompatibility",vibrationCompatibility)
                 .put("vibrationAmplitude",vibrationAmplitude).put("vibrationMs",vibrationMs)
                 .put("vibrationPattern",vibrationPattern).put("soundMs",soundMs).put("soundRhythm",soundRhythm)

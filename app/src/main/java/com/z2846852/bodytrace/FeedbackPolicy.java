@@ -98,7 +98,7 @@ final class FeedbackPolicy {
             if("stopped".equals(result)&&valid>=SustainedSnoreGate.QUIET&&hits==0){
                 seed=Math.min(ceiling,(locked||manual)?next:played);resetBout();return;
             }
-            if("continued".equals(result)&&valid>=30&&hits>=15){
+            if("continued".equals(result)&&valid>=1&&hits>=1){
                 if(locked){blocked=true;return;}
                 // Fresh sustained evidence permits another cue at the ceiling, never above it.
                 next=manual?Math.min(ceiling,next):sweep?Math.min(ceiling,played+10):ceiling;
@@ -184,21 +184,64 @@ final class FeedbackPolicy {
         int quiet(){return quiet;}
         int valid(){return filled;}
     }
+    // V6: one event gate shared by live input and historical replay.
+    static final class ReplayGate {
+        private final int window,required;
+        private final double threshold,rise;
+        private final java.util.ArrayDeque<Long> events=new java.util.ArrayDeque<>();
+        private double floor=Double.NaN;
+        private long last=Long.MIN_VALUE;
+        private boolean positive,previous;
+        private int quiet,run;
+        ReplayGate(int window,int required,double threshold,double rise){this.window=window;this.required=required;this.threshold=threshold;this.rise=rise;}
+        void reset(){events.clear();positive=previous=false;last=Long.MIN_VALUE;quiet=run=0;}
+        boolean update(long second,boolean valid,double score,double rms,double shortRms){
+            if(!valid||!Double.isFinite(score)||!Double.isFinite(rms)||!Double.isFinite(shortRms)){reset();return false;}
+            if(!Double.isFinite(floor))floor=rms;
+            boolean hit=score>=threshold&&shortRms>=limit();
+            if(score<threshold)floor=Math.max(-96,Math.min(0,floor+(rms-floor)*(rms<floor?.45:.02)));
+            accept(second,true,hit);return hit;
+        }
+        void accept(long second,boolean valid,boolean hit){
+            if(!valid){reset();return;}
+            if(last!=Long.MIN_VALUE&&second!=last+1)reset();
+            last=second;while(!events.isEmpty()&&second-events.peekFirst()>=window)events.removeFirst();
+            if(hit&&!previous)events.addLast(second);
+            previous=positive=hit;
+            if(hit){run++;quiet=0;}else{run=0;quiet++;}
+        }
+        boolean ready(){return positive&&events.size()>=required;}
+        int hits(){return events.size();}
+        int continuous(){return run;}
+        int quiet(){return quiet;}
+        double floor(){return floor;}
+        double limit(){return Math.max(-90,floor+rise);}
+        void consume(){events.clear();}
+    }
+    static int replayRepeat(int configured){return Math.max(15,configured);}
     // Pure post-output observation. Runtime and host replay share these transitions.
     static final class ResponseObservation {
         static final long TIMEOUT_MS=180000L;
         static final int MIN_CONTINUED_SAMPLES=30;
         private final SustainedSnoreGate gate=new SustainedSnoreGate();
+        private ReplayGate replay;
+        void configure(int window,int required){replay=new ReplayGate(window,required,0,0);reset();}
         private int samples,hits;
-        void reset(){gate.reset();samples=hits=0;}
+        void reset(){gate.reset();if(replay!=null)replay.reset();samples=hits=0;}
         int samples(){return samples;}
         int hits(){return hits;}
-        int quiet(){return gate.quiet();}
+        int quiet(){return replay!=null?replay.quiet():gate.quiet();}
         String accept(long second,boolean valid,boolean qualified,long capturedMs,long readyMs){
             if(capturedMs<readyMs)return null;
             if(capturedMs-readyMs>TIMEOUT_MS)return "incomplete";
             if(!valid)return samples>0?"incomplete":null;
             samples++;if(qualified)hits++;
+            if(replay!=null){
+                replay.accept(second,true,qualified);
+                if(replay.quiet()>=SustainedSnoreGate.QUIET)return "stopped";
+                if(replay.ready())return "continued";
+                return null;
+            }
             gate.update(second,true,qualified);
             if(gate.quiet()>=SustainedSnoreGate.QUIET)return "stopped";
             if(samples>=MIN_CONTINUED_SAMPLES&&gate.ready())return "continued";

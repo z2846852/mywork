@@ -358,10 +358,10 @@ final class FeedbackExperiment {
         if(pending!=null)return false;
         if(!"direct".equals(x.mode))throw new IllegalArgumentException("仅支持录音自动反馈流程");
         int trial=prefs.getInt("trials",0);boolean control=false; // every accepted direct trigger plays the selected cue
-        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",5);
+        pending=x.json().put("id",UUID.randomUUID().toString()).put("kind","trial").put("time_ms",System.currentTimeMillis()).put("session_id",session).put("control",control).put("observation_schema",6);
         double sum=0;int beforeHits=0;for(double value:baseline)sum+=value;for(boolean positive:baselineQualified)if(positive)beforeHits++;
         pending.put("baseline_seconds",baseline.size()).put("baseline_snore_seconds",beforeHits).put("baseline_mean_score",baseline.isEmpty()?0:sum/baseline.size());
-        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;responseGate.reset();observing=false;lastEnd=now+6000;
+        x.trialId=pending.optString("id");samples=hits=0;afterSum=0;responseGate.configure(x.triggerWindow,x.minimum);observing=false;lastEnd=now+6000;
         append(c,pending);
         SharedPreferences.Editor progress=prefs.edit().putInt("trials",trial+1).putInt("controls",prefs.getInt("controls",0)+(control?1:0)).putString("night",night()).putInt("nightCount",nightCount(prefs)+1).putLong("lastTrialWall",System.currentTimeMillis());
         if("vibration_threshold".equals(x.mode))progress.putInt("vth_trials",prefs.getInt("vth_trials",0)+1);

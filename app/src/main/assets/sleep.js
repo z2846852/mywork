@@ -575,9 +575,76 @@
   }
   renderEvents();
  }
+ let replayResult=null,replayFocus=null,replaySession="",replayTimer=0,replayLimit=60;
+ const replayIds=["sleepReplayWindow","sleepReplayCount","sleepReplayAI","sleepReplayRise","sleepReplayRepeat"];
+ function replayParams(){
+  const n=replayIds.map(id=>Number($(id).value));
+  if(n.some(v=>!Number.isFinite(v))||n[0]<5||n[0]>120||n[1]<1||n[1]>Math.min(30,n[0])||n[2]<.01||n[2]>.8||n[3]<0||n[3]>30||n[4]<15||n[4]>300)return null;
+  return {window:n[0],count:n[1],ai:n[2],rise:n[3],repeat:n[4]};
+ }
+ function loadReplaySettings(){
+  $("sleepReplayWindow").value=$("sleepFeedbackTriggerWindow").value;
+  $("sleepReplayCount").value=$("sleepFeedbackMinimum").value;
+  $("sleepReplayAI").value=$("sleepFeedbackThreshold").value;
+  $("sleepReplayRise").value=$("sleepFeedbackTriggerRise").value;
+  $("sleepReplayRepeat").value=$("sleepFeedbackRepeat").value;
+ }
+ function renderReplay(){
+  const panel=$("sleepReplayPanel"),valid=analysis?.id===selectedId&&aiAvailable()&&Array.isArray(analysis.short_levels_dbfs)&&analysis.short_levels_dbfs.length===analysis.levels_dbfs.length;
+  panel.hidden=!valid;if(!valid)return;
+  if(replaySession!==selectedId){replaySession=selectedId;replayFocus=null;replayResult=null;replayLimit=60;loadReplaySettings();}
+  const p=replayParams();
+  if(!p){$("sleepReplaySummary").textContent="参数超出范围";return;}
+  if(!bridge()?.sleepReplayPreview){$("sleepReplaySummary").textContent="请更新完整 APK";return;}
+  const key=selectedId+JSON.stringify(p);
+  if(replayResult?.key!==key){
+   try{const result=JSON.parse(bridge().sleepReplayPreview(JSON.stringify({...p,scores:analysis.ai_snore_scores,rms:analysis.levels_dbfs,shortRms:analysis.short_levels_dbfs})));
+    if(result.error)throw Error(result.error);replayResult={...result,key};replayLimit=60;
+   }catch(e){$("sleepReplaySummary").textContent=e.message;return;}
+  }
+  const actual=(analysis.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({second:Number(e.offset_ms)/1000,actual:true,event:e})).filter(e=>Number.isFinite(e.second));
+  const simulated=replayResult.markers.map(e=>({...e,actual:false}));
+  $("sleepReplaySummary").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次";
+  const list=$("sleepReplayList");list.replaceChildren();
+  const items=[...actual,...simulated].sort((x,y)=>x.second-y.second);
+  for(const m of items.slice(0,replayLimit)){
+   const row=document.createElement("div");row.className="sleep-recorded-feedback-row";
+   const label=document.createElement("strong");label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+(m.actual?"实际 "+(m.event.volume??"—")+"%":"模拟 "+m.count+"次");
+   label.style.color=m.actual?"#9380ce":"#329875";
+   const controls=document.createElement("div");controls.className="actions";
+   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{replayFocus=m.second;drawReplay();window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
+   row.append(label,controls);list.append(row);
+  }
+  if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
+  drawReplay();
+ }
+ function drawReplay(){
+  if(!replayResult||!analysis||$("sleepReplayPanel").hidden)return;
+  const cv=$("sleepReplayCanvas"),ctx=cv.getContext("2d"),w=Math.max(300,cv.clientWidth||300);
+  if(!ctx)return;cv.width=w;cv.height=230;ctx.fillStyle="#101b22";ctx.fillRect(0,0,w,230);
+  const len=analysis.levels_dbfs.length,from=replayFocus===null?0:Math.max(0,Math.min(len-60,Math.floor(replayFocus)-30)),to=replayFocus===null?len:Math.min(len,from+60);
+  const x=t=>35+(t-from)/Math.max(1,to-from)*(w-45),ya=v=>95-Math.max(0,Math.min(1,v))*67,yd=v=>200-(Math.max(-96,Math.min(0,v))+96)/96*77;
+  ctx.font="11px sans-serif";ctx.fillStyle="#d4e4ef";ctx.fillText("AI 得分 0–1",8,15);ctx.fillText("短时 RMS -96–0 dBFS",8,115);
+  function curve(arr,map,color){ctx.strokeStyle=color;ctx.beginPath();let active=false;const step=Math.max(1,Math.floor((to-from)/(w*2)));for(let i=from;i<to;i+=step){let val=arr[i];for(let j=i+1;j<Math.min(to,i+step);j++)if(arr[j]!=null&&(val==null||arr[j]>val))val=arr[j];if(val==null||!Number.isFinite(Number(val))){active=false;continue;}const px=x(i),py=map(Number(val));if(active)ctx.lineTo(px,py);else ctx.moveTo(px,py);active=true;}ctx.stroke();}
+  curve(analysis.ai_snore_scores,ya,"#66b3ff");curve(analysis.short_levels_dbfs,yd,"#eab66c");
+  ctx.setLineDash([4,3]);curve(replayResult.limits,yd,"#ef8888");const p=replayParams();if(p){ctx.strokeStyle="#66b3ff";ctx.beginPath();ctx.moveTo(35,ya(p.ai));ctx.lineTo(w-10,ya(p.ai));ctx.stroke();}ctx.setLineDash([]);
+  function marker(t,color,top){if(t<from||t>=to)return;ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x(t),top);ctx.lineTo(x(t),204);ctx.stroke();}
+  for(const m of replayResult.markers)marker(m.second,"#32c99b",22);
+  for(const m of (analysis.feedback_events||[]))if(m.kind==="cue")marker(Number(m.offset_ms)/1000,"#b29af3",28);
+  ctx.fillStyle="#32c99b";for(const t of replayResult.hits)if(t>=from&&t<to)ctx.fillRect(x(t),205,2,3);
+  ctx.fillStyle="#d4e4ef";for(let i=0;i<=3;i++){const t=from+(to-from)*i/3;ctx.fillText(window.BodyTraceSleepVisual?.formatTime?.(t,analysis.id)||duration(t),Math.min(w-55,x(t)),224);}
+  cv.onclick=e=>{replayFocus=from+Math.max(0,Math.min(1,(e.offsetX-35)/(w-45)))*(to-from);drawReplay();};
+ }
+ for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
+ $("sleepReplayLoad").onclick=()=>{loadReplaySettings();renderReplay();};
+ $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
+ $("sleepReplayAll").onclick=()=>{replayFocus=null;drawReplay();};
+ $("sleepReplayPrev").onclick=()=>{replayFocus=Math.max(0,(replayFocus??30)-60);drawReplay();};
+ $("sleepReplayNext").onclick=()=>{replayFocus=Math.min((analysis?.levels_dbfs?.length||0)-1,(replayFocus??30)+60);drawReplay();};
  function renderRecordedFeedback(){
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;
+  renderReplay();
   panel.hidden=!valid;$("sleepFeedbackTimelineLegend").hidden=!valid||!analysis?.feedback_events?.length;
   root.replaceChildren();if(!valid)return;
   const items=Array.isArray(analysis.feedback_events)?analysis.feedback_events:[];
@@ -1161,7 +1228,7 @@
  // and synthesized cue previews work without microphone permission.
  (function initSnoreFeedback(){
   const ids=["sleepFeedbackSound","sleepFeedbackVolume","sleepFeedbackThreshold","sleepFeedbackDecaySeconds","sleepFeedbackDirectGain","sleepFeedbackDirectExtend",
-   "sleepFeedbackStartGain","sleepFeedbackSpeechBoost","sleepFeedbackMinimum","sleepFeedbackRepeat","sleepFeedbackVibrate","sleepFeedbackSoundEnabled","sleepFeedbackSoundPool","sleepFeedbackVibrationPool","sleepFeedbackVibrationCompatibility","sleepFeedbackSoundRhythm","sleepFeedbackSoundMs","sleepFeedbackSoundMax","sleepFeedbackVibrationPattern","sleepFeedbackVibrationAmplitude","sleepFeedbackVibrationMs","sleepFeedbackVibrationMax","sleepFeedbackMode","sleepFeedbackDelayMinutes","sleepFeedbackMaxCues","sleepFeedbackSoundMin","sleepFeedbackVibrationMin","sleepFeedbackSoundMsMax","sleepFeedbackVibrationMsMax","sleepFeedbackSoundRhythmPool","sleepFeedbackPauseOnScreen"];
+   "sleepFeedbackStartGain","sleepFeedbackSpeechBoost","sleepFeedbackMinimum","sleepFeedbackTriggerWindow","sleepFeedbackTriggerRise","sleepFeedbackRepeat","sleepFeedbackVibrate","sleepFeedbackSoundEnabled","sleepFeedbackSoundPool","sleepFeedbackVibrationPool","sleepFeedbackVibrationCompatibility","sleepFeedbackSoundRhythm","sleepFeedbackSoundMs","sleepFeedbackSoundMax","sleepFeedbackVibrationPattern","sleepFeedbackVibrationAmplitude","sleepFeedbackVibrationMs","sleepFeedbackVibrationMax","sleepFeedbackMode","sleepFeedbackDelayMinutes","sleepFeedbackMaxCues","sleepFeedbackSoundMin","sleepFeedbackVibrationMin","sleepFeedbackSoundMsMax","sleepFeedbackVibrationMsMax","sleepFeedbackSoundRhythmPool","sleepFeedbackPauseOnScreen"];
   let micActive=false,recordActive=false,feedbackActive=false;
   let selfState={},selfPending=false,selfTimer=0;
   const selfButtons=[...$("sleepSelfReport").querySelectorAll("[data-report]")];
@@ -1226,12 +1293,12 @@
    $("sleepConsoleArm").disabled=!recordActive;
    $("sleepDirectGainRow").hidden=true;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=false;
    $("sleepLadderLegend").textContent="反馈后仍持续打鼾才提高一档；连续60秒有效未检出则结束本轮。声音与振动分开记录。";
-   $("sleepConsoleConfig").textContent="录音自动开启 · 持续鼾声 · 最短间隔60秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
+   $("sleepConsoleConfig").textContent="录音自动开启 · 持续鼾声 · 最短间隔"+c.repeat+"秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
    const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound;
    const soundCap=Math.min(c.volume,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
    const gain=feedbackActive?nextDirectGain:c.startGain;
    $("sleepDirectMaterials").textContent="播报素材："+(c.soundEnabled?sound+"（音量上限 "+soundCap+"%）":"未启用声音")+"；振动："+(c.vibrate?"分档 · 上限 "+vibCap+"%":"关闭");
-   $("sleepConsoleNext").textContent=!c.soundEnabled&&!c.vibrate?"请至少开启一种反馈":gain===0||(c.soundEnabled&&soundCap===0)||(c.vibrate&&vibCap===0)?"该配置已被人工拒绝":"下次反馈"+(c.soundEnabled?" · 声音 "+Math.max(1,c.vibrate?Math.min(soundCap,Math.round(c.volume*c.startGain/100)):Math.round(soundCap*gain/100))+"%":"")+(c.vibrate?" · 振动 "+Math.max(1,Math.round(vibCap*gain/100))+"%":"")+(directLocked?" · 手动锁定":"");
+   $("sleepConsoleNext").textContent=!c.soundEnabled&&!c.vibrate?"请至少开启一种反馈":gain===0||(c.soundEnabled&&soundCap===0)||(c.vibrate&&vibCap===0)?"该配置已被人工拒绝":"下次反馈"+(c.soundEnabled?" · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%":"")+(c.vibrate?" · 振动 "+Math.max(1,Math.round(vibCap*gain/100))+"%":"")+(directLocked?" · 手动锁定":"");
    const root=$("sleepThresholdLadder");root.replaceChildren();
    for(const n of [...new Set([10,20,30,40,50,60,70,80,90,100,gain])].sort((a,b)=>a-b)){
     const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);
@@ -1245,7 +1312,7 @@
    sound:$("sleepFeedbackSound").value,
    volume:Number($("sleepFeedbackVolume").value),
    ai_curve_version:1,threshold:Number($("sleepFeedbackThreshold").value),
-   minimum:4,trigger_episodes:4,trigger_window_seconds:300,
+   minimum:Math.min(Number($("sleepFeedbackMinimum").value),Number($("sleepFeedbackTriggerWindow").value)),trigger_episodes:Math.min(Number($("sleepFeedbackMinimum").value),Number($("sleepFeedbackTriggerWindow").value)),trigger_rule_version:6,trigger_window_seconds:Number($("sleepFeedbackTriggerWindow").value),trigger_rise_db:Number($("sleepFeedbackTriggerRise").value),
    repeat:Number($("sleepFeedbackRepeat").value),decaySeconds:Number($("sleepFeedbackDecaySeconds").value),
    vibrate:$("sleepFeedbackVibrate").checked,
    soundEnabled:$("sleepFeedbackSoundEnabled").checked,
@@ -1264,8 +1331,8 @@
    $("sleepFeedbackVolumeText").textContent=cfg().volume+"%";
    $("sleepDreamHint").hidden=!cfg().sound.startsWith("dream_");
    $("sleepFeedbackThresholdText").textContent=cfg().threshold.toFixed(2);
-   $("sleepFeedbackMinimumText").textContent="60秒内20秒或连续15秒";
-   $("sleepFeedbackRepeatText").textContent="60 秒";
+   $("sleepFeedbackMinimumText").textContent=cfg().minimum+" 次";
+   $("sleepFeedbackRepeatText").textContent=cfg().repeat+" 秒";
    $("sleepFeedbackDecaySecondsText").textContent="60 秒有效未检出";
    $("sleepLiveSensitivity").value=Object.keys(sensitivity).find(k=>Math.abs(sensitivity[k].threshold-cfg().threshold)<.0001&&sensitivity[k].minimum===cfg().minimum)||"custom";
    $("sleepLivePresets").querySelectorAll("[data-sound]").forEach(b=>{const active=b.dataset.sound===cfg().sound;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
@@ -1369,9 +1436,10 @@
    if(evt.ai_enter!==undefined)$("sleepPulseScores").textContent="AI "+Number(evt.score||0).toFixed(3)+" / "+Number(evt.ai_enter).toFixed(2)+(evt.background_dbfs!==undefined?" · 背景 "+Number(evt.background_dbfs).toFixed(1)+" · 峰值RMS "+Number(evt.short_rms_dbfs).toFixed(1)+" dBFS":"")+(evt.qualified!==undefined?(evt.qualified?" · 已确认":" · 未确认"):"");
    if(evt.direct_next_gain!==undefined){const n=Number(evt.direct_next_gain),locked=!!evt.direct_gain_locked,extend=!!evt.direct_can_extend;if(nextDirectGain!==n||directLocked!==locked||directCanExtend!==extend){nextDirectGain=n;directLocked=locked;directCanExtend=extend;renderPlan();}}
    const hits=Number(evt.trigger_count)||0,sustained=Number(evt.sustained_seconds)||0;
-   const value="最近60秒 "+hits+"/20秒 · 连续 "+sustained+"/15秒";
+   const required=Number(evt.trigger_required)||cfg().minimum,window=Number(evt.trigger_window_seconds)||cfg().trigger_window_seconds;
+   const value="最近"+window+"秒 "+hits+"/"+required+"次";
    const node=$("sleepTriggerCount");
-   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=10,count=Math.min(10,Math.floor(Math.max(hits/20,sustained/15)*10));root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
+   if(node.textContent!==value){node.textContent=value;const root=$("sleepTriggerProgress"),need=10,count=Math.min(10,Math.floor(hits/required*10));root.replaceChildren();for(let i=0;i<need;i++){const cell=document.createElement("i");cell.className=i<count?"hit":"";root.append(cell);}}
   }
   function status(evt){
    const oldMic=micActive;
@@ -1445,7 +1513,7 @@
      $("sleepExperimentSummary").textContent=`今晚计划 ${e.nightCount||0} 次 · 累计计划 ${e.planned??e.trials} · 新记录输出完成 ${e.outputExecuted||0} / 失败 ${e.outputFailed||0} · 当前流程：安静 ${e.directStopped||0}、续鼾 ${e.directContinued||0}、无效 ${e.directIncomplete||0} · 人工上限 声${e.soundLimit}%/${e.soundDurationLimit}ms 震${e.vibrationLimit}%/${e.vibrationDurationLimit}ms · 最近 ${l.sound||"—"} ${l.volume||0}% / ${l.vibrationPattern||"—"} ${l.vibrationAmplitude||0}%`;}
    if(evt.settings&&typeof evt.settings==="object"&&
        !ids.includes(document.activeElement?.id)){
-    for(const k of ["sound","volume","threshold","minimum","repeat","decaySeconds","soundRhythm","soundMs","soundMax","vibrationMax","vibrationPattern","vibrationAmplitude","vibrationMs","mode","delayMinutes","maxCues","startGain","soundMin","vibrationMin","soundMsMax","vibrationMsMax"]){
+    for(const k of ["sound","volume","threshold","minimum","triggerWindow","triggerRise","repeat","decaySeconds","soundRhythm","soundMs","soundMax","vibrationMax","vibrationPattern","vibrationAmplitude","vibrationMs","mode","delayMinutes","maxCues","startGain","soundMin","vibrationMin","soundMsMax","vibrationMsMax"]){
      const id="sleepFeedback"+k[0].toUpperCase()+k.slice(1);
      if(evt.settings[k]!==undefined)$(id).value=String(evt.settings[k]);
     }

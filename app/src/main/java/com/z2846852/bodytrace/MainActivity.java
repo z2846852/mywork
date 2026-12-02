@@ -2639,6 +2639,27 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"mywork-feedback-experiments.jsonl"),7214);}
                 catch(Exception e){error("反馈实验导出失败："+safeMessage(e));}});
         }
+        @JavascriptInterface public String sleepReplayPreview(String raw) {
+            try{
+                JSONObject input=new JSONObject(raw);
+                JSONArray scores=input.getJSONArray("scores"), rms=input.getJSONArray("rms"), peaks=input.getJSONArray("shortRms");
+                int size=scores.length();
+                if(size>SnoreMetrics.MAX_SECONDS||rms.length()!=size||peaks.length()!=size)throw new IllegalArgumentException("曲线长度不一致");
+                int window=Math.max(5,Math.min(120,input.getInt("window"))), required=Math.max(1,Math.min(Math.min(30,window),input.getInt("count")));
+                int repeat=FeedbackPolicy.replayRepeat(Math.min(300,input.getInt("repeat")));
+                FeedbackPolicy.ReplayGate gate=new FeedbackPolicy.ReplayGate(window,required,input.getDouble("ai"),input.getDouble("rise"));
+                JSONArray markers=new JSONArray(), hits=new JSONArray(), limits=new JSONArray();
+                long last=-repeat;boolean previous=false;
+                for(int i=0;i<size;i++){
+                    boolean hit=gate.update(i,!scores.isNull(i)&&!rms.isNull(i)&&!peaks.isNull(i),scores.optDouble(i,Double.NaN),rms.optDouble(i,Double.NaN),peaks.optDouble(i,Double.NaN));
+                    if(hit&&!previous)hits.put(i);
+                    previous=hit;
+                    limits.put(Double.isFinite(gate.limit())?gate.limit():JSONObject.NULL);
+                    if(gate.ready()&&i-last>=repeat){markers.put(new JSONObject().put("second",i).put("count",gate.hits()));last=i;gate.consume();}
+                }
+                return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).toString();
+            }catch(Exception e){return "{\"error\":\"模拟失败，请重新分析录音\"}";}
+        }
         @JavascriptInterface public boolean sleepFeedbackSave(String raw) {
             try {
                 SnoreFeedbackController.Settings.save(MainActivity.this,raw);

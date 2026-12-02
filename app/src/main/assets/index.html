@@ -470,7 +470,7 @@ body.overview-muscle-open{overflow:hidden}
   </div>
   <div class="sleep-io-card sleep-console-head">
    <div class="sleep-io-heading"><strong id="sleepConsoleState">未开始实验</strong><label class="sleep-feedback-toggle" for="sleepFeedbackEnabled"><span id="sleepSpeakerBadge">反馈关闭</span><input type="checkbox" id="sleepFeedbackEnabled" aria-label="启用自动鼾声提示"></label></div>
-   <div class="sleep-console-count"><strong id="sleepTriggerCount">最近60秒 0/20秒 · 连续 0/15秒</strong><small>AI＋响度，持续鼾声才反馈</small></div>
+   <div class="sleep-console-count"><strong id="sleepTriggerCount">最近20秒 0/4次</strong><small>AI＋响度，同时达标的鼾声次数</small></div>
    <div class="sleep-count-progress" id="sleepTriggerProgress" aria-hidden="true"></div><p class="sub" id="sleepPulseScores">AI 得分双阈值 · 等待鼾声峰</p>
    <div class="sleep-console-next" id="sleepConsoleNext">等待开启反馈</div><p class="sub" id="sleepTriggerReason" role="status">自动反馈关闭</p>
    <p class="sub" id="sleepMediaVolume" role="status">系统媒体音量：等待读取</p><p class="sub sleep-live-message" id="sleepFeedbackInfo" role="status">先配置、开始录音，再开启自动反馈。</p>
@@ -602,7 +602,7 @@ body.overview-muscle-open{overflow:hidden}
      <select id="sleepFeedbackMode" hidden><option value="direct" selected>直接反馈</option></select><input id="sleepFeedbackDelayMinutes" type="hidden" value="0"><input id="sleepFeedbackPauseOnScreen" type="checkbox" hidden>
      <label>整晚次数上限（0=不设总次数上限） <input type="number" id="sleepFeedbackMaxCues" min="0" max="100" value="0"></label><label>首次反馈档位（占设定上限的百分比） <input type="number" id="sleepFeedbackStartGain" min="1" max="100" value="30"></label><label><input type="checkbox" id="sleepFeedbackSpeechBoost" checked>校正自录声音的过低幅度（已有人工音量限制时自动停用）</label><p class="sub">达到本轮强度上限仍有鼾声时不再加大或重复播放，记录未解决；连续60秒有效未检出鼾声后才允许下一轮。先清醒试听，确认系统媒体音量和实际响度。</p>
      <p class="sub">录音开始即自动开启，不延时，不因亮屏暂停。</p>
-   <details class="sleep-live-help" open><summary>检测参数 · 触发条件</summary><div class="sleep-live-options-row"><label for="sleepLiveSensitivity">灵敏度</label><select id="sleepLiveSensitivity" aria-label="灵敏度预设"><option value="high">高</option><option value="normal" selected>标准</option><option value="low">低</option><option value="custom">自定义</option></select></div><div class="sleep-live-control-grid"><div><div class="sleep-feedback-label"><label for="sleepFeedbackThreshold">AI 得分阈值</label><strong id="sleepFeedbackThresholdText">0.50</strong></div><input id="sleepFeedbackThreshold" type="range" min="0.01" max="0.80" step="0.01" value="0.50"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackMinimum">持续鼾声门槛</label><strong id="sleepFeedbackMinimumText">60秒内20秒或连续15秒</strong></div><input id="sleepFeedbackMinimum" type="hidden" value="4"><p class="sub">响度高于背景6 dB（初始工程参数，待回放验证）</p></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackRepeat">最短反馈间隔</label><strong id="sleepFeedbackRepeatText">60 秒</strong></div><input id="sleepFeedbackRepeat" type="hidden" value="60"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackDecaySeconds">结束本轮</label><strong id="sleepFeedbackDecaySecondsText">60 秒有效未检出</strong></div><input id="sleepFeedbackDecaySeconds" type="hidden" value="20"></div></div></details>
+   <details class="sleep-live-help" open><summary>检测参数 · 触发条件</summary><div class="sleep-live-options-row"><label for="sleepLiveSensitivity">灵敏度</label><select id="sleepLiveSensitivity" aria-label="灵敏度预设"><option value="high">高</option><option value="normal" selected>标准</option><option value="low">低</option><option value="custom">自定义</option></select></div><div class="sleep-live-control-grid"><div><div class="sleep-feedback-label"><label for="sleepFeedbackThreshold">AI 得分阈值</label><strong id="sleepFeedbackThresholdText">0.50</strong></div><input id="sleepFeedbackThreshold" type="range" min="0.01" max="0.80" step="0.01" value="0.50"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackMinimum">有效鼾声次数</label><strong id="sleepFeedbackMinimumText">4 次</strong></div><input id="sleepFeedbackMinimum" type="range" min="1" max="30" value="4"><label for="sleepFeedbackTriggerWindow">检测窗口（秒）</label><input id="sleepFeedbackTriggerWindow" type="number" min="5" max="120" value="20"><label for="sleepFeedbackTriggerRise">高于背景（dB）</label><input id="sleepFeedbackTriggerRise" type="number" min="0" max="30" step="1" value="6"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackRepeat">最短反馈间隔</label><strong id="sleepFeedbackRepeatText">60 秒</strong></div><input id="sleepFeedbackRepeat" type="number" min="15" max="300" value="60"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackDecaySeconds">结束本轮</label><strong id="sleepFeedbackDecaySecondsText">60 秒有效未检出</strong></div><input id="sleepFeedbackDecaySeconds" type="hidden" value="20"></div></div></details>
 
    <details class="sleep-live-help"><summary>历史反馈 · 音量限制</summary>
       <p id="sleepExperimentSummary" class="sub">尚无长期实验</p><p class="sub" id="sleepExperimentChannels"></p><details class="sleep-live-help"><summary>已记录的素材与历史方案</summary><div id="sleepExperimentTypes"></div><div class="sleep-live-events" id="sleepExperimentCandidates"></div></details>
@@ -790,6 +790,22 @@ body.overview-muscle-open{overflow:hidden}
      <input type="checkbox" id="sleepSkipQuiet"><span>跳过安静段</span>
     </label>
     <p id="sleepPlaybackStatus" class="sub" role="status"></p>
+   </div>
+   <div id="sleepReplayPanel" class="sleep-recorded-feedback" hidden>
+    <strong>触发模拟 · 历史录音</strong>
+    <div class="sleep-live-control-grid">
+     <label>窗口（秒）<input id="sleepReplayWindow" type="number" min="5" max="120" value="20"></label>
+     <label>次数<input id="sleepReplayCount" type="number" min="1" max="30" value="4"></label>
+     <label>AI 阈值<input id="sleepReplayAI" type="number" min=".01" max=".8" step=".01" value=".50"></label>
+     <label>高于背景（dB）<input id="sleepReplayRise" type="number" min="0" max="30" step="1" value="6"></label>
+     <label>提醒间隔（秒）<input id="sleepReplayRepeat" type="number" min="15" max="300" value="60"></label>
+    </div>
+    <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
+    <p class="sub" id="sleepReplaySummary"></p>
+    <div class="actions"><button type="button" id="sleepReplayAll" class="secondary mini">整晚</button><button type="button" id="sleepReplayPrev" class="secondary mini">上一分钟</button><button type="button" id="sleepReplayNext" class="secondary mini">下一分钟</button></div>
+    <canvas id="sleepReplayCanvas" height="230" style="width:100%;display:block;touch-action:pan-y" aria-label="AI与响度双曲线、实际及模拟播报"></canvas>
+    <p class="sub">紫色：实际播报 · 绿色：模拟播报 · 虚线：阈值。点击曲线放大，点击列表定位回听。</p>
+    <div id="sleepReplayList"></div>
    </div>
    <div id="sleepRecordedFeedback" class="sleep-recorded-feedback" hidden>
     <div class="sleep-recorded-feedback-head"><strong>录音反馈记录</strong><button type="button" class="secondary mini" id="sleepFeedbackSessionExport">复制 JSON</button></div>
