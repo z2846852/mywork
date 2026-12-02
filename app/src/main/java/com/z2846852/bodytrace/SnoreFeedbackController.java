@@ -28,7 +28,7 @@ final class SnoreFeedbackController {
         int decaySeconds = AiSnoreCounter.DEFAULT_DECAY_SECONDS;
         boolean vibrate = false, soundEnabled = true, vibrationCompatibility=false;
         int vibrationAmplitude=30, vibrationMs=500, soundMs=0;
-        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=5000, vibrationMsMax=1000, maxCues=0, delayMinutes=0;
+        int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=15000, vibrationMsMax=1000, maxCues=0, delayMinutes=0;
         int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1;
         boolean speechBoost=true;
         String appVersion="",triggerPath="";
@@ -61,12 +61,12 @@ final class SnoreFeedbackController {
             s.soundEnabled=json.optBoolean("soundEnabled",!s.vibrate);
             s.vibrationAmplitude=clamp(json.optInt("vibrationAmplitude",30),1,100);
             s.vibrationMs=clamp(json.optInt("vibrationMs",500),100,2000);
-            s.soundMs=clamp(json.optInt("soundMs",0),0,5000);
+            s.soundMs=clamp(json.optInt("soundMs",0),0,15000);
             s.soundMax=clamp(json.optInt("soundMax",40),1,100);
             s.vibrationMax=clamp(json.optInt("vibrationMax",40),1,100);
             s.soundMin=clamp(json.optInt("soundMin",5),1,s.soundMax);
             s.vibrationMin=clamp(json.optInt("vibrationMin",5),1,s.vibrationMax);
-            s.soundMsMax=clamp(json.optInt("soundMsMax",5000),150,5000);
+            s.soundMsMax=clamp(json.optInt("soundMsMax",15000),150,15000);
             s.vibrationMsMax=clamp(json.optInt("vibrationMsMax",1000),100,2000);
             s.pauseOnScreen=json.optBoolean("pauseOnScreen",true);
             s.maxCues=FeedbackPolicy.directNightLimit(json.optInt("feedback_policy_version",0),json.optInt("maxCues",0));

@@ -36,7 +36,7 @@ final class FeedbackExperiment {
             .put("soundLimit",p.getInt("soundLimit",100)).put("vibrationLimit",p.getInt("vibrationLimit",100))
             .put("last",new JSONObject(p.getString("last","{}"))).put("excluded",excluded(p))
             .put("channels",channels(p)).put("nightCount",nightCount(p))
-            .put("soundDurationLimit",p.getInt("soundDurationLimit",5000)).put("vibrationDurationLimit",p.getInt("vibrationDurationLimit",2000))
+            .put("soundDurationLimit",p.getInt("soundDurationLimit",15000)).put("vibrationDurationLimit",p.getInt("vibrationDurationLimit",2000))
             .put("types",types(p)).put("candidates",candidates(p)).put("vibration_threshold",thresholdSummary(p)).put("self_report",reportStatus(c)).put("recent_trials",dashboardTrials(p));
     }
     // A bounded nightly read model for the live dashboard; JSONL remains the full audit log.
@@ -179,7 +179,7 @@ final class FeedbackExperiment {
     }
     private static boolean allowed(SharedPreferences p,JSONObject x){
         boolean a=x.optBoolean("soundEnabled"),b=x.optBoolean("vibrate");
-        return !(a&&(p.getBoolean("deny_sound_"+x.optString("sound"),false)||p.getBoolean("deny_rhythm_"+x.optString("soundRhythm"),false)||x.optInt("volume")>p.getInt("soundLimit",100)||x.optInt("actualSoundMs")>p.getInt("soundDurationLimit",5000))
+        return !(a&&(p.getBoolean("deny_sound_"+x.optString("sound"),false)||p.getBoolean("deny_rhythm_"+x.optString("soundRhythm"),false)||x.optInt("volume")>p.getInt("soundLimit",100)||x.optInt("actualSoundMs")>p.getInt("soundDurationLimit",15000))
             ||b&&(p.getBoolean("deny_vib_"+x.optString("vibrationPattern"),false)||x.optInt("vibrationAmplitude")>p.getInt("vibrationLimit",100)||x.optInt("actualVibrationMs")>p.getInt("vibrationDurationLimit",2000))
             ||p.getBoolean("deny_pair_"+key(x),false));
     }
@@ -226,7 +226,7 @@ final class FeedbackExperiment {
         else if("soundType".equals(scope)&&e.optBoolean("soundEnabled"))edit.putBoolean("deny_sound_"+e.optString("sound"),true);
         else if("vibrationType".equals(scope)&&e.optBoolean("vibrate"))edit.putBoolean("deny_vib_"+e.optString("vibrationPattern"),true);
         else if("soundRhythm".equals(scope)&&e.optBoolean("soundEnabled"))edit.putBoolean("deny_rhythm_"+e.optString("soundRhythm"),true);
-        else if("soundDuration".equals(scope)&&e.optBoolean("soundEnabled")&&e.optInt("actualSoundMs")>0)edit.putInt("soundDurationLimit",FeedbackPolicy.lowerLimit(p.getInt("soundDurationLimit",5000),e.optInt("actualSoundMs")));
+        else if("soundDuration".equals(scope)&&e.optBoolean("soundEnabled")&&e.optInt("actualSoundMs")>0)edit.putInt("soundDurationLimit",FeedbackPolicy.lowerLimit(p.getInt("soundDurationLimit",15000),e.optInt("actualSoundMs")));
         else if("vibrationDuration".equals(scope)&&e.optBoolean("vibrate")&&e.optInt("actualVibrationMs")>0)edit.putInt("vibrationDurationLimit",FeedbackPolicy.lowerLimit(p.getInt("vibrationDurationLimit",2000),e.optInt("actualVibrationMs")));
         else if("mixed".equals(scope))edit.putBoolean("deny_pair_"+key(e),true);
         else if("acceptable".equals(scope)){
@@ -331,7 +331,7 @@ final class FeedbackExperiment {
     synchronized boolean enforceLimits(SnoreFeedbackController.Settings x)throws Exception{
         int soundCap=prefs.getInt("soundLimit",100);
         int vibCap=Math.min(x.vibrationMax,prefs.getInt("vibrationLimit",100));
-        x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",5000));
+        x.soundMsMax=Math.min(x.soundMsMax,prefs.getInt("soundDurationLimit",15000));
         x.vibrationMsMax=Math.min(x.vibrationMsMax,prefs.getInt("vibrationDurationLimit",2000));
         if(x.soundEnabled){
             if(soundCap<1||x.soundMsMax<150||prefs.getBoolean("deny_sound_"+x.sound,false)||prefs.getBoolean("deny_rhythm_"+x.soundRhythm,false))return false;

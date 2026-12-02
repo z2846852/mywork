@@ -34,7 +34,7 @@ final class CueLibrary {
     static void validate(File target)throws Exception{
         MediaMetadataRetriever m=new MediaMetadataRetriever();
         try{m.setDataSource(target.getAbsolutePath());long ms=Long.parseLong(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-            if(ms<150||ms>5200||!"yes".equals(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("请选择0.15～5秒的音频");
+            if(ms<150||ms>15200||!"yes".equals(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("请选择0.15～15秒的音频");
         }finally{m.release();}
     }
     private static short[] decode(File target)throws Exception{

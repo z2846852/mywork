@@ -60,7 +60,7 @@ public final class SleepRecorderService extends Service {
     private static volatile String triggerReason="自动反馈关闭";
     private static final FeedbackPolicy.DirectGainState directGainState=new FeedbackPolicy.DirectGainState();
     static void directOutcome(String id,String result,int valid,int hits){
-        directGainState.outcome(feedbackStartedMs,id,result,valid,hits);
+        directGainState.outcome(feedbackStartedMs,id,result,valid,hits,true);
     }
     static boolean isCurrentDirectTrial(String id){return feedbackEnabled&&directGainState.matches(feedbackStartedMs,id);}
     static int reportDirectGain(String id,String action){
@@ -495,7 +495,7 @@ public final class SleepRecorderService extends Service {
                 SnoreFeedbackController.Settings settings=SnoreFeedbackController.Settings.load(this);
                 PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
                 boolean screenOn=power!=null&&power.isInteractive();
-                String profile="v5:"+FeedbackExperiment.directProfile(settings);
+                String profile="v6:"+FeedbackExperiment.directProfile(settings);
                 String diagnosticSession=currentId;
                 long arm=feedbackStartedMs;
                 boolean armed=feedbackEnabled&&!diagnosticSession.isEmpty();
@@ -516,7 +516,7 @@ public final class SleepRecorderService extends Service {
                 boolean loud=Double.isFinite(sustainedGate.limit())&&feature[1]>=sustainedGate.limit();
                 observeNight(this,diagnosticSession,block.second,score,uncertain,armed,settings,triggerValid,qualified);
                 snoreTrigger.update(block.second,triggerValid,qualified?1.0:0.0,settings.threshold,settings.decaySeconds);
-                snoreTriggerCount=sustainedGate.hits();snoreSustainedSeconds=sustainedGate.continuous();snoreEnvelopeCount=envelopeTrigger.peaks();
+                snoreTriggerCount=sustainedGate.hits();snoreSustainedSeconds=sustainedGate.continuous();snoreEnvelopeCount=sustainedGate.hits();
                 if(!diagnosticSession.isEmpty()&&triggerValid&&snoreTrigger.confirmedInSecond(block.second)>0)
                     trialRecordingEvent(this,diagnosticSession,"snore_detected",score,null,block.second,0);
                 if(armed&&directGainState.observeQuiet(block.second,triggerValid,qualified)){
@@ -572,12 +572,12 @@ public final class SleepRecorderService extends Service {
                     selected.directRepeats=1;
                     selected.triggerPath=triggerPath;
                     selected.triggerSustainedSeconds=snoreSustainedSeconds;
-                    selected.triggerPeakCount=envelopeTrigger.count();
+                    selected.triggerPeakCount=sustainedGate.hits();
                     selected.triggerQualifiedSeconds=snoreTriggerCount;
                     int soundCap=FeedbackPolicy.directSoundCap(settings.volume,FeedbackExperiment.prefs(this).getInt("soundLimit",100));
                     int vibrationCap=Math.min(Math.min(settings.vibrationAmplitude,settings.vibrationMax),FeedbackExperiment.prefs(this).getInt("vibrationLimit",100));
                     if(selected.soundEnabled&&soundCap<=0||selected.vibrate&&vibrationCap<=0){triggerReason="已达人工强度限制";replaceTriggerDiagnostic(diagnosticSession,diagnosticReason,"user_amplitude_limit");sendFeedbackStatus();continue;}
-                    // When vibration is enabled, grade vibration first; sound stays at the configured starting level.
+                    // Sound and vibration both follow the current gain, within their configured caps.
                     selected.volume=selected.soundEnabled?FeedbackPolicy.scaleGain(soundCap,selected.directGainPercent):settings.volume;
                     selected.vibrationAmplitude=selected.vibrate?FeedbackPolicy.scaleGain(vibrationCap,selected.directGainPercent):settings.vibrationAmplitude;
                      selected.speechBoost=settings.speechBoost&&FeedbackExperiment.prefs(this).getInt("soundLimit",100)==100&&FeedbackExperiment.prefs(this).getInt("direct_cap_"+profile,100)==100;

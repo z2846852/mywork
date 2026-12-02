@@ -90,7 +90,8 @@ final class FeedbackPolicy {
             if(!ok){awaiting=false;followup=false;if(!rejected&&!locked){next=manual?next:played;blocked=false;}}
             // Playback completion is not evidence for increasing intensity.
         }
-        synchronized void outcome(long arm,String id,String result,int valid,int hits){
+        synchronized void outcome(long arm,String id,String result,int valid,int hits){outcome(arm,id,result,valid,hits,false);}
+        synchronized void outcome(long arm,String id,String result,int valid,int hits,boolean replayConfirmed){
             if(!matches(arm,id)||!awaiting)return;
             awaiting=false;
             if(rejected){blocked=true;return;}
@@ -98,7 +99,7 @@ final class FeedbackPolicy {
             if("stopped".equals(result)&&valid>=SustainedSnoreGate.QUIET&&hits==0){
                 seed=Math.min(ceiling,(locked||manual)?next:played);resetBout();return;
             }
-            if("continued".equals(result)&&valid>=1&&hits>=1){
+            if("continued".equals(result)&&(replayConfirmed?valid>=1&&hits>=1:valid>=30&&hits>=15)){
                 if(locked){blocked=true;return;}
                 // Fresh sustained evidence permits another cue at the ceiling, never above it.
                 next=manual?Math.min(ceiling,next):sweep?Math.min(ceiling,played+10):ceiling;

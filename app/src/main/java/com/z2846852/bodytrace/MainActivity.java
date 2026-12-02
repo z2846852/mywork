@@ -838,8 +838,8 @@ public final class MainActivity extends Activity {
             cueRecorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
             cueRecorder.setAudioSamplingRate(44100);cueRecorder.setAudioEncodingBitRate(64000);
             cueRecorder.setOutputFile(cueTemp.getAbsolutePath());cueRecorder.prepare();cueRecorder.start();
-            cueStarted=android.os.SystemClock.elapsedRealtime();sleepHandler.postDelayed(cueAutoStop,4900);
-            cueRecordStatus(true,"录音中，点击停止；最长约5秒");
+            cueStarted=android.os.SystemClock.elapsedRealtime();sleepHandler.postDelayed(cueAutoStop,14900);
+            cueRecordStatus(true,"录音中，点击停止；最长约15秒");
         }catch(Exception e){stopCueRecord(false);error("提示录音启动失败："+safeMessage(e));}
     }
     private void stopCueRecord(boolean save){

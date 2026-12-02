@@ -2,7 +2,7 @@ package com.z2846852.bodytrace;
 import java.util.Arrays;
 /** Bounded speech/tone processing; no device volume changes. */
 final class CuePcm {
-    static final int RATE=22050, MAX=RATE*5;
+    static final int RATE=22050, MAX=RATE*15;
     private CuePcm(){}
     static short[] normalize(short[] input){
         if(input.length==0)throw new IllegalArgumentException("empty cue");

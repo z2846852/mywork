@@ -251,6 +251,28 @@ public final class FeedbackPolicyTest {
         check(FeedbackPolicy.requestedOutputComplete(true,false,true,false)&&FeedbackPolicy.requestedOutputComplete(false,true,false,true),"independent sound and vibration completion");
         check(!FeedbackPolicy.requestedOutputComplete(true,true,false,true)&&!FeedbackPolicy.requestedOutputComplete(true,true,true,false),"partial mixed cue must not escalate");
         check(FeedbackPolicy.requestedOutputComplete(true,true,true,true)&&!FeedbackPolicy.requestedOutputComplete(false,false,false,false),"all requested channels must complete");
+        FeedbackPolicy.ReplayGate replay6=new FeedbackPolicy.ReplayGate(20,4,.6,6);
+        replay6.update(0,true,.01,-60,-60);
+        for(int i=1;i<=13;i++){
+            boolean positive=i%4==1;
+            replay6.update(i,true,positive?.8:.1,-60,positive?-40:-60);
+            check(replay6.ready()==(i==13),"V6 four separate events in 20s, second "+i);
+        }
+        replay6.consume();
+        check(!replay6.ready(),"V6 consume");
+        replay6.update(14,true,.9,-60,-40);
+        check(replay6.hits()==0,"V6 continuous event not counted twice");
+        replay6.update(15,true,.2,-60,-30);
+        replay6.update(16,true,.9,-60,-58);
+        check(replay6.hits()==0,"V6 both AI and loudness required");
+        replay6.update(17,false,.9,-60,-30);
+        check(!replay6.ready(),"V6 missing input clears evidence");
+        FeedbackPolicy.ResponseObservation response6=new FeedbackPolicy.ResponseObservation();
+        response6.configure(20,4);
+        for(int i=0;i<13;i++){
+            String outcome=response6.accept(i,true,i%4==0,i*1000L,0);
+            check(i==12?"continued".equals(outcome):outcome==null,"V6 response uses same event gate");
+        }
         System.out.println("FeedbackPolicy checks passed");
     }
 }
