@@ -457,7 +457,7 @@ const confirmationRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerci
 removeFrom(confirmationRow).onclick();
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.getConfig().custom.length,0);
 assert.ok(!selectIds().includes(newId));
-catalogContext.window.BodyTraceExerciseCatalog.apply({custom:[{id:"custom_bicepcurl",label:"肱二头肌",region:"其他"},{id:"custom_unknownx",label:"旧动作",region:"其他"}],hidden:[],overrides:[{id:"row",label:"修改划船",region:"肩"}]});
+catalogContext.window.BodyTraceExerciseCatalog.apply({custom:[{id:"custom_bicepcurl",label:"肱二举",region:"其他"},{id:"custom_unknownx",label:"旧动作",region:"其他"}],hidden:[],overrides:[{id:"row",label:"修改划船",region:"肩"}]});
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("custom_bicepcurl"),"肩");
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("row"),"肩");
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.label("row"),"修改划船");

@@ -1395,7 +1395,7 @@ function primaryRegionForRow(row){
  if(majorRegions.includes(stored))return stored;
  if(majorRegions.includes(catalog))return catalog;
  const label=(typeof exerciseLabels!=="undefined"?exerciseLabels[row.exercise_id]:"")||row.exercise||row.exercise_id||"";
- return /肱二头|二头肌|二頭肌|biceps?|arm curl/i.test(label)?"肩":"";
+ return /肱二|二头肌|二頭肌|biceps?|arm curl/i.test(label)?"肩":"";
 }
 // Convert authoritative JSON v2 into a stable UI model. No CSV conversion.
 const exerciseLabels={

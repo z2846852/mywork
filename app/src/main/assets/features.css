@@ -463,8 +463,8 @@
 .exercise-manager h3{font-size:15px;margin:0}
 .exercise-manager .primary{margin-top:10px;padding:12px}
 .exercise-manage-list{display:flex;flex-direction:column;gap:5px;margin-top:17px;max-height:410px;overflow:auto}
-.exercise-manage-item{display:flex;align-items:center;justify-content:space-between;
- min-height:47px;gap:6px;border-bottom:1px solid #2e5042;padding:8px 2px}
+.exercise-manage-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+ flex:0 0 auto;min-height:47px;min-width:0;gap:6px;border-bottom:1px solid #2e5042;padding:8px 2px}
 .exercise-manage-name{font-size:12px;line-height:1.55;overflow-wrap:anywhere;flex:1;min-width:0}
 .exercise-manage-name.muted{opacity:.55}
 .exercise-manage-controls{display:flex;gap:5px;flex-shrink:0}
@@ -2339,4 +2339,10 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepReplayLegend[hidden]{display:none!important} #sleepReplayLegend{display:inline;line-height:1.5} #sleepReplayControls #sleepReplayView{min-width:0;flex:1;min-height:28px;padding:3px 6px;font-size:11px}
 
 .exercise-inline-edit{font-size:11px;padding:3px 8px;min-height:24px}
-.exercise-manage-editing{flex-wrap:wrap}.exercise-edit-form{display:grid;grid-template-columns:minmax(0,1fr) 64px auto auto;gap:5px;width:100%;align-items:center}.exercise-edit-form input,.exercise-edit-form select{min-width:0;width:100%;font-size:12px;padding:7px 5px}.exercise-edit-form .mini{margin:0;padding:7px 8px;font-size:11px}
+/* An expanded item must own its entire height: the scroll list cannot shrink it. */
+.exercise-manage-item.exercise-manage-editing{row-gap:8px}
+.exercise-edit-form{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,38%);gap:8px;width:100%;min-width:0;align-items:stretch;padding:8px;border:1px solid #426c5c;border-radius:10px;background:#10251f}
+.exercise-edit-form input,.exercise-edit-form select{min-width:0;width:100%;min-height:42px;font-size:14px;padding:8px}
+.exercise-manager .exercise-edit-form .mini{width:100%;min-height:40px;margin:0;padding:8px;font-size:13px}
+.exercise-manage-controls .mini{white-space:nowrap}
+

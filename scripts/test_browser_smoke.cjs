@@ -48,6 +48,45 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("exercise-editor-touch",async()=>{
+   await page.locator('.tabs button[data-page="record"]').click();
+   await page.evaluate(()=>{
+    window.BodyTraceNative.saveCatalog=raw=>window.__catalogSaved=JSON.parse(raw);
+    window.BodyTraceExerciseCatalog.apply({schema_version:1,custom:[{id:"custom_legacyfixture",label:"旧动作",region:"其他"}],hidden:[]});
+    document.getElementById("recordAdvancedTools").open=true;
+   });
+   await page.locator("#manageExercises").click();
+   const item=page.locator('.exercise-manage-item[data-exercise-id="custom_legacyfixture"]');
+   await item.getByRole("button",{name:"编辑",exact:true}).click();
+   const form=item.locator(".exercise-edit-form");
+   for(const width of [320,360,390]){
+    await page.setViewportSize({width,height:844});
+    await form.scrollIntoViewIfNeeded();
+    const geometry=await item.evaluate(row=>{
+     const edit=row.querySelector(".exercise-edit-form"),next=row.nextElementSibling;
+     const r=row.getBoundingClientRect(),f=edit.getBoundingClientRect(),n=next.getBoundingClientRect();
+     const kids=Array.from(edit.children,x=>{const b=x.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom};});
+     return {r:{left:r.left,right:r.right,bottom:r.bottom},f:{left:f.left,right:f.right,bottom:f.bottom},nextTop:n.top,kids};
+    });
+    assert.ok(geometry.f.bottom<=geometry.nextTop+0.5,"Expanded editor overlaps next action");
+    assert.ok(geometry.f.bottom<=geometry.r.bottom+0.5,"Editor exceeds its own row");
+    for(const k of geometry.kids)assert.ok(k.left>=geometry.f.left-0.5&&k.right<=geometry.f.right+0.5,"Control exceeds editor width");
+    assert.ok(geometry.kids[2].top>=geometry.kids[0].bottom,"Save must occupy its own row");
+    await form.getByRole("textbox",{name:"动作名称"}).fill("肱二弯举");
+    await form.getByRole("combobox",{name:"训练部位"}).selectOption("肩");
+    await page.evaluate(()=>window.BodyTraceExerciseCatalog.refresh(state.rows));
+    assert.equal(await form.getByRole("textbox",{name:"动作名称"}).inputValue(),"肱二弯举");
+    assert.equal(await form.getByRole("combobox",{name:"训练部位"}).inputValue(),"肩");
+   }
+   await form.getByRole("button",{name:"保存",exact:true}).click();
+   assert.equal(await page.evaluate(()=>window.__catalogSaved.custom.find(a=>a.id==="custom_legacyfixture").region),"肩");
+   assert.equal(await item.locator(".exercise-edit-form").count(),0);
+   assert.match(await item.locator(".exercise-manage-name").innerText(),/肩.*肱二弯举/);
+   await item.getByRole("button",{name:"编辑",exact:true}).click();
+   await item.locator(".exercise-edit-form").getByRole("button",{name:"取消",exact:true}).click();
+   assert.equal(await item.locator(".exercise-edit-form").count(),0);
+   await page.setViewportSize({width:390,height:844});
+  });
  }catch(err){results.push({page:"runner",status:"fail",message:String(err)});}
  finally{
   if(browser)await browser.close();

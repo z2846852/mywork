@@ -1515,7 +1515,7 @@ public final class MainActivity extends Activity {
     }
     private static String migrateExerciseRegion(String label,String region) {
         if (!majorExerciseRegion(region) && java.util.regex.Pattern.compile(
-                "肱二头|二头肌|二頭肌|biceps?|arm curl", java.util.regex.Pattern.CASE_INSENSITIVE)
+                "肱二|二头肌|二頭肌|biceps?|arm curl", java.util.regex.Pattern.CASE_INSENSITIVE)
                 .matcher(label).find()) return "肩";
         return region;
     }

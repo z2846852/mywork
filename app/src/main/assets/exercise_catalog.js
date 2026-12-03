@@ -7,7 +7,7 @@
  const $=id=>document.getElementById(id);
  const groups=["胸","肩","背","腿"];
  const overviewGroup=region=>["胸","肩","背","腿"].includes(region)?region:"";
- const classify=(label,region)=>overviewGroup(region)||(/肱二头|二头肌|二頭肌|biceps?|arm curl/i.test(label)?"肩":"");
+ const classify=(label,region)=>overviewGroup(region)||(/肱二|二头肌|二頭肌|biceps?|arm curl/i.test(label)?"肩":"");
  const defaults=Object.entries(exerciseLabels).map(([id,label],position)=>({
   id,label,region:exerciseRegionById[id]||"其他",builtin:true,position
  }));
@@ -136,9 +136,12 @@ function commit(){
    toast("动作列表已更新，但当前 APK 不支持持久保存",true);
   }
  }
- function renderManager(){
+ function renderManager(force=false){
   const target=$("exerciseManageList");
   if(!target)return;
+  // A native catalog/data refresh must not replace the live editor (including
+  // an Android native select popup). Explicit user actions may rebuild it.
+  if(!force&&editingId&&target.querySelector?.(".exercise-edit-form"))return;
   target.replaceChildren();
   const hidden=new Set(config.hidden);
   for(const entry of allActions().sort((a,b)=>{
@@ -158,11 +161,11 @@ function commit(){
    visibility.onclick=()=>{
     const current=new Set(config.hidden);
     if(current.has(entry.id))current.delete(entry.id);else current.add(entry.id);
-    config.hidden=[...current];deleteConfirmId="";commit();
+    config.hidden=[...current];deleteConfirmId="";editingId="";commit();
    };
    const edit=document.createElement("button");
    edit.type="button";edit.className="mini secondary";edit.textContent="编辑";
-   edit.onclick=()=>{editingId=entry.id;deleteConfirmId="";renderManager();};
+   edit.onclick=()=>{editingId=entry.id;deleteConfirmId="";renderManager(true);};
    controls.append(edit,visibility);
    if(!entry.builtin){
     const remove=document.createElement("button");
@@ -170,11 +173,11 @@ function commit(){
     remove.textContent=deleteConfirmId===entry.id?"确认删除":"删除";
     remove.onclick=()=>{
      if(deleteConfirmId!==entry.id){
-      deleteConfirmId=entry.id;renderManager();return;
+      deleteConfirmId=entry.id;editingId="";renderManager(true);return;
      }
      config.custom=config.custom.filter(item=>item.id!==entry.id);
      config.hidden=config.hidden.filter(id=>id!==entry.id);
-     deleteConfirmId="";
+     deleteConfirmId="";editingId="";
      commit();
     };
     controls.append(remove);
@@ -228,7 +231,7 @@ $("recordSortMode").addEventListener("change",e=>{
  function openManager(focusAdd){
   $("exerciseManager").hidden=false;
   deleteConfirmId="";
-  renderManager();
+  renderManager(true);
   if(focusAdd){
    const chosen=$("recordGroup").value;
    if(groups.includes(chosen))$("customActionRegion").value=chosen;
@@ -244,8 +247,8 @@ $("recordSortMode").addEventListener("change",e=>{
    }
   }
  }
- $("quickAddExercise").onclick=()=>openManager(true);
- $("manageExercises").onclick=()=>openManager(false);
+ $("quickAddExercise").onclick=()=>{editingId="";openManager(true);};
+ $("manageExercises").onclick=()=>{editingId="";openManager(false);};
  const editCurrent=$("editCurrentExercise");
  if(editCurrent)editCurrent.onclick=()=>{
   const advanced=$("recordAdvancedTools");if(advanced)advanced.open=true;
