@@ -23,7 +23,7 @@
     </queries>
     <application
         android:name=".BodyTraceApp"
-        android:label="Better"
+        android:label="MyWork"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

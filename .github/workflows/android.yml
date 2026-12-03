@@ -1,4 +1,4 @@
-name: Build BodyTrace Android APK (fast)
+name: Build MyWork Android APK (fast)
 on:
   push:
     branches: [main]
@@ -174,6 +174,8 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging \
             app/build/outputs/apk/release/app-release.apk | head -n 3
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk > apk-badging.txt
+          grep -Fx "application-label:\'MyWork\'" apk-badging.txt
           cp app/build/outputs/apk/release/app-release.apk BodyTrace-release.apk
       - name: Verify signed APK embeds real offline IPA audio
         run: |
@@ -181,6 +183,8 @@ jobs:
           import zipfile
           with zipfile.ZipFile("BodyTrace-release.apk") as apk:
               names=set(apk.namelist())
+              index=apk.read("assets/index.html").decode("utf-8")
+              assert "<title>MyWork</title>" in index and 'class="quick-head-intro">MyWork<' in index, "Incorrect MyWork UI branding"
               required={"s.mp3","th.mp3","i.mp3","ng.mp3",
                         "retroflex_sh.ogg","central_i.ogg"}
               assert all("assets/ipa_audio/"+x in names for x in required), (
@@ -213,7 +217,7 @@ jobs:
             --version "$GITHUB_RUN_NUMBER" --output release-updates --max-versions 10
       - uses: actions/upload-artifact@v4
         with:
-          name: BodyTrace-Stable-Release-APK
+          name: MyWork-Stable-Release-APK
           path: BodyTrace-release.apk
           if-no-files-found: error
       - name: Publish permanent-signature APK
@@ -254,12 +258,12 @@ jobs:
             echo "安装资源：签名 APK、可选界面小包，以及旧版本的直接差分补丁。"
           } > release-notes.md
           gh release create "$tag" \
-            "BodyTrace-release.apk#Fixed-signature Android APK" \
+            "BodyTrace-release.apk#MyWork Android APK" \
             "BodyTrace-ui.zip#Optional small UI-only update" \
             "release-updates/BodyTrace-updates.json#Cross-version APK delta manifest" \
             "${patch_assets[@]}" \
             --target "$GITHUB_SHA" \
-            --title "Better $tag (Release)" \
+            --title "MyWork $tag (Release)" \
             --notes-file release-notes.md \
             --latest
           echo "https://github.com/$GH_REPO/releases/latest/download/BodyTrace-release.apk"

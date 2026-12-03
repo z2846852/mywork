@@ -1,4 +1,4 @@
-# Better
+# MyWork
 
 ## My Kit 公共 SDK 与固定签名（开发必读）
 
@@ -12,7 +12,7 @@
 
 > **统一开发与 CI/CD 约定：** `main` 是正式集成和发行分支。按 [AGENTS.md](AGENTS.md) 与 My Kit 风险分流：低风险直提、复杂或高风险 PR、多阶段 Issue 跟踪。用户明确要求与分支保护优先。快速 APK、独立完整回归、签名和数据约束保持不变。
 
-原名 MyWork / 体迹（BodyTrace）。仅更新显示名称，保留原 Android 包名、签名、仓库与升级文件名，兼容既有数据和差分升级。
+产品统一命名为 MyWork（历史名称 Better / 体迹 BodyTrace）。Android 桌面名称、首页、通知、Release 标题及 Actions APK artifact 均使用 MyWork。保留原 Android 包名、签名、仓库与 BodyTrace 升级文件名（旧版客户端依赖），兼容既有数据和差分升级。
 
 个人使用的 Android 数据看板：**健身记录、身体趋势、饮食、睡眠录音与声音分析**。数据优先在手机本地保存，GitHub 用作按需同步和版本化备份。此 README 是跨 ChatGPT / Codex 窗口接手项目的**唯一概要入口**。
 
