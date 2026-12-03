@@ -11,6 +11,9 @@ on:
     paths:
       - ".github/workflows/nightly-tests.yml"
       - "mykit.lock"
+      - "docs/REQUIREMENTS.md"
+      - "docs/TEST_CASES.md"
+      - "scripts/requirements_report.py"
       - "scripts/*Test.java"
       - "scripts/java_tests/**"
       - "scripts/host_stubs/**"
@@ -100,6 +103,7 @@ jobs:
           javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/SnoreMetrics.java scripts/SnoreMetricsTest.java
           java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreMetricsTest
       - name: Validate Beijing date rollover, workout edits and heatmap
+        id: workout_heat
         if: ${{ !cancelled() }}
         run: node scripts/test_workout_date_heat.js
       - name: Validate V5 feedback lifecycle and state transitions
@@ -113,6 +117,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/replay_snore_v5.py --self-test
       - name: Validate inferred recording start timestamps (plain Java)
+        id: recording_time
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/bodytrace-timestamp-test"
@@ -121,11 +126,14 @@ jobs:
             scripts/java_tests/com/z2846852/bodytrace/SleepRecordingTimeTest.java
           java -cp "$RUNNER_TEMP/bodytrace-timestamp-test" \
             com.z2846852.bodytrace.SleepRecordingTimeTest
-      - name: Validate APK binary delta roundtrip (Python producer / Java consumer)
+      - name: Validate APK delta Python producer roundtrip
+        id: apk_delta
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_apk_delta.py
+      - name: Validate APK binary delta Java consumer
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          python3 scripts/test_apk_delta.py
           mkdir -p "$RUNNER_TEMP/bodytrace-delta-test"
           javac -d "$RUNNER_TEMP/bodytrace-delta-test" \
             app/src/main/java/com/z2846852/bodytrace/ApkDeltaPatch.java \
@@ -133,6 +141,7 @@ jobs:
           java -cp "$RUNNER_TEMP/bodytrace-delta-test" \
             com.z2846852.bodytrace.ApkDeltaPatchTest
       - name: Validate group-rest countdown and record workflow
+        id: rest_timer
         if: ${{ !cancelled() }}
         run: node scripts/test_rest_timer.js
       - name: Validate sleep status UI and startup recovery integration
@@ -142,6 +151,7 @@ jobs:
           node --check app/src/main/assets/sleep.js
           node scripts/test_sleep_startup.js
       - name: Validate phone activity sleep inference (all retained event dates)
+        id: phone_sleep
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
@@ -152,6 +162,7 @@ jobs:
           java -cp "$RUNNER_TEMP/bodytrace-phone-sleep" \
             com.z2846852.bodytrace.PhoneSleepInferenceTest
       - name: Validate live pitch and phonetic acoustic probes (plain Java)
+        id: voice_dsp
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
@@ -182,16 +193,35 @@ jobs:
         run: |
           bash scripts/fetch_yamnet.sh
           python3 scripts/inspect_yamnet.py
-      - name: Validate durable JSON recovery and GitHub conflict/offline idempotency
+      - name: Prepare JSON host test dependency
+        id: host_json
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           mkdir -p "$d"
           curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
-          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/host_stubs/com/z2846852/bodytrace/*.java scripts/java_tests/com/z2846852/bodytrace/{DurableJsonFilesTest,GitHubApiSyncTest}.java
+      - name: Validate durable JSON recovery
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/DurableJsonFiles.java scripts/java_tests/com/z2846852/bodytrace/DurableJsonFilesTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.DurableJsonFilesTest
+      - name: Validate GitHub conflict and offline idempotency
+        id: github_sync
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/host_stubs/com/z2846852/bodytrace/*.java scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.GitHubApiSyncTest
+      - name: Validate bounded sleep report
+        id: sleep_report
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepReport.java scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepReportTest
       - name: Verify optional UI-only update bundle
@@ -199,6 +229,31 @@ jobs:
         run: |
           python3 scripts/build_ui_bundle.py --version "$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
           python3 scripts/test_ui_bundle.py
+
+      - name: Generate actual acceptance evidence
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/requirements_report.py validate
+          python3 scripts/requirements_report.py render --sha "$GITHUB_SHA" --output acceptance-report.md \
+            --step SleepReportTest.java=${{ steps.sleep_report.outcome }} \
+            --step PhoneSleepInferenceTest.java=${{ steps.phone_sleep.outcome }} \
+            --step test_rest_timer.js=${{ steps.rest_timer.outcome }} \
+            --step test_workout_date_heat.js=${{ steps.workout_heat.outcome }} \
+            --step VoiceLabDspTest.java=${{ steps.voice_dsp.outcome }} \
+            --step GitHubApiSyncTest.java=${{ steps.github_sync.outcome }} \
+            --step test_apk_delta.py=${{ steps.apk_delta.outcome }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-report
+          path: acceptance-report.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-case-report
+          path: test-case-report.md
+          if-no-files-found: error
 
   browser-smoke:
     runs-on: ubuntu-24.04
