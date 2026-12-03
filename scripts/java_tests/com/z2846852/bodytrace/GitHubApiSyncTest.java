@@ -35,7 +35,46 @@ public final class GitHubApiSyncTest {
             return "{}";
         }
     }
+    private static void gitHistorySizeTest()throws Exception{
+        String sha="1".repeat(40),parent="2".repeat(40),tree="3".repeat(40),oldTree="4".repeat(40);
+        String repo=Remote.NEW;
+        JSONObject currentCommit=new JSONObject().put("sha",sha).put("commit",new JSONObject().put("tree",new JSONObject().put("sha",tree)));
+        JSONObject parentCommit=new JSONObject().put("sha",parent).put("commit",new JSONObject().put("tree",new JSONObject().put("sha",oldTree)));
+        currentCommit.put("parents",new JSONArray().put(new JSONObject().put("sha",parent)));
+        currentCommit.put("files",new JSONArray()
+            .put(new JSONObject().put("filename","new.bin").put("status","added"))
+            .put(new JSONObject().put("filename","zero.txt").put("status","modified"))
+            .put(new JSONObject().put("filename","old.wav").put("status","removed"))
+            .put(new JSONObject().put("filename","missing.dat").put("status","modified")));
+        parentCommit.put("files",new JSONArray());
+        int[] treeReads={0};
+        GitHubApi api=new GitHubApi((method,address,token,json,missing)->{
+            check(method.equals("GET"),"history must be read only");
+            if(address.equals(repo))return new JSONObject().put("id",1452220187L).put("full_name","z2846852/MyHealthData").put("private",true).put("visibility","private").toString();
+            if(address.equals(repo+"/commits?sha=main&per_page=10"))return new JSONArray().put(currentCommit).put(parentCommit).toString();
+            if(address.equals(repo+"/commits/"+sha))return currentCommit.toString();
+            if(address.equals(repo+"/commits/"+parent))return parentCommit.toString();
+            if(address.equals(repo+"/git/trees/"+tree+"?recursive=1")){
+                treeReads[0]++;
+                return new JSONObject().put("truncated",true).put("tree",new JSONArray()
+                    .put(new JSONObject().put("path","new.bin").put("type","blob").put("size",2097152))
+                    .put(new JSONObject().put("path","zero.txt").put("type","blob").put("size",0))).toString();
+            }
+            if(address.equals(repo+"/git/trees/"+oldTree+"?recursive=1")){
+                treeReads[0]++;
+                return new JSONObject().put("tree",new JSONArray().put(new JSONObject().put("path","old.wav").put("type","blob").put("size",9876543))).toString();
+            }
+            throw new AssertionError("Unexpected content download: "+address);
+        });
+        JSONArray files=api.readRecentCommits("fixture").getJSONObject(0).getJSONArray("files");
+        check(files.getJSONObject(0).getLong("size_bytes")==2097152,"binary size");
+        check(files.getJSONObject(1).getLong("size_bytes")==0,"empty file is known zero");
+        check(files.getJSONObject(2).getLong("size_bytes")==9876543&&"before".equals(files.getJSONObject(2).getString("size_at")),"deleted parent size");
+        check(files.getJSONObject(3).isNull("size_bytes"),"truncated missing path stays unknown");
+        check(treeReads[0]==2,"tree metadata only, no blob download");
+    }
     public static void main(String[] args)throws Exception{
+        gitHistorySizeTest();
         Remote r=new Remote();GitHubApi api=new GitHubApi(r);r.conflict=true;
         api.createEvents("fixture",events(C));
         check(r.gets==2&&r.puts==2&&r.data.getJSONArray("workouts").length()==3,"re-read and preserve concurrent remote update");

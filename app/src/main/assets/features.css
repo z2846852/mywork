@@ -2346,3 +2346,5 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .exercise-manager .exercise-edit-form .mini{width:100%;min-height:40px;margin:0;padding:8px;font-size:13px}
 .exercise-manage-controls .mini{white-space:nowrap}
 
+
+.git-file-size{font-size:11px;line-height:1.5;color:#accbbd;padding:3px 8px 6px;border-bottom:1px solid #34504a;font-variant-numeric:tabular-nums}.git-file-size.git-file-large{color:#f5bd75;font-weight:700}

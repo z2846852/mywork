@@ -47,12 +47,19 @@
   }
   return diff;
  }
- function render(list){
+ function formatBytes(n){
+  if(typeof n!=="number"||!Number.isSafeInteger(n)||n<0)return "大小未知";
+  if(n<1024)return n+" B";
+  const units=["B","KiB","MiB","GiB","TiB"];let i=0,v=n;
+  while(v>=1024&&i<units.length-1){v/=1024;i++;}
+  return v.toFixed(2)+" "+units[i];
+ }
+ function render(list,repository){
   root.replaceChildren();
   if(!Array.isArray(list)||!list.length){
    status.textContent="此仓库没有可显示的 Git 提交";return;
   }
-  status.textContent="已读取私有仓库 z2846852/- 最近 "+list.length+" 次提交";
+  status.textContent="已读取私有仓库 "+(repository||"MyHealthData")+" 最近 "+list.length+" 次提交";
   for(const commit of list){
    const card=item("section","","raw-note git-commit");
    const header=item("div","","row wrap");
@@ -84,6 +91,9 @@
     const summary=(labels[file.status]||file.status||"更改")+" · "+
       (file.filename||"未知文件")+"  (+"+(file.additions||0)+"/-"+(file.deletions||0)+")";
     part.append(item("div",summary,"git-file-header"));
+    const large=typeof file.size_bytes==="number"&&file.size_bytes>=1048576;
+    const sizeLabel=file.size_at==="before"?"删除前大小：":"文件大小：";
+    part.append(item("div",sizeLabel+formatBytes(file.size_bytes)+(large?" · 大文件":""),"git-file-size"+(large?" git-file-large":"")));
     part.append(renderPatch(file));
     card.append(part);
    }
@@ -99,7 +109,7 @@
   if(!event)return;
   if(event.type==="git_log"){
    inFlight=false;refreshButton.disabled=false;
-   render(event.commits);
+   render(event.commits,event.repository);
   }else if(event.type==="git_log_error"){
    inFlight=false;refreshButton.disabled=false;
    status.textContent="读取 Git log 失败："+(event.message||"未知错误");

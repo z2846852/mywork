@@ -2100,6 +2100,7 @@ public final class MainActivity extends Activity {
                     }
                     JSONObject result = message("git_log");
                     result.put("commits", github.readRecentCommits(token));
+                    result.put("repository", github.repositoryFullName());
                     reply(result);
                 } catch (Exception e) {
                     try {

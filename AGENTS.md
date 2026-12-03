@@ -19,3 +19,5 @@ Read README's My Kit section and [MyKit instructions](https://github.com/z284685
 - PR 合并、提交、出包均不等于验收。Issue 评论回写对应 AR/TC、代码 SHA、CI 及待验项，全部必要条件通过才能关闭 DR；未完成保持打开。没有后台执行器时由用户发起的后续 Agent 会话继续领取。
 
 - 公共组件变更遵循 [MyKit 组件快照同步规范](https://github.com/z2846852/mykit/blob/main/docs/snapshot-sync.md)；按中央清单登记的文件同步，宿主独立编译，未登记或定制代码需审核，不覆盖签名、业务数据、宿主接线。无需每次手动更新整库快照。
+
+- Git 历史和写入体积遵循 [MyKit Git 规范](https://github.com/z2846852/mykit/blob/f9580a16b3cf03fea2471562a6635647e9078b98/docs/git-history.md)：最近10次提交逐文件显示 Git blob 大小；删除标记父提交大小，未知不冒充零。写入前关注实际待上传字节，睡眠历史只同步分析 JSON，不自动上传 M4A。

@@ -253,10 +253,41 @@ final class GitHubApi {
         one.put(event);
         createEvents(token, one);
     }
+    // Read only tree metadata, never download the changed file to determine its size.
+    private java.util.Map<String,Long> gitTreeSizes(String token,String treeSha,
+            java.util.Map<String,java.util.Map<String,Long>> cache){
+        if(treeSha==null||!treeSha.matches("[0-9a-f]{40}"))return java.util.Collections.emptyMap();
+        if(cache.containsKey(treeSha))return cache.get(treeSha);
+        java.util.Map<String,Long> sizes=new java.util.HashMap<>();
+        try{
+            JSONObject tree=new JSONObject(request("GET",REPO+"/git/trees/"+treeSha+"?recursive=1",token,null));
+            JSONArray entries=tree.getJSONArray("tree");
+            // A truncated tree still has valid entries. Missing paths remain unknown.
+            for(int i=0;i<entries.length();i++){
+                JSONObject e=entries.getJSONObject(i);
+                long size=e.optLong("size",-1);
+                if("blob".equals(e.optString("type"))&&size>=0)sizes.put(e.getString("path"),size);
+            }
+        }catch(Exception ignored){/* optional metadata failure must not hide the diff */}
+        cache.put(treeSha,sizes);
+        return sizes;
+    }
+    private static String gitTreeSha(JSONObject commit){
+        if(commit==null)return "";
+        JSONObject tree=commit.optJSONObject("tree");
+        return tree==null?"":tree.optString("sha","");
+    }
     /** Fetch the latest 10 commit snapshots and their changed-file diffs from private data repo. */
     JSONArray readRecentCommits(String token) throws Exception {
+        verifyRepositoryAccess(token);
         JSONArray listing = new JSONArray(request(
                 "GET", REPO + "/commits?sha=main&per_page=10", token, null));
+        java.util.Map<String,String> treesByCommit=new java.util.HashMap<>();
+        java.util.Map<String,java.util.Map<String,Long>> sizeCache=new java.util.HashMap<>();
+        for(int i=0;i<listing.length()&&i<10;i++){
+            JSONObject row=listing.getJSONObject(i);
+            treesByCommit.put(row.optString("sha"),gitTreeSha(row.optJSONObject("commit")));
+        }
         JSONArray result = new JSONArray();
         for (int i = 0; i < listing.length() && i < 10; ++i) {
             JSONObject item = listing.getJSONObject(i);
@@ -277,11 +308,17 @@ final class GitHubApi {
             try {
                 JSONObject detail = new JSONObject(request(
                         "GET", REPO + "/commits/" + sha, token, null));
+                if(!sha.equals(detail.optString("sha")))throw new IllegalStateException("Git 提交 SHA 不一致");
                 JSONObject stats = detail.optJSONObject("stats");
                 out.put("additions", stats == null ? 0 : stats.optInt("additions"));
                 out.put("deletions", stats == null ? 0 : stats.optInt("deletions"));
                 JSONArray changed = detail.optJSONArray("files");
                 JSONArray files = new JSONArray();
+                java.util.Map<String,Long> currentSizes=java.util.Collections.emptyMap();
+                java.util.Map<String,Long> oldSizes=null;
+                if(changed!=null&&changed.length()>0){
+                    currentSizes=gitTreeSizes(token,gitTreeSha(detail.optJSONObject("commit")),sizeCache);
+                }
                 if (changed != null) {
                     for (int n = 0; n < changed.length() && n < 120; ++n) {
                         JSONObject remote = changed.getJSONObject(n);
@@ -289,6 +326,25 @@ final class GitHubApi {
                         for (String key : new String[]{"filename", "status", "additions", "deletions"}) {
                             if (remote.has(key)) entry.put(key, remote.get(key));
                         }
+                        boolean removed="removed".equals(remote.optString("status"));
+                        if(removed&&oldSizes==null){
+                            oldSizes=java.util.Collections.emptyMap();
+                            try{
+                                JSONArray parents=detail.optJSONArray("parents");
+                                String parent=parents==null||parents.length()==0?"":parents.getJSONObject(0).optString("sha");
+                                if(parent.matches("[0-9a-f]{40}")){
+                                    String oldTree=treesByCommit.get(parent);
+                                    if(oldTree==null||oldTree.isEmpty()){
+                                        JSONObject previous=new JSONObject(request("GET",REPO+"/git/commits/"+parent,token,null));
+                                        if(parent.equals(previous.optString("sha")))oldTree=gitTreeSha(previous);
+                                    }
+                                    oldSizes=gitTreeSizes(token,oldTree,sizeCache);
+                                }
+                            }catch(Exception ignored){/* deleted size unavailable */}
+                        }
+                        Long size=(removed?oldSizes:currentSizes).get(remote.optString("filename"));
+                        entry.put("size_bytes",size==null?JSONObject.NULL:size);
+                        entry.put("size_at",removed?"before":"after");
                         String patch = remote.optString("patch", "");
                         if (patch.length() > 20000) {
                             // Preserve more lines for an always-visible review, but bound
