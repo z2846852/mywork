@@ -2740,15 +2740,12 @@ public final class MainActivity extends Activity {
             worker.execute(()->{
                 try{
                     JSONObject snapshot=SleepSessions.experimentSnapshot(MainActivity.this,sessionId);
-                    // Clipboard is for inspection; the private GitHub snapshot retains every raw window.
-                    Object windows=snapshot.remove("snore_windows_v1");
-                    snapshot.put("raw_windows_omitted_from_clipboard",windows instanceof String);
-                    if(windows instanceof String)snapshot.put("raw_window_count",((String)windows).length());
-                    String raw=snapshot.toString(2);
+                    // Keep the full private snapshot intact; clipboard is a bounded summary.
+                    String raw=SleepReport.compact(snapshot).toString();
                     runOnUiThread(()->{
                         try{android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Better 录音反馈日志",raw));
-                            reply(message("sleep_feedback_session_exported").put("message","反馈 JSON 已复制到剪贴板"));}
+                            reply(message("sleep_feedback_session_exported").put("message","精简睡眠报告已复制到剪贴板"));}
                         catch(Exception e){error("反馈日志复制失败："+safeMessage(e));}
                     });
                 }catch(Exception e){error("反馈日志读取失败："+safeMessage(e));}
