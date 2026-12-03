@@ -175,7 +175,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging \
             app/build/outputs/apk/release/app-release.apk | head -n 3
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk > apk-badging.txt
-          grep -Fx "application-label:\'MyWork\'" apk-badging.txt
+          grep -Fx "application-label:'MyWork'" apk-badging.txt
           cp app/build/outputs/apk/release/app-release.apk BodyTrace-release.apk
       - name: Verify signed APK embeds real offline IPA audio
         run: |
