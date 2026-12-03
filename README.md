@@ -6,11 +6,11 @@
 
 - 保持现有 applicationId、v0.2.<run>、BodyTrace-release.apk、BodyTrace-updates.json、BTDPAT01 与原签名。不要生成新密钥、使用 Replay/MySoul 的签名或改用 Replay 差分协议。
 - 原公开个人预览签名已在 My Kit 私库按项目归档；原本地文件暂时保留，不要将 PAT 或新私钥提交到代码。跨库 token 仅授权 My Kit Contents Read；Release 仍由本仓库 GITHUB_TOKEN 发布。
-- 日常唯一快速出包仍是 android.yml，完整回归仍是 nightly-tests.yml。两者分别取消同组旧任务，不创建 PR。修改公共组件先改 MyKit、更新 pin 和 fallback，再检查同 SHA 构建/测试结果。
+- 日常唯一快速出包仍是 android.yml，完整回归仍是 nightly-tests.yml。两者分别取消同组旧任务，按风险分流 direct / pr / tracked。修改公共组件先改 MyKit、更新 pin 和 fallback，再检查同 SHA 构建/测试结果。
 - 授权后检查日志 "MyKit compatible source overlay" / "Loaded original signing identity for mywork"。没有日志不能声称远程 SDK 已验证。
 
 
-> **统一开发与 CI/CD 约定：** 所有活跃工程均采用 `main` 作为唯一日常开发分支。ChatGPT、Codex 及其他开发者直接在 `main` 修改、提交和推送，无需创建功能分支或 PR、无需额外合并环节，以便快速触发已配置的 CI/CD（持续集成与持续交付）。具体触发范围以各仓库现有工作流为准；保留必要的构建、签名、完整性验证及独立自动化测试。除非仓库所有者明确要求，否则不得改变此开发方式。
+> **统一开发与 CI/CD 约定：** `main` 是正式集成和发行分支。按 [AGENTS.md](AGENTS.md) 与 My Kit 风险分流：低风险直提、复杂或高风险 PR、多阶段 Issue 跟踪。用户明确要求与分支保护优先。快速 APK、独立完整回归、签名和数据约束保持不变。
 
 原名 MyWork / 体迹（BodyTrace）。仅更新显示名称，保留原 Android 包名、签名、仓库与升级文件名，兼容既有数据和差分升级。
 
@@ -26,13 +26,20 @@
 
 | 事项 | 规则 |
 | --- | --- |
-| 分支与提交（用户明确要求） | **直接在 `main` 修改并提交；不用 PR，不创建独立开发分支，不增加人工审核或合并环节。** 所有 ChatGPT / Codex 接手者均须遵守，除非用户明确要求改变流程。提交后检查 Actions、APK 发布状态及实际版本号 |
+| 分支与提交 | 按风险选择 direct / pr / tracked；复杂 AR 可使用独立 PR，多阶段 Issue 跟踪。提交或合并后核对 Actions、APK 发布状态及实际版本号 |
 | 需求优先级 | 用户当前明确要求 > 本 README 的旧摘要 > 旧聊天/注释/历史方案。需求有歧义、技术不确定时应直接说明 |
 | 工程约束 | 以能正确运行、数据安全为主，不因纯格式、缩写或原作者协作风格制造门禁；但不能跳过实际必要的编译、签名、完整性及数据兼容验证 |
 | 功能删改 | 不擅自隐藏或删除“不常用”功能；用户明确决定后，优先修改实际行为与默认值，不做形式上的隐藏 |
 | 数据 | **保留原始记录和历史**，编辑/删除通过明确的记录逻辑处理，不能直接清空整个日期文件或覆盖他端更改 |
 | 文档 | 影响默认行为、数据协议、同步、更新、主要页面和工程工作流的修改，**同步更新此 README 的对应摘要**；不要再新增长篇“某天更新了什么”的章节 |
 | 发布 | **优先读取仓库根目录 `build-status.json`** 查询最近一次已成功发布的 APK 版本、构建编号和源码提交；必要时再核对 Release/Actions。README 不写死最新版号，更不把发布成功当作真机验证通过 |
+
+## 需求与验收（My Soul / My Dev）
+
+- [DR 原始需求及分组](docs/DR.md)：GitHub Issues 为唯一原文来源，按业务模块分类。
+- [AR 软件需求表](docs/REQUIREMENTS.md)：稳定 ID、可观察验收条件和实际套件映射。
+- [TC 测试用例表](docs/TEST_CASES.md)：用例定义；通过状态来自 CI，不手工填写。
+- [独立回归与报告](https://github.com/z2846852/mywork/actions/workflows/nightly-tests.yml)：运行 Summary 和 acceptance-report / test-case-report artifacts。报告明确绑定测试源 SHA；套件关联通过不是独立 TC 或真机通过。需求管理提交不自动触发 APK；报告与 APK 源 SHA 不同必须分别标识，不能冒充已安装版本验收。
 
 ## 当前页面及功能
 
@@ -120,7 +127,7 @@ Android 应用私有 files/bodytrace/
 
 ## 更新、构建与验证
 
-**正式发行路径：** 直接提交 `main` 中的应用、构建脚本或相关工作流文件 → [Android fast workflow](.github/workflows/android.yml) 编译固定签名 APK → 签名及 APK 资源检查 → [GitHub Release](https://github.com/z2846852/mywork/releases/latest) 发布成功 → **自动写回根目录 [`build-status.json`](build-status.json)**。
+**正式发行路径：** 提交或合并到 `main` 中的应用、构建脚本或相关工作流文件 → [Android fast workflow](.github/workflows/android.yml) 编译固定签名 APK → 签名及 APK 资源检查 → [GitHub Release](https://github.com/z2846852/mywork/releases/latest) 发布成功 → **自动写回根目录 [`build-status.json`](build-status.json)**。
 
 - **版本号**使用 `0.2.<GitHub Actions run number>`；发布标签为 `v0.2.<run number>`。每次**成功发布 Release 之后**，Actions 使用当前令牌将 `build-status.json` 写入 `main`，记录 `status: published`、`version`、`version_code`、`run_number`、`run_id`、`source_commit`、`published_at`、`actions_url`、`release_url`、`apk_download_url`。发布失败或编译失败**不得**写入成功状态。
 - 更新页显示上一次实际运行的本机 APK 版本、本次安装版本和远端最新版本；版本历史仅保存在本机，首次未记录，不根据 GitHub 发布号猜测。未运行过的中间版本不记录。
@@ -144,7 +151,7 @@ Android 应用私有 files/bodytrace/
 
 1. 读本 README，确认用户当前要求的默认行为与目标。
 2. 检查 `main` 的实际源码和数据协议，**不要按旧聊天或历史版本补写不存在的功能**。
-3. 直接在 `main` 修改并提交所需文件；不用 PR 或独立开发分支，不等待人工审核，不擅自隐藏功能。提交后检查构建和发布结果。
+3. 按 AGENTS.md 领取和分流，低风险直提 main，复杂任务经 PR，提交或合并后检查构建和发布结果。
 4. 根据修改类型执行相称的测试，提交后**优先读取 `build-status.json`**，检查 `source_commit` 和本次修改的对应关系，必要时核对真实 Actions / Release 结果；分别说明代码提交、构建、发布、真机测试各自状态；确认成功时给出**实际版本号**。
 5. 若改变了页面默认行为、数据结构、更新机制、主要算法或工作流，同步维护本 README 的相关段落，**直接替换过期描述**。
 
