@@ -1289,7 +1289,7 @@ public final class MainActivity extends Activity {
             String token = vault.read("token");
             JSONObject status = message("status");
             status.put("connected", token != null && !token.isEmpty());
-            status.put("repo", "z2846852/-");
+            status.put("repo", github.repositoryFullName());
             reply(status);
             replyData(localDays(), true);
             JSONArray pending = plain.getPending();
@@ -2016,7 +2016,7 @@ public final class MainActivity extends Activity {
                     vault.write("token",token);
                     JSONObject status=message("status");
                     status.put("connected",true);
-                    status.put("repo","z2846852/-");
+                    status.put("repo",github.repositoryFullName());
                     reply(status);
                 } catch (Exception e) {
                     error("连接失败：" + safeMessage(e));

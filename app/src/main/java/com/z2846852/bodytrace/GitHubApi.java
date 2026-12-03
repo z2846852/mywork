@@ -13,7 +13,56 @@ import java.nio.charset.StandardCharsets;
 
 /** All network traffic goes directly to GitHub over HTTPS; no app-owned backend. */
 final class GitHubApi {
+    // Internal logical base, resolved only to the same verified private repository.
     private static final String REPO = "https://api.github.com/repos/z2846852/-";
+    private static final String RENAMED_REPO = "https://api.github.com/repos/z2846852/MyHealthData";
+    private static final long DATA_REPOSITORY_ID = 1452220187L;
+    private volatile String selectedRepo;
+
+    String repositoryFullName() {
+        return RENAMED_REPO.equals(selectedRepo) ? "z2846852/MyHealthData" : "z2846852/-";
+    }
+
+    private static boolean expectedPrivateRepo(JSONObject repo) {
+        String name = repo.optString("full_name");
+        return repo.optLong("id", -1L) == DATA_REPOSITORY_ID
+                && ("z2846852/-".equalsIgnoreCase(name) || "z2846852/MyHealthData".equalsIgnoreCase(name))
+                && repo.optBoolean("private", false) && "private".equals(repo.optString("visibility"));
+    }
+
+    private static boolean redirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /** Resolve explicit allowlisted names; never trust a Location header or a reused name. */
+    private synchronized String resolveRepository(String token) throws Exception {
+        String preferred = RENAMED_REPO.equals(selectedRepo) ? RENAMED_REPO : REPO;
+        String alternate = REPO.equals(preferred) ? RENAMED_REPO : REPO;
+        try {
+            for (String candidate : new String[]{preferred, alternate}) {
+                String metadata;
+                try {
+                    metadata = rawRequest("GET", candidate, token, null, false);
+                } catch (ApiStatusException e) {
+                    if (candidate.equals(preferred) && (redirect(e.status) || e.status == 404)) continue;
+                    throw e;
+                }
+                JSONObject repo = new JSONObject(metadata);
+                if (!expectedPrivateRepo(repo))
+                    throw new SecurityException("GitHub 返回的仓库身份或私有属性不匹配");
+                String canonical = "z2846852/MyHealthData".equalsIgnoreCase(repo.optString("full_name"))
+                        ? RENAMED_REPO : REPO;
+                if (!candidate.equals(canonical))
+                    throw new SecurityException("GitHub 仓库地址与返回名称不匹配");
+                selectedRepo = canonical;
+                return metadata;
+            }
+            throw new IllegalStateException("无法解析私有数据仓库");
+        } catch (Exception e) {
+            selectedRepo = null;
+            throw e;
+        }
+    }
     private static final int LIMIT = 4 * 1024 * 1024;
     interface Transport { String request(String method,String address,String token,String json,boolean allowMissing)throws Exception; }
     private final Transport testTransport;
@@ -24,15 +73,15 @@ final class GitHubApi {
     void verifyRepositoryAccess(String token) throws Exception {
         try {
             JSONObject repo = new JSONObject(request("GET", REPO, token, null));
-            if (!"z2846852/-".equalsIgnoreCase(repo.optString("full_name"))) {
+            if (!expectedPrivateRepo(repo)) {
                 throw new IllegalStateException("GitHub 返回了非预期仓库");
             }
         } catch (ApiStatusException e) {
             if (e.status == 404) {
                 throw new IllegalStateException(
-                        "HTTP 404（仓库授权）：私有 z2846852/- 已确认存在，当前 PAT 无权访问。" +
+                        "HTTP 404（仓库授权）：无法访问私有数据仓库（旧名 -，新名 MyHealthData）。" +
                         "检查 Resource owner 是否为 z2846852，且 Only select repositories " +
-                        "确实勾选了名为 - 的私有仓库（不是 mywork）。");
+                        "已选中原私有数据仓库（不是 mywork）。");
             }
             throw e;
         }
@@ -376,8 +425,7 @@ final class GitHubApi {
     String uploadSleepSnapshot(String token,JSONObject snapshot)throws Exception{
         String path=sleepSnapshotPath(snapshot);
         JSONObject repo=new JSONObject(request("GET",REPO,token,null));
-        if(!"z2846852/-".equalsIgnoreCase(repo.optString("full_name"))||
-                !repo.optBoolean("private",false)||!"private".equals(repo.optString("visibility")))
+        if(!expectedPrivateRepo(repo))
             throw new SecurityException("睡眠数据仅允许上传到已验证的私有数据仓库");
         byte[] bytes=(snapshot.toString()+"\n").getBytes(StandardCharsets.UTF_8);
         String url=REPO+"/contents/"+path;
@@ -401,8 +449,7 @@ final class GitHubApi {
         if((!sound&&!vibration)||bytes==null||bytes.length==0||bytes.length>(sound?4*1024*1024:12000))
             throw new IllegalArgumentException("素材无效");
         JSONObject repo=new JSONObject(request("GET",REPO,token,null));
-        if(!"z2846852/-".equalsIgnoreCase(repo.optString("full_name"))||
-                !repo.optBoolean("private",false)||!"private".equals(repo.optString("visibility")))
+        if(!expectedPrivateRepo(repo))
             throw new SecurityException("素材仅允许上传到已验证的私有数据仓库");
         String path="data/sleep/materials/"+kind+"/"+id+(sound?".audio":".json");
         String url=REPO+"/contents/"+path;
@@ -451,9 +498,33 @@ final class GitHubApi {
         if (token == null || token.trim().isEmpty()) {
             throw new IllegalArgumentException("Missing GitHub token");
         }
+        if (address.equals(REPO)) {
+            if (!"GET".equals(method)) throw new SecurityException("Unexpected repository operation");
+            return resolveRepository(token);
+        }
+        // Verify identity before every write (including after a concurrent rename).
+        // Reads reuse the resolved address unless GitHub explicitly redirects it.
+        if (selectedRepo == null || "PUT".equals(method)) resolveRepository(token);
+        String suffix = address.substring(REPO.length());
+        String target = selectedRepo;
+        if (target == null) throw new IllegalStateException("Repository not resolved");
+        try {
+            return rawRequest(method, target + suffix, token, json, allowMissing);
+        } catch (ApiStatusException e) {
+            if (!redirect(e.status)) throw e;
+            resolveRepository(token);
+            String current = selectedRepo;
+            if (current == null || current.equals(target)) throw e;
+            return rawRequest(method, current + suffix, token, json, allowMissing);
+        }
+    }
+
+    private String rawRequest(String method, String address, String token, String json,
+                              boolean allowMissing) throws Exception {
         if(testTransport!=null)return testTransport.request(method,address,token,json,allowMissing);
         HttpsURLConnection connection = (HttpsURLConnection) new URL(address).openConnection();
         try {
+            connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(20000);
