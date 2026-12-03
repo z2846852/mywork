@@ -30,8 +30,8 @@
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
 | MW-AR-009 | 休息计时允许负数超时。 | 默认休息时间按动作选择；倒计时过零后显示负秒。 | [test_rest_timer.js](../scripts/test_rest_timer.js) |
-
-| MW-AR-016 | 动作可编辑，收敛为胸、肩、背、腿（[DR #33](https://github.com/z2846852/mywork/issues/33)）。 | 改名、改部位沿用原动作 ID；旧肱二头肌归肩；无其他分类入口，未归类记录保留并可手动归类。 | [test_workout_date_heat.js](../scripts/test_workout_date_heat.js)、真机 |
+| MW-AR-016 | 动作可编辑，收敛为胸、肩、背、腿（[DR #33](https://github.com/z2846852/mywork/issues/33)）。 | 改名、改部位沿用原动作 ID；旧肱二头肌归肩；无其他分类入口，未归类记录保留并可手动归类。 | [test_workout_date_heat.js](../scripts/test_workout_date_heat.js) |
+| MW-AR-017 | 动作编辑真机验收（DR #33）。 | 实机编辑后同步、重启，历史曲线连续，实际动作 ID 不变。 | 真机 |
 
 ## 健身 · 趋势分析
 
@@ -50,8 +50,8 @@
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
 | MW-AR-012 | GitHub 数据并发同步不丢记录且重试幂等。 | SHA 冲突后重新读取并合并；相同 UUID 或响应丢失后的重试不重复写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
-
-| MW-AR-015 | 私有数据仓库重命名兼容（[DR #31](https://github.com/z2846852/mywork/issues/31)）。 | 新旧名称对应同一私有仓库 ID；拒绝错误身份或公开仓库；保留路径、待同步记录与幂等写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java)、真机 |
+| MW-AR-015 | 私有数据仓库重命名兼容（[DR #31](https://github.com/z2846852/mywork/issues/31)）。 | 新旧名称对应同一私有仓库 ID；拒绝错误身份或公开仓库；保留路径、待同步记录与幂等写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
+| MW-AR-018 | 数据仓库改名真机验收（DR #31）。 | 覆盖升级后实际 PAT 同步且旧待同步记录保留。 | 真机 |
 
 ## 安装与升级
 

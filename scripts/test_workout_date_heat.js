@@ -339,3 +339,130 @@ assert.equal(regionFn({exercise_id:"custom_bicepcurl",exercise_region:"其他"})
 assert.equal(regionFn({exercise_id:"row",exercise_region:"背"}),"肩");
 assert.equal(regionFn({exercise_id:"custom_unknownx",exercise_region:"其他"}),"");
 assert.ok(!html.includes('<option value="其他">')&&!html.includes('data-region="其他"'));
+
+// Execute actual catalog controller independently of legacy UI-suite failures.
+{
+const catalogJS=read("app/src/main/assets/exercise_catalog.js");
+new vm.Script(catalogJS,{filename:"exercise_catalog.js"});
+function element(tag="div"){
+ return {
+  tagName:tag,value:"",textContent:"",children:[],dataset:{},style:{},listeners:{},
+  classList:{add(){},remove(){}},
+  append(...items){this.children.push(...items)},
+  replaceChildren(){this.children=[];this.value=""},
+  addEventListener(kind,fn){this.listeners[kind]=fn},
+  focus(){this.focused=true},scrollIntoView(){this.scrolled=true}
+ };
+}
+const nodeIds=["recordGroup","recordExercise","recordSortMode","exerciseManageList",
+ "suggestedLoad","manageExercises","quickAddExercise","closeExerciseManager","exerciseManager",
+ "addCustomExercise","customActionName","customActionRegion","recordKg","recordReps",
+ "recordSets","recordDate","weightLabel"];
+const nodes=Object.fromEntries(nodeIds.map(id=>[id,element(
+ ["recordGroup","recordExercise","recordSortMode"].includes(id)?"select":"div")]));
+const catalogContext={
+ state:{rows:[]},
+ indexData(){},renderAllFeatures(){},
+ document:{getElementById:id=>nodes[id],createElement:element},
+ exerciseLabels:{chest_press:"Chest Press",lateral_raise:"Lateral Raise",
+   row:"Seated Row",leg_extension:"Leg Extension"},
+ exerciseRegionById:{chest_press:"胸",lateral_raise:"肩",row:"背",leg_extension:"腿"},
+ recordExerciseTouched:false,weightEditedByUser:false,repsEditedByUser:false,
+ trainingFormDirty:false,
+ window:{BodyTraceNative:{saveCatalog(){}},bodyTraceReceive(){}},
+ clearTrainingEdits(){this.trainingFormDirty=false;this.weightEditedByUser=false;this.repsEditedByUser=false},
+ refreshExerciseRecommendation(force){if(force){nodes.recordKg.value="auto";nodes.recordReps.value="auto"}},
+ toast(){}
+};
+// JS sees these as free functions, not methods, so bind explicitly.
+catalogContext.clearTrainingEdits=()=>{
+ catalogContext.trainingFormDirty=false;
+ catalogContext.weightEditedByUser=false;
+ catalogContext.repsEditedByUser=false;
+};
+catalogContext.BodyTraceNative=catalogContext.window.BodyTraceNative;
+vm.runInNewContext(catalogJS,catalogContext);
+const selectIds=()=>Array.from(nodes.recordExercise.children,item=>item.value);
+assert.equal(nodes.recordGroup.value,"","Default muscle filter must be All");
+catalogContext.state.rows=[
+ {exercise_id:"row",session_date:"2026-11-01"},
+ {exercise_id:"lateral_raise",session_date:"2026-11-17"},
+ {exercise_id:"leg_extension",session_date:"2026-11-18"}
+];
+catalogContext.window.BodyTraceExerciseCatalog.refresh(catalogContext.state.rows);
+assert.deepEqual(selectIds().slice(0,3),["leg_extension","lateral_raise","row"],
+ "All movements should be sorted newest-first");
+assert.equal(nodes.recordExercise.value,"leg_extension");
+// While typing, a remote workout or catalog refresh must not switch action or override inputs.
+catalogContext.trainingFormDirty=true;
+catalogContext.recordExerciseTouched=true;
+nodes.recordExercise.value="lateral_raise";
+nodes.recordKg.value="32";nodes.recordReps.value="7";
+catalogContext.state.rows.push({exercise_id:"row",session_date:"2026-11-19"});
+catalogContext.window.BodyTraceExerciseCatalog.refresh(catalogContext.state.rows);
+assert.equal(nodes.recordExercise.value,"lateral_raise");
+assert.equal(nodes.recordKg.value,"32");assert.equal(nodes.recordReps.value,"7");
+catalogContext.window.BodyTraceExerciseCatalog.apply({sort_mode:"region",custom:[],hidden:[]});
+assert.equal(nodes.recordExercise.value,"lateral_raise");
+assert.equal(nodes.recordKg.value,"32");assert.equal(nodes.recordReps.value,"7");
+// Switching the group intentionally selects the latest in that group.
+catalogContext.trainingFormDirty=false;
+nodes.recordGroup.value="腿";nodes.recordGroup.listeners.change();
+assert.deepEqual(selectIds(),["leg_extension"]);
+assert.equal(nodes.recordExercise.value,"leg_extension");
+// A hidden exercise must not turn an in-progress draft into a different exercise.
+catalogContext.trainingFormDirty=true;
+catalogContext.recordExerciseTouched=true;
+nodes.recordKg.value="35";nodes.recordReps.value="12";
+catalogContext.window.BodyTraceExerciseCatalog.apply({
+ sort_mode:"recent",custom:[],hidden:["leg_extension"]
+});
+assert.equal(nodes.recordExercise.value,"");
+assert.equal(nodes.recordKg.value,"35");
+catalogContext.window.BodyTraceExerciseCatalog.refresh(catalogContext.state.rows);
+assert.equal(nodes.recordExercise.value,"");
+assert.equal(nodes.recordReps.value,"12");
+// Functional test for new easy-to-find per-exercise add button.
+catalogContext.trainingFormDirty=false;
+catalogContext.recordExerciseTouched=false;
+nodes.recordGroup.value="背";
+nodes.quickAddExercise.onclick();
+assert.equal(nodes.exerciseManager.hidden,false);
+assert.equal(nodes.customActionRegion.value,"背");
+assert.equal(nodes.customActionName.focused,true);
+nodes.customActionName.value="坐姿划船 · 用户自建";
+nodes.addCustomExercise.onclick();
+const newId=nodes.recordExercise.value;
+assert.ok(newId.startsWith("custom_"));
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region(newId),"背");
+assert.ok(selectIds().includes(newId));
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.getConfig().custom.length,1);
+// Rename and regroup without changing the existing action ID.
+const editRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId);
+editRow.children.at(-1).children.find(b=>b.textContent==="编辑").onclick();
+const editor=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId).children.at(-1);
+editor.children[0].value="肱二头肌弯举";editor.children[1].value="肩";
+editor.children.find(b=>b.textContent==="保存").onclick();
+assert.equal(nodes.recordExercise.value,newId);
+assert.equal(nodes.recordGroup.value,"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region(newId),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.label(newId),"肱二头肌弯举");
+// Removing the self-created movement is a catalog operation, not a workout deletion.
+nodes.manageExercises.onclick();
+const selectedManagerRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId);
+assert.ok(selectedManagerRow&&selectedManagerRow.scrolled);
+const removeFrom=row=>row.children.at(-1).children.find(b=>b.textContent==="删除"||b.textContent==="确认删除");
+removeFrom(selectedManagerRow).onclick();
+const confirmationRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId);
+removeFrom(confirmationRow).onclick();
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.getConfig().custom.length,0);
+assert.ok(!selectIds().includes(newId));
+catalogContext.window.BodyTraceExerciseCatalog.apply({custom:[{id:"custom_bicepcurl",label:"肱二头肌",region:"其他"},{id:"custom_unknownx",label:"旧动作",region:"其他"}],hidden:[],overrides:[{id:"row",label:"修改划船",region:"肩"}]});
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("custom_bicepcurl"),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("row"),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.label("row"),"修改划船");
+assert.ok(!selectIds().includes("custom_unknownx"));
+assert.ok(nodes.exerciseManageList.children.some(x=>x.dataset.exerciseId==="custom_unknownx"));
+
+console.log("Exercise catalog edit, regroup, migration and reload passed");
+}
