@@ -370,7 +370,7 @@
   if(!report){summary.textContent="旧录音尚无独立策略报告；原始鼾声统计仍可查看。";return;}
   const lines=[];
   if(chosen.status==="recording")lines.push("录音进行中 · 最近保存的检查点");
-  if(report.rule_version===5){
+  if(report.rule_version===5||report.rule_version===6){
    lines.push("合格鼾声 "+nightFmt(report.armed_qualified_seconds)+" / 有效开启 "+nightFmt(report.armed_valid_seconds));
    if(Number(report.silent_valid_seconds)>0)lines.push("反馈关闭时合格鼾声 "+nightFmt(report.silent_qualified_seconds)+" / 有效关闭 "+nightFmt(report.silent_valid_seconds));
    lines.push("无效或未知 "+nightFmt(report.unknown_seconds));
@@ -381,11 +381,17 @@
     const v=h.armed_valid_seconds>0?nightNumber(h.armed_qualified_seconds):null;
     nightBar(hours,label,v,max,v===null?"无有效开启数据":nightFmt(v),false);
    }
-  }else lines.push("V5 合格证据未知");
+  }else lines.push("合格鼾声证据未知");
   const e=report.journal_present?report.event_counts:null;
   if(e){
    lines.push("计划 "+e.planned+" · 实际开始 "+e.cue+" · 完成 "+e.execution_completed+" · 失败 "+e.execution_failed);
-   lines.unshift("反馈观察：未检出 "+e.v5_stopped+" · 续鼾 "+e.v5_continued+" · 不完整 "+e.v5_incomplete);
+   const rule=report.rule_version;
+    if(rule===5||rule===6){
+     const key="v"+rule+"_";
+     lines.unshift("V"+rule+" 反馈观察：未检出 "+(e[key+"stopped"]??"—")+" · 续鼾 "+(e[key+"continued"]??"—")+" · 不完整 "+(e[key+"incomplete"]??"—"));
+     const other=rule===5?"v6_":"v5_";
+     if((e[other+"stopped"]||0)+(e[other+"continued"]||0)+(e[other+"incomplete"]||0)>0)lines.push("另有不同策略版本的观察结果，未混入上方统计。");
+    }else lines.unshift("反馈观察口径未知");
    lines.push("人工自报 "+e.self_report+" 条"+(e.other_outcome?" · 旧口径结果 "+e.other_outcome+" 条":""));
    if(e.planned!==e.execution_completed+e.execution_failed)lines.push("计划与完成/失败数不闭合，请核查日志；差额不自动算失败。");
   }else lines.push("反馈事件日志未知");
