@@ -422,7 +422,9 @@ final class GitHubApi {
         byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
         StringBuilder hash=new StringBuilder();
         for(byte b:digest)hash.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        return "data/sleep/"+date+"/"+id+"/"+hash+".json";
+        String part=snapshot.optString("archive_part","");
+        if(!part.isEmpty()&&!"analysis".equals(part)&&!"events".equals(part))throw new IllegalArgumentException("未知睡眠分块类型");
+        return "data/sleep/"+date+"/"+id+"/"+(part.isEmpty()?"":part+"/")+hash+".json";
     }
     String uploadSleepSnapshot(String token,JSONObject snapshot)throws Exception{
         String path=sleepSnapshotPath(snapshot);

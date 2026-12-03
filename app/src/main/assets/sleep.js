@@ -314,8 +314,8 @@
   $("sleepWearableExport").disabled=recording||busy||!bridge()?.sleepFeedbackExportSession;
   $("sleepExperimentUpload").disabled=recording||busy||!!experimentUploading||!bridge()?.sleepUploadExperiment;
   $("sleepExperimentUpload").textContent=experimentUploading===chosen.id?"上传中…":"同步本晚";
-  $("sleepExperimentUploadStatus").textContent=experimentUploadResults.get(chosen.id)||
-    (chosen.experiment_uploaded_path?"曾同步 · 修改后可再次同步":"随每日首次打开或手动同步上传结构化 JSON");
+  $("sleepExperimentUploadStatus").textContent=(experimentUploading===chosen.id?experimentUploadResults.get(chosen.id):null)||
+    (chosen.experiment_sync_state==="synced"?"✓ 已同步本晚"+(chosen.levels_cached?"分析与反馈 JSON":"反馈 JSON · 尚无离线分析"):"待上传 · 随每日首次打开或手动同步");
   if(wearableEditorId!==chosen.id){wearableEditorId=chosen.id;editor.value=data?JSON.stringify(data,null,2):"";$("sleepWearableStatus").textContent="";}
   root.replaceChildren();
   if(!data){summary.textContent="尚未录入手环数据 · 可复制精简报告与手环截图";return;}
@@ -852,7 +852,7 @@
  $("sleepWearableExport")?.addEventListener("click",()=>{if(current())bridge()?.sleepFeedbackExportSession?.(current().id);});
  $("sleepExperimentUpload")?.addEventListener("click",()=>{
   const chosen=current();if(!chosen||recording||busy||experimentUploading||!bridge()?.sleepUploadExperiment)return;
-  if(!confirm("将本晚鼾声指标、反馈日志、主观及手环标记上传到私有 GitHub 数据仓库？不上传音频或截图。"))return;
+  if(!confirm("将本晚逐秒分析、鼾声指标、反馈日志、主观及手环标记上传到私有 GitHub 数据仓库？不上传原始音频或截图。"))return;
   experimentUploading=chosen.id;experimentUploadResults.set(chosen.id,"正在上传本晚 JSON…");renderWearable(chosen);
   bridge().sleepUploadExperiment(chosen.id);
  });

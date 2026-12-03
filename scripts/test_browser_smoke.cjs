@@ -48,6 +48,21 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("sync-counts",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    window.bodyTraceReceive({type:"pending",count:3,events:[]});
+    window.bodyTraceReceive({type:"sleep_sync_counts",pending:5,synced:12});
+   });
+   assert.equal(await page.locator("#pendingStatus").innerText(),"身体 3");
+   assert.equal(await page.locator("#sleepPendingStatus").innerText(),"声音 5");
+   await page.evaluate(()=>{
+    window.bodyTraceReceive({type:"pending",count:0,events:[]});
+    window.bodyTraceReceive({type:"sleep_sync_counts",pending:0,synced:17});
+   });
+   assert.equal(await page.locator("#pendingStatus").innerText(),"身体 ✓");
+   assert.equal(await page.locator("#sleepPendingStatus").innerText(),"声音 ✓");
+  });
   await run("exercise-editor-touch",async()=>{
    await page.locator('.tabs button[data-page="record"]').click();
    await page.evaluate(()=>{

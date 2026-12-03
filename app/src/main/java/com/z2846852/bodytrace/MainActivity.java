@@ -815,9 +815,11 @@ public final class MainActivity extends Activity {
                 JSONObject row=listed.getJSONObject(i);
                 String path=uploads.getString(row.getString("id"),"");
                 if(!path.isEmpty())row.put("experiment_uploaded_path",path);
+                row.put("experiment_sync_state",sleepArchiveSynced(uploads,row.getString("id"))?"synced":"pending");
             }
             result.put("sessions",listed);
             reply(result);
+            sendSleepSyncCounts();
             reply(SleepRecorderService.feedbackStatus(this));
         }catch(Exception e){error("读取睡眠记录失败："+safeMessage(e));}
     }
@@ -1302,6 +1304,7 @@ public final class MainActivity extends Activity {
             reply(rawHistory);
             sendCatalog(plain.getCatalog());
             sendSyncHistory("history"); // Local-only metadata, zero network calls.
+            sendSleepSyncCounts();
             // Offline-first local restore; daily GitHub sync starts only after the UI is ready.
         } catch (Exception e) {
             error("本机 JSON 读取或旧版本迁移失败，可先在 GitHub 检查备份。");
@@ -1310,34 +1313,53 @@ public final class MainActivity extends Activity {
 
     /** A content-addressed snapshot is uploaded only when its content changes.
      * Local successful paths are receipts, not a substitute for remote backups. */
-    private String syncSleepExperiment(String token,String sessionId)throws Exception{
-        JSONObject snapshot=SleepSessions.experimentSnapshot(this,sessionId);
-        String path=GitHubApi.sleepSnapshotPath(snapshot);
-        android.content.SharedPreferences uploads=getSharedPreferences("sleep_experiment_sync",MODE_PRIVATE);
-        if(path.equals(uploads.getString(sessionId,"")))return path;
-        String saved=github.uploadSleepSnapshot(token,snapshot);
-        if(!uploads.edit().putString(sessionId,saved).commit())
-            throw new IllegalStateException("睡眠同步回执保存失败，可安全重试");
-        return saved;
+    private boolean sleepArchiveSynced(android.content.SharedPreferences uploads,String id)throws Exception{
+        return !uploads.getString(id,"").isEmpty()&&SleepSessions.experimentRevision(this,id).equals(uploads.getString(id+":revision",""));
     }
-
+    private void sendSleepSyncCounts(){
+        try{
+            android.content.SharedPreferences uploads=getSharedPreferences("sleep_experiment_sync",MODE_PRIVATE);
+            int pending=0,synced=0;
+            for(String id:SleepSessions.experimentSyncIds(this)){
+                if(sleepArchiveSynced(uploads,id))synced++;else pending++;
+            }
+            reply(message("sleep_sync_counts").put("pending",pending).put("synced",synced));
+        }catch(Exception e){
+            try{reply(message("sleep_sync_counts").put("pending",JSONObject.NULL).put("synced",JSONObject.NULL));}catch(Exception ignored){}
+        }
+    }
+    private String syncSleepExperiment(String token,String sessionId)throws Exception{
+        android.content.SharedPreferences uploads=getSharedPreferences("sleep_experiment_sync",MODE_PRIVATE);
+        String revision=SleepSessions.experimentRevision(this,sessionId);
+        if(sleepArchiveSynced(uploads,sessionId))return uploads.getString(sessionId,"");
+        JSONObject snapshot=SleepSessions.experimentSnapshot(this,sessionId);
+        java.util.List<JSONObject> parts=SleepSessions.archiveParts(this,sessionId,snapshot);
+        String path=GitHubApi.sleepSnapshotPath(snapshot);
+        if(!path.equals(uploads.getString(sessionId,""))){
+            // Publish referenced parts first; only a complete manifest earns a receipt.
+            for(JSONObject part:parts){
+                String partPath=GitHubApi.sleepSnapshotPath(part);
+                if(uploads.getBoolean("part:"+partPath,false))continue;
+                String saved=github.uploadSleepSnapshot(token,part);
+                if(!uploads.edit().putBoolean("part:"+saved,true).commit())
+                    throw new IllegalStateException("睡眠分块回执保存失败，可安全重试");
+            }
+            path=github.uploadSleepSnapshot(token,snapshot);
+        }
+        if(!uploads.edit().putString(sessionId,path).putString(sessionId+":revision",revision).commit())
+            throw new IllegalStateException("睡眠同步回执保存失败，可安全重试");
+        return path;
+    }
     private void syncSleepExperiments(String token)throws Exception{
-        // Prepare each snapshot separately so an unreadable local night cannot
-        // starve the remaining nights. Stop on remote failure to avoid retry storms.
         Exception localFailure=null;
         for(String id:SleepSessions.experimentSyncIds(this)){
             if(SleepRecorderService.isCurrentSession(id)||(SleepAnalysisService.isRunning()&&id.equals(SleepAnalysisService.currentId())))continue;
-            JSONObject snapshot;
-            String path;
-            try{
-                snapshot=SleepSessions.experimentSnapshot(this,id);
-                path=GitHubApi.sleepSnapshotPath(snapshot);
-            }catch(Exception e){if(localFailure==null)localFailure=e;continue;}
-            android.content.SharedPreferences uploads=getSharedPreferences("sleep_experiment_sync",MODE_PRIVATE);
-            if(path.equals(uploads.getString(id,"")))continue;
-            String saved=github.uploadSleepSnapshot(token,snapshot);
-            if(!uploads.edit().putString(id,saved).commit())
-                throw new IllegalStateException("睡眠同步回执保存失败，可安全重试");
+            try{syncSleepExperiment(token,id);}
+            catch(GitHubApi.ApiStatusException remote){throw remote;}
+            catch(java.io.IOException remote){throw remote;}
+            catch(SecurityException remote){throw remote;}
+            catch(Exception e){if(localFailure==null)localFailure=e;}
+            sendSleepSyncCounts();
         }
         if(localFailure!=null)throw localFailure;
     }
@@ -1404,6 +1426,7 @@ public final class MainActivity extends Activity {
         if(success)edit.putLong("last_success_ms",System.currentTimeMillis());
         edit.commit();
         sendSyncHistory(success?"complete":"partial");
+        sendSleepSyncCounts();
         return success;
     }
 

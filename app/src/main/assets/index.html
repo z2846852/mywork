@@ -228,7 +228,7 @@ body.overview-muscle-open{overflow:hidden}
 </style></head>
 <body>
 <main class="screen">
-<header class="quick-head"><span class="quick-head-intro">MyWork</span><div class="status" aria-label="同步状态"><i id="statusDot" class="dot"></i><span id="statusText">本地</span><span id="pendingStatus"></span><button type="button" id="syncTop" class="overview-sync-top" title="立即同步 GitHub" aria-label="立即同步 GitHub">↻</button></div></header>
+<header class="quick-head"><span class="quick-head-intro">MyWork</span><div class="status" aria-label="同步状态"><i id="statusDot" class="dot"></i><span id="statusText">本地</span><span id="pendingStatus" class="sync-counter">身体 …</span><span id="sleepPendingStatus" class="sync-counter">声音 …</span><button type="button" id="syncTop" class="overview-sync-top" title="立即同步 GitHub" aria-label="立即同步 GitHub">↻</button></div></header>
 
 <section class="page active" id="page-home">
 <div class="stats" aria-label="概况快捷跳转">
@@ -789,7 +789,7 @@ body.overview-muscle-open{overflow:hidden}
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。双指水平缩放和上下双指移动纵轴"></canvas>
    </div>
-   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>红色：AI 候选</span><span class="cue">◆ 声音提示</span><span class="vibrate">◆ 震动</span><span class="switch">│ 反馈开关</span><span class="manual">⚑ 手动标记</span><span id="sleepReplayLegend" hidden><span style="color:#72b9ff">蓝：AI</span> · <span style="color:#efb36d">橙：相对响度</span> · <span style="color:#42d9ad">绿：联合换算</span> · ▲ 模拟刺激</span></div>
+   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>● AI 候选</span><span class="cue">● 声音提示</span><span class="vibrate">● 震动</span><span class="switch">○ 反馈开关</span><span class="manual">● 手动标记</span><span id="sleepReplayLegend" hidden><span style="color:#72b9ff">蓝：AI</span> · <span style="color:#efb36d">橙：相对响度</span> · <span style="color:#42d9ad">绿：联合换算</span> · ● 模拟刺激</span></div>
    <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">
     <div class="sleep-playbar">
@@ -1382,7 +1382,7 @@ body.overview-muscle-open{overflow:hidden}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const state={rows:[],measurements:[],nutrition:[],filter:"",regionFilter:"",selected:"",connected:false,hasCache:false,pending:0,pendingEvents:[],rawNotes:[],calendarBrowsing:false};
+const state={rows:[],measurements:[],nutrition:[],filter:"",regionFilter:"",selected:"",connected:false,hasCache:false,pending:0,pendingKnown:false,sleepPending:null,sleepSynced:null,pendingEvents:[],rawNotes:[],calendarBrowsing:false};
 function isFailedAttempt(row){return row.attempt_status==="failed"||String(row.reps).trim()==="0"}
 const regionThemeColors=Object.freeze({胸:"#F28B82",肩:"#F2C66D",背:"#67B7F7",腿:"#B9A9DD"});
 const majorRegions=Object.keys(regionThemeColors);
@@ -1696,7 +1696,13 @@ let syncUiBusy=false,syncUploadedCount=0;
 function renderStatus(){
  $("statusDot").classList.toggle("on",state.connected);
  $("statusText").textContent=state.connected?"已连接":"本地";
- $("pendingStatus").textContent=state.pending?" · 待传"+state.pending+"条":"";
+ const body=$("pendingStatus"),audio=$("sleepPendingStatus");
+ body.textContent="身体 "+(state.pendingKnown?(state.pending||"✓"):"…");
+ body.title=state.pendingKnown?"身体记录待上传 "+state.pending+" 条":"正在读取身体记录";
+ body.classList.toggle("sync-clear",state.pendingKnown&&state.pending===0);
+ audio.textContent="声音 "+(state.sleepPending===null?"…":state.sleepPending||"✓");
+ audio.title=state.sleepPending===null?"正在读取睡眠分析同步状态":"睡眠待上传 "+state.sleepPending+" 晚 · 已同步 "+state.sleepSynced+" 晚";
+ audio.classList.toggle("sync-clear",state.sleepPending===0);
  const syncButton=$("syncTop");
  syncButton.disabled=syncUiBusy;
  syncButton.textContent=syncUiBusy?"◌":"↻";
@@ -2532,8 +2538,12 @@ window.bodyTraceReceive=function(evt){
   state.connected=false;renderStatus();
   toast("GitHub 授权已解除，本机训练与待上传记录均保留");
   break;
+ case "sleep_sync_counts":
+  state.sleepPending=Number.isInteger(evt.pending)?evt.pending:null;
+  state.sleepSynced=Number.isInteger(evt.synced)?evt.synced:null;
+  renderStatus();break;
  case "pending":
-  state.pending=evt.count||0;
+  state.pendingKnown=true;state.pending=evt.count||0;
   if(Array.isArray(evt.events)){
    state.pendingEvents=evt.events;
    for(const e of evt.events)addPreview(e);
@@ -2576,7 +2586,7 @@ window.bodyTraceReceive=function(evt){
   }
   renderRawHistory();toast("Raw 原文已上传私有 GitHub 收件箱");break;
  case "workout_edit_local_saved":{
-  state.pending=evt.count||0;
+  state.pendingKnown=true;state.pending=evt.count||0;
   const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) :
     normaliseDays(evt.days||[]);
   state.rows=parsed.rows;state.measurements=parsed.measurements;state.nutrition=parsed.nutrition;
@@ -2587,7 +2597,7 @@ window.bodyTraceReceive=function(evt){
   break;
  }
  case "local_saved":{
-  state.pending=evt.count||0;
+  state.pendingKnown=true;state.pending=evt.count||0;
   const added=Array.isArray(evt.events)&&evt.events.length?evt.events:[evt.event];
   state.pendingEvents.push(...added);
   const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) : normaliseDays(evt.days||[]);

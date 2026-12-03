@@ -357,8 +357,8 @@ final class SleepSessions {
         write(context,meta);
     }
 
-    /** A structured local snapshot, intentionally excludes audio, PCM, waveforms,
-     * personal voice clips, image files, filesystem paths and authorization data. */
+    /** Structured snapshots contain numeric analysis, never original audio, PCM,
+     * personal voice clips, image files, filesystem paths or authorization data. */
     /** Scan every local session, not only the 50 rows shown in the UI. */
     static synchronized java.util.List<String> experimentSyncIds(Context context)throws Exception{
         File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
@@ -403,6 +403,60 @@ final class SleepSessions {
         data.put("comparison_threshold",threshold);
         data.put("events",readFeedback(context,id));
         return data;
+    }
+    // Cheap local revision tracks all snapshot inputs. Old receipts deliberately
+    // become pending once so all existing analyzed nights are backfilled.
+    static synchronized String experimentRevision(Context context,String id)throws Exception{
+        return "archive-v2/"+stamp(json(context,id))+"/"+stamp(envelopeFile(context,id))+
+            "/"+stamp(feedbackFile(context,id))+"/"+SnoreFeedbackController.Settings.load(context).threshold;
+    }
+    static synchronized java.util.List<JSONObject> archiveParts(Context context,String id,JSONObject snapshot)throws Exception{
+        java.util.List<JSONObject> parts=new java.util.ArrayList<>();
+        JSONObject doc=load(context,id);
+        JSONArray levels=doc.optJSONArray("levels_dbfs");
+        JSONArray refs=new JSONArray();
+        if(levels!=null&&levels.length()>0){
+            String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores"};
+            for(int start=0;start<levels.length();start+=10800){
+                int end=Math.min(start+10800,levels.length());
+                JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","analysis")
+                    .put("session_id",id).put("date",snapshot.getString("date"))
+                    .put("offset_seconds",start).put("sample_period_seconds",1).put("sample_count",end-start)
+                    .put("ai_model",doc.optString("ai_model",""));
+                for(String key:keys){
+                    JSONArray values=doc.optJSONArray(key);
+                    if(values==null||values.length()!=levels.length())continue;
+                    JSONArray slice=new JSONArray();
+                    for(int i=start;i<end;i++)slice.put(values.get(i));
+                    part.put(key,slice);
+                }
+                refs.put(GitHubApi.sleepSnapshotPath(part));parts.add(part);
+            }
+        }
+        snapshot.put("analysis_v1",new JSONObject().put("sample_period_seconds",1)
+            .put("sample_count",levels==null?0:levels.length()).put("available",refs.length()>0).put("parts",refs));
+        // Oversized journals are split by bytes, preserving event order and fields.
+        JSONArray events=snapshot.optJSONArray("events");
+        if(events!=null&&events.toString().getBytes(StandardCharsets.UTF_8).length>480000){
+            JSONArray eventRefs=new JSONArray(),batch=new JSONArray();int bytes=0,offset=0;
+            for(int i=0;i<events.length();i++){
+                Object event=events.get(i);int size=event.toString().getBytes(StandardCharsets.UTF_8).length+2;
+                if(batch.length()>0&&bytes+size>480000){
+                    JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","events")
+                        .put("session_id",id).put("date",snapshot.getString("date")).put("event_offset",offset).put("events",batch);
+                    eventRefs.put(GitHubApi.sleepSnapshotPath(part));parts.add(part);offset+=batch.length();batch=new JSONArray();bytes=0;
+                }
+                batch.put(event);bytes+=size;
+            }
+            if(batch.length()>0){
+                JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","events")
+                    .put("session_id",id).put("date",snapshot.getString("date")).put("event_offset",offset).put("events",batch);
+                eventRefs.put(GitHubApi.sleepSnapshotPath(part));parts.add(part);
+            }
+            snapshot.remove("events");
+            snapshot.put("event_parts_v1",eventRefs).put("event_count",events.length());
+        }
+        return parts;
     }
     // Wearable screenshot transcription is a separate, user-supplied observation.
     // Never modify the original audio, candidate windows or stimulus policy.

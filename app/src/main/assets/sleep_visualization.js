@@ -120,32 +120,26 @@
   paintPending=true;
   requestAnimationFrame(()=>{paintPending=false;draw();});
  }
- // Same envelope renderer for offline exploration and the rolling live view.
- function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai}){
-  for(let px=0;px<plotWidth;px++){
-   const a=Math.max(0,Math.floor(start+px/plotWidth*span));
-   const b=Math.min(levels.length,Math.max(a+1,
-    Math.ceil(start+(px+1)/plotWidth*span)));
-   let maxRms=-96,maxPeak=-96,maxShort=-96;
-   for(let i=a;i<b;i++){
-    const v=Number(levels[i]),pk=Number(pks[i]),sv=Number(shortLevels[i]);
-    if(Number.isFinite(v))maxRms=Math.max(maxRms,v);
-    if(Number.isFinite(pk))maxPeak=Math.max(maxPeak,pk);
-    if(Number.isFinite(sv))maxShort=Math.max(maxShort,sv);
-   }
-   const x=left+px,ry=yAt(maxRms),py=yAt(maxPeak),sy=yAt(maxShort);
-   ctx.fillStyle=COLORS.rms;ctx.globalAlpha=.22;
-   ctx.fillRect(x,ry,1,bottom-ry);
-   ctx.globalAlpha=.35;
-   ctx.fillStyle=COLORS.peak;
-   ctx.fillRect(x,py,1,Math.max(1,ry-py));
-   ctx.globalAlpha=1;
-   // Short RMS is the detector; peak is a faint diagnostic channel.
-   ctx.fillStyle=ai?"#e8b66f":
-    maxShort>=threshold?COLORS.threshold:"#e8b66f";
-   ctx.fillRect(x,sy,1,Math.max(2,ry-sy));
-   // AI scores are available in the selection readout; no bottom score bars.
+ // Display one representative mean per ~4 screen pixels in a wide view.
+ // Keep the stored one-second values untouched; zoom returns to individual samples.
+ function drawTrend(ctx,{value,yAt,left,plotWidth,start,span,length,color,width=1}){
+  const from=Math.max(0,Math.floor(start)),to=Math.min(length,Math.ceil(start+span));
+  const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/4))));
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.lineCap="round";
+  ctx.beginPath();let connected=false;
+  for(let a=from;a<to;a+=stride){
+   let sum=0,n=0;const b=Math.min(to,a+stride);
+   for(let i=a;i<b;i++){const v=value(i);if(v!=null&&Number.isFinite(Number(v))){sum+=Number(v);n++;}}
+   if(!n){connected=false;continue;}
+   const x=left+((a+b)/2-start)/span*plotWidth,y=yAt(sum/n);
+   if(connected)ctx.lineTo(x,y);else ctx.moveTo(x,y);connected=true;
   }
+  ctx.stroke();
+ }
+ function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai}){
+  const args={left,plotWidth,yAt,start,span,length:levels.length};
+  drawTrend(ctx,{...args,value:i=>levels[i],color:"#658f9b",width:.8});
+  drawTrend(ctx,{...args,value:i=>shortLevels[i],color:"#e8b66f",width:1.15});
  }
  window.BodyTraceLiveEnvelope=function(canvas,rows,threshold,seconds=60){
   const ctx=canvas.getContext("2d");if(!ctx)return;
@@ -164,7 +158,7 @@
   for(let i=0;i<rows.length;i++){
    if(rows[i].muted||!Number.isFinite(rows[i].score)||rows[i].score<threshold)continue;
    const x=left+(offset+i)/span*plotWidth,y=yAt(rows[i].short_rms_dbfs);
-   ctx.fillStyle="#ff6e81";ctx.fillRect(x,y,Math.max(2,plotWidth/span),3);
+   ctx.fillStyle="#ff6e81";ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();
   }
   for(let i=0;i<rows.length;i++){
    if(rows[i].muted||!rows[i].confirmed)continue;
@@ -237,24 +231,8 @@
     ctx.fillStyle=COLORS.text;ctx.fillText(score.toFixed(score%0.5===0?1:2),4,y);
     ctx.fillStyle="#efb36d";ctx.textAlign="right";ctx.fillText("+"+Math.round(score*dbMax),right-2,y-5);ctx.textAlign="left";
    }
-   // Draw actual polyline vertices, not one min/max vertical stroke per pixel.
-   // For a wide time range, retain extrema in chronological order per bucket.
    function line(value,yAt,color,width){
-    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.lineCap="round";ctx.beginPath();
-    let connected=false;
-    const from=Math.max(0,Math.floor(windowStart)),to=Math.min(scores.length,Math.ceil(windowStart+windowSpan)+1);
-    const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,plotWidth)));
-    function point(i,v){if(v==null||!Number.isFinite(v)){connected=false;return;}const x=xAt(i+.5),y=yAt(v);if(connected)ctx.lineTo(x,y);else ctx.moveTo(x,y);connected=true;}
-    for(let a=from;a<to;a+=stride){
-     const b=Math.min(to,a+stride);let lo=null,hi=null,first=null,last=null,gap=false;
-     for(let i=a;i<b;i++){const v=value(i);if(v==null||!Number.isFinite(v)){gap=true;continue;}const p={i,v};if(!first)first=p;last=p;if(!lo||v<lo.v)lo=p;if(!hi||v>hi.v)hi=p;}
-     if(!first){connected=false;continue;}
-     if(gap)connected=false;
-     const points=[first,lo,hi,last].sort((p,q)=>p.i-q.i);
-     let prev=-1;for(const p of points){if(p.i!==prev){point(p.i,p.v);prev=p.i;}}
-     if(gap)connected=false;
-    }
-    ctx.stroke();
+    drawTrend(ctx,{value,yAt,color,width,left,plotWidth,start:windowStart,span:windowSpan,length:scores.length});
    }
    ctx.beginPath();ctx.rect(left,aiTop,plotWidth,aiBottom-aiTop);ctx.clip();
    if(replayView!=="trigger"){
@@ -278,50 +256,22 @@
   }
   const threshold=Number(result.threshold_dbfs);
   drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode()});
-  // Candidate ribbons follow the same short-RMS height used for the yellow
-  // waveform. Leave the grey peak envelope and chart grid unobscured.
-  // Expand subpixel events to 4 px visually only (not in stored time ranges).
+  // Events are point markers, not filled columns; group only screen collisions.
+  const candidates=new Map();
   for(const event of events()){
-   const a=Math.max(windowStart,Number(event.start_sec));
-   const b=Math.min(windowStart+windowSpan,Number(event.end_sec));
-   if(b<=a)continue;
-   const xa=xAt(a),xb=xAt(b),actualWidth=xb-xa;
-   const markWidth=Math.min(plotWidth,Math.max(4,actualWidth));
-   const center=clamp((xa+xb)/2,left+markWidth/2,right-markWidth/2);
-   const x=center-markWidth/2;
-   const eventFirst=Math.max(0,Math.floor(a));
-   const eventLast=Math.min(total(),Math.ceil(b));
-   let topLevel=-96;
-   for(let i=eventFirst;i<eventLast;i++){
-    const v=Number(shortLevels[i]);
-    if(Number.isFinite(v))topLevel=Math.max(topLevel,v);
+   const a=Math.max(windowStart,Number(event.start_sec)),b=Math.min(windowStart+windowSpan,Number(event.end_sec));
+   if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;
+   const x=xAt((a+b)/2),key=Math.round(x/5);
+   let level=-96;
+   for(let i=Math.max(0,Math.floor(a));i<Math.min(total(),Math.ceil(b));i++){
+    const v=shortLevels[i];if(v!=null&&Number.isFinite(Number(v)))level=Math.max(level,Number(v));
    }
-   const referenceY=yAt(topLevel);
-   const baselineY=yAt(backgroundDb);
-   // A narrow cap remains visible at full-night scale; NO top-to-bottom blocks.
-   ctx.fillStyle=result.detection_mode==="speech"?"#b9a9dd":"#ff6e81";ctx.globalAlpha=.94;
-   ctx.fillRect(x,clamp(referenceY-1,top,bottom-2),markWidth,2);
-   for(let px=Math.floor(x);px<Math.ceil(x+markWidth);px++){
-    if(px<left||px>=right)continue;
-    const secA=windowStart+(px-left)/plotWidth*windowSpan;
-    const secB=windowStart+(px+1-left)/plotWidth*windowSpan;
-    const first=clamp(Math.floor(Math.max(a,secA)),eventFirst,eventLast-1);
-    const last=clamp(Math.max(first+1,Math.ceil(Math.min(b,secB))),first+1,eventLast);
-    let shortMax=-96;
-    for(let i=first;i<last;i++){
-     const v=Number(shortLevels[i]);
-     if(Number.isFinite(v))shortMax=Math.max(shortMax,v);
-    }
-    const sy=yAt(shortMax);
-    const bandTop=Math.min(sy,baselineY);
-    const bandHeight=Math.max(2,Math.abs(sy-baselineY));
-    ctx.fillStyle=result.detection_mode==="speech"?"#b9a9dd":"#f05c79";ctx.globalAlpha=.20;
-    ctx.fillRect(px,bandTop,1,bandHeight);
-    ctx.fillStyle=result.detection_mode==="speech"?"#b9a9dd":"#ff6e81";ctx.globalAlpha=.96;
-    ctx.fillRect(px,clamp(sy-1,top,bottom-2),1,2);
-   }
+   const old=candidates.get(key);if(!old||level>old.level)candidates.set(key,{x,level});
   }
-  ctx.globalAlpha=1;
+  ctx.fillStyle=result.detection_mode==="speech"?"#b9a9dd":"#ff6e81";
+  for(const {x,level} of candidates.values()){
+   ctx.beginPath();ctx.arc(clamp(x,left+2,right-2),clamp(yAt(level),top+2,bottom-2),2,0,Math.PI*2);ctx.fill();
+  }
   // A high-contrast horizontal RED reference, moving synchronously with slider.
   const thresholdY=yAt(threshold);
   if(!aiMode()){
@@ -374,16 +324,19 @@
     if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
     const sec=Number(event.offset_ms)/1000;
     if(!Number.isFinite(sec)||sec<windowStart||sec>windowStart+windowSpan)continue;
-    const kind=event.kind==="cue"||event.kind==="preview"?(event.vibration?"vibrate":"cue"):event.kind==="manual"?"manual":"switch";
-    const x=Math.round(xAt(sec)),key=kind+":"+x;
-    if(!buckets.has(key))buckets.set(key,{x,kind,preview:event.kind==="preview",on:event.kind==="feedback_on"});
+    const kinds=event.kind==="cue"||event.kind==="preview"?
+     [...(event.sound_enabled!==false?["cue"]:[]),...(event.vibration?["vibrate"]:[])]:
+     event.kind==="manual"?["manual"]:["feedback_on","feedback_off"].includes(event.kind)?["switch"]:[];
+    const x=Math.round(xAt(sec)/5)*5;
+    for(const kind of kinds){const key=kind+":"+x;
+     if(!buckets.has(key))buckets.set(key,{x,kind,preview:event.kind==="preview",on:event.kind==="feedback_on"});}
+
    }
    for(const {x,kind,preview,on} of buckets.values()){
     const color=kind==="cue"?"#f9c768":kind==="vibrate"?"#c6a0ff":kind==="manual"?"#91b8ff":"#69e8d3";
     const y=kind==="cue"?top+7:kind==="vibrate"?top+15:kind==="manual"?top+23:top+30;
     ctx.strokeStyle=color;ctx.fillStyle=color;ctx.globalAlpha=.85;ctx.lineWidth=1;
-    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,bottom);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();
+    ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),y,3,0,Math.PI*2);
     if(preview||kind==="switch"&&!on)ctx.stroke();else ctx.fill();
    }
    ctx.globalAlpha=1;
@@ -393,9 +346,8 @@
    ctx.save();ctx.strokeStyle="#42d9ad";ctx.fillStyle="#42d9ad";ctx.lineWidth=1;
    for(const marker of replay.markers||[]){
     const t=Number(marker.second);if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
-    const x=Math.round(xAt(t));if(shown.has(x))continue;shown.add(x);
-    ctx.globalAlpha=.48;ctx.beginPath();ctx.moveTo(x,13);ctx.lineTo(x,bottom);ctx.stroke();
-    ctx.globalAlpha=1;ctx.beginPath();ctx.moveTo(x,9);ctx.lineTo(x-3,14);ctx.lineTo(x+3,14);ctx.closePath();ctx.fill();
+    const x=Math.round(xAt(t)/5)*5;if(shown.has(x))continue;shown.add(x);
+    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),9,2.5,0,Math.PI*2);ctx.fill();
    }
    ctx.restore();
   }

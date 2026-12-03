@@ -2037,11 +2037,9 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   const candidateMarks=[],playheadLines=[];
   const fakeCtx={
     setTransform(){},save(){},restore(){},
-    fillRect(x,y,w,h){
-      if(this.fillStyle==="#ff6e81"&&w>=4)candidateMarks.push({x,y,w,h});
-    },
+    fillRect(){},
     beginPath(){},moveTo(){},lineTo(){},
-    arc(){},fill(){},fillText(){},setLineDash(){},
+    arc(x,y,r){if(this.fillStyle==="#ff6e81")candidateMarks.push({x,y,w:r*2,h:r*2});},fill(){},fillText(){},setLineDash(){},
     measureText(v){return {width:v.length*6}},
     stroke(){
       if(this.strokeStyle==="#ff536d")redLines.push(true);
@@ -2092,7 +2090,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   assert.ok(candidateMarks.every(m=>m.w>=4),
     "Short candidate regions need >=4px visibility even when zoomed out");
    assert.ok(candidateMarks.every(m=>m.y>15&&m.h<=4),
-    "Candidate ribbons should be at waveform level, not span chart height");
+    "Candidate dots should be at waveform level, not span chart height");
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().span,600);
   fakeWindow.bodyTraceReceive({type:"sleep_playback",id:"night1",playing:true,
     start_sec:20,position_ms:20000,segment_index:1,total_segments:2,skip:true});
