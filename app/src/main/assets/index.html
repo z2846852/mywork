@@ -228,7 +228,8 @@ body.overview-muscle-open{overflow:hidden}
 </style></head>
 <body>
 <main class="screen">
-<header class="quick-head"><span class="quick-head-intro">MyWork</span><div class="status" aria-label="同步状态"><i id="statusDot" class="dot"></i><span id="statusText">本地</span><span id="pendingStatus" class="sync-counter">身体 …</span><span id="sleepPendingStatus" class="sync-counter">声音 …</span><button type="button" id="syncTop" class="overview-sync-top" title="立即同步 GitHub" aria-label="立即同步 GitHub">↻</button></div></header>
+<header class="quick-head"><span class="quick-head-intro">MyWork</span><div class="status" aria-label="同步状态"><i id="statusDot" class="dot"></i><span id="statusText">本地</span><span id="pendingStatus" class="sync-counter">身体 …</span><span id="sleepPendingStatus" class="sync-counter">声音 …</span><button type="button" id="syncTop" class="overview-sync-top" title="立即同步 GitHub" aria-label="上传并同步 GitHub">↻</button><button type="button" id="syncPreview" class="overview-sync-top" aria-label="查看待上传内容" title="查看待上传内容">!</button></div></header>
+<dialog id="syncPreviewDialog" aria-labelledby="syncPreviewTitle" style="background:var(--surface);color:var(--white);border:1px solid var(--line);border-radius:16px;max-width:min(420px,90vw);padding:18px"><h2 id="syncPreviewTitle">待上传</h2><p id="syncPreviewText" class="sub" style="white-space:pre-line"></p><form method="dialog"><button class="secondary" style="margin-top:12px">关闭</button></form></dialog>
 
 <section class="page active" id="page-home">
 <div class="stats" aria-label="概况快捷跳转">
@@ -1691,6 +1692,16 @@ $("syncTop").onclick=()=>{
  if(syncUiBusy)return;
  if(window.BodyTraceNative?.sync)$("syncHome").click();
  else toast("请在 Android App 内同步",true);
+};
+$("syncPreview").onclick=()=>{
+ const lines=[
+  state.pendingKnown?"训练／身体等待传记录："+(state.pending||0)+" 条":"训练／身体待传数：尚未读取",
+  state.sleepPending===null?"睡眠分析待传数：尚未读取":"睡眠分析："+state.sleepPending+" 晚",
+  "同步时还会检查动作目录；待传数量未在本页统计。",
+  "睡眠只传分析数据，不含原始录音。"
+ ];
+ $("syncPreviewText").textContent=lines.join("\n");
+ if(!$("syncPreviewDialog").open)$("syncPreviewDialog").showModal();
 };
 let syncUiBusy=false,syncUploadedCount=0;
 function renderStatus(){
