@@ -667,20 +667,20 @@ body.overview-muscle-open{overflow:hidden}
   <p id="sleepSelectedFile" class="sub">录音大小和缓存状态将显示在这里</p>
   <section id="sleepNightExperiment" class="sleep-metrics-page" hidden>
    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px"><h3 style="flex:1;margin:0">本次录音</h3><button type="button" class="secondary mini" style="width:auto;min-width:0;flex:none" id="sleepNightRefreshPanel">刷新</button><button type="button" class="secondary mini" style="width:auto;min-width:0;flex:none" id="sleepNightCompare">统一回算</button><button type="button" class="secondary mini" id="sleepNightRebuild" hidden>补全 AI</button></div>
-   <p id="sleepNightSummary" class="sub" style="margin:4px 0"></p><span id="sleepNightCompareHint" class="sub" hidden></span>
+   <strong id="sleepNightSessionLabel" style="display:block;margin:4px 0"></strong><p id="sleepNightSummary" class="sub" style="margin:4px 0"></p><span id="sleepNightCompareHint" class="sub" hidden></span>
    <div id="sleepNightKpis" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0"></div>
    <div class="sleep-io-card" id="sleepNightDecisionReport">
     <div class="sleep-io-heading"><strong>本晚反馈分析</strong></div>
-    <p id="sleepNightDecisionSummary" class="sub" role="status">暂无可追溯的反馈报告</p>
-    <div id="sleepNightDecisionHours" style="display:grid;gap:4px"></div>
-    <details><summary>未触发原因与运行诊断</summary><div id="sleepNightDecisionReasons" style="display:grid;gap:4px;margin-top:6px"></div></details>
+    <p id="sleepNightDecisionSummary" class="sub" style="white-space:pre-line" role="status">暂无可追溯的反馈报告</p>
+    <details><summary>每小时合格鼾声</summary><div id="sleepNightDecisionHours" style="display:grid;gap:4px"></div></details>
+    <details><summary>开发诊断（按推理窗口计数）</summary><div id="sleepNightDecisionReasons" style="display:grid;gap:4px;margin-top:6px"></div></details>
     <p class="sub">实际记录与统一回算分开；未检出不等于未打鼾、未觉醒或治疗有效。</p>
    </div>
    <details id="sleepWearableReview" open>
     <summary>手环交叉验证 · 心率 / 清醒</summary>
     <div id="sleepWearableSummary" class="sub" role="status">尚未录入手环数据</div>
     <div id="sleepWearableTimeline" style="display:grid;gap:4px;margin:5px 0"></div>
-    <div style="display:flex;flex-wrap:wrap;gap:5px"><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepWearableExport">复制 JSON</button><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepExperimentUpload">同步本晚</button><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepWearableEdit">导入 / 编辑手环</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px"><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepWearableExport">复制精简报告</button><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepExperimentUpload">同步本晚</button><button type="button" class="secondary mini" style="width:auto;flex:none" id="sleepWearableEdit">导入 / 编辑手环</button></div>
     <p id="sleepExperimentUploadStatus" class="sub" role="status" style="margin:4px 0"></p>
     <details id="sleepWearableEditor"><summary>截图数据录入（本地保存）</summary>
      <p class="sub">把完整手环睡眠分期及心率截图发给 ChatGPT；请它输出下列 JSON，日期和时区必须完整，不能确认的字段留空。未标记不代表未觉醒。也可直接编辑 JSON。awake 数组每项为 {start,end}；heart_rate_peaks 数组每项为 {time,bpm}，时间采用 ISO 8601（例如 2026-11-28T07:30:00+08:00）。</p>
@@ -690,12 +690,12 @@ body.overview-muscle-open{overflow:hidden}
     </details>
     <p class="sub" style="margin:4px 0">仅匹配刺激前后时间：心率峰值与手环清醒标签是独立线索，不用于自动升档或诊断微觉醒。</p>
    </details>
-   <h3>每小时鼾声频率</h3><div id="sleepNightHourlyChart" class="sleep-metric-chart"></div>
+   <h3>每小时鼾声片段频率</h3><div id="sleepNightHourlyChart" class="sleep-metric-chart"></div>
    <div class="row wrap"><label for="sleepNightQuality" class="sub">次日主观睡眠质量</label>
     <select id="sleepNightQuality"><option value="0">未评分</option><option value="1">1 很差</option><option value="2">2 较差</option><option value="3">3 一般</option><option value="4">4 较好</option><option value="5">5 很好</option></select>
    </div>
    <details><summary>每小时鼾声 · 反馈后未检出时长</summary><div id="sleepNightDetail" class="sub" style="white-space:pre-line"></div></details>
-   <details class="sleep-metrics-history" open><summary>历史趋势 · 最近14次</summary><div class="row wrap"><label class="sub" for="sleepNightHistoryMetric">指标</label><select id="sleepNightHistoryMetric"><option value="episodes_per_hour">鼾声次数 / h</option><option value="snore_seconds">鼾声累计时长</option><option value="snore_fraction">鼾声时间占比</option><option value="sound_count">声音反馈次数</option><option value="vibration_count">振动反馈次数</option><option value="sleep_quality">主观睡眠评分</option></select></div><div id="sleepNightHistoryChart" style="display:grid;gap:4px"></div><details><summary>完整数字</summary><div id="sleepNightHistory" class="sub" style="white-space:pre-line"></div></details></details>
+   <details class="sleep-metrics-history" open><summary>历史趋势 · 最近14次</summary><div class="row wrap"><label class="sub" for="sleepNightHistoryMetric">指标</label><select id="sleepNightHistoryMetric"><option value="episodes_per_hour">鼾声次数 / h</option><option value="snore_seconds">鼾声累计时长</option><option value="snore_fraction">鼾声时间占比</option><option value="intervention_count">干预次数（有输出）</option><option value="sound_count">声音输出次数（含混合）</option><option value="vibration_count">振动输出次数（含混合）</option><option value="sleep_quality">主观睡眠评分</option></select></div><div id="sleepNightHistoryChart" style="display:grid;gap:4px"></div><details><summary>完整数字</summary><div id="sleepNightHistory" class="sub" style="white-space:pre-line"></div></details></details>
    <details class="sleep-live-help"><summary>统计口径</summary><p class="sub">仅 AI 鼾声候选，非睡眠时长或呼吸暂停诊断。原始模式优先显示实时记录，旧录音固定 0.15 离线回算。统一回算模式冻结当前反馈 AI 阈值，对所有录音使用相同版本离线模型得分、连续阳性窗口及提示污染排除规则；不覆盖原始指标，不还原缺失反馈或觉醒信息。</p></details>
   </section>
   <div id="sleepAnalysisArea">
@@ -810,7 +810,7 @@ body.overview-muscle-open{overflow:hidden}
     <div id="sleepReplayList"></div>
    </div>
    <div id="sleepRecordedFeedback" class="sleep-recorded-feedback" hidden>
-    <div class="sleep-recorded-feedback-head"><strong>录音反馈记录</strong><button type="button" class="secondary mini" id="sleepFeedbackSessionExport">复制 JSON</button></div>
+    <div class="sleep-recorded-feedback-head"><strong>录音反馈记录</strong><button type="button" class="secondary mini" id="sleepFeedbackSessionExport">复制精简报告</button></div>
     <p id="sleepRecordedFeedbackSummary" class="sub"></p>
     <div class="sleep-recorded-feedback-controls"><label><input type="checkbox" id="sleepShowFeedbackMarkers" checked>时间轴标记</label><select id="sleepRecordedFeedbackFilter" aria-label="反馈记录类型"><option value="all">全部事件</option><option value="cue">自动提示</option><option value="snore_detected">鼾声检测时间</option><option value="sound">声音</option><option value="vibrate">震动</option><option value="switch">开关</option><option value="preview">试听</option><option value="manual">手动标记</option><option value="self_report">夜间自报</option><option value="trial_outcome">试验结果</option></select></div>
     <div id="sleepRecordedFeedbackList"></div>
