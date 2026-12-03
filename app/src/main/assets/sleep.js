@@ -258,9 +258,17 @@
  const nightRate=x=>x?.valid_seconds>0&&nightNumber(x.episodes_per_hour)!==null?Number(x.episodes_per_hour).toFixed(1)+" 次/h":"—";
  const nightMode=x=>!x?"待分析":x.source==="offline"?"离线回算":x.armed_seconds>0?(x.silent_seconds>0?"混合":"反馈开启"):(x.valid_seconds>0?"静默":"无有效窗口");
  const nightMetrics=session=>comparisonThreshold===null?session?.snore_metrics:session?.comparison_metrics;
+ function interventionCounts(m){
+  const values=["sound_count","vibration_count","mixed_count"].map(k=>nightNumber(m?.[k]));
+  if(values.some(v=>v===null||!Number.isSafeInteger(v)||v<0))return {total:null,sound:null,vibration:null,mixed:null};
+  const [a,b,c]=values;
+  if(c>a||c>b||!Number.isSafeInteger(a+b-c))return {total:null,sound:null,vibration:null,mixed:null};
+  return {total:a+b-c,sound:a-c,vibration:b-c,mixed:c};
+ }
  function nightValue(session,key){
   const m=nightMetrics(session);
   if(key==="sleep_quality")return nightNumber(session?.sleep_quality);
+   if(key==="intervention_count")return interventionCounts(m).total;
   if(key==="snore_fraction")return m?.valid_seconds>0?100*m.snore_seconds/m.valid_seconds:null;
   if(["episodes_per_hour","snore_seconds"].includes(key)&&!(m?.valid_seconds>0))return null;
   return nightNumber(m?.[key]);
@@ -310,7 +318,7 @@
     (chosen.experiment_uploaded_path?"曾同步 · 修改后可再次同步":"随每日首次打开或手动同步上传结构化 JSON");
   if(wearableEditorId!==chosen.id){wearableEditorId=chosen.id;editor.value=data?JSON.stringify(data,null,2):"";$("sleepWearableStatus").textContent="";}
   root.replaceChildren();
-  if(!data){summary.textContent="尚未录入手环数据 · 可先复制本晚实验 JSON 与完整手环截图";return;}
+  if(!data){summary.textContent="尚未录入手环数据 · 可复制精简报告与手环截图";return;}
   const start=Date.parse(data.coverage_start),end=Date.parse(data.coverage_end),tol=Number(data.uncertainty_seconds)*1000;
   const awake=Array.isArray(data.awake)?data.awake:[],peaks=Array.isArray(data.heart_rate_peaks)?data.heart_rate_peaks:[];
   const journal=analysis?.id===chosen.id&&analysis.feedback_journal_version&&!analysis.feedback_journal_error?
@@ -363,8 +371,8 @@
   const lines=[];
   if(chosen.status==="recording")lines.push("录音进行中 · 最近保存的检查点");
   if(report.rule_version===5){
-   lines.push("V5 合格鼾声 "+nightFmt(report.armed_qualified_seconds)+" / 有效开启 "+nightFmt(report.armed_valid_seconds));
-   lines.push("反馈关闭时合格鼾声 "+nightFmt(report.silent_qualified_seconds)+" / 有效关闭 "+nightFmt(report.silent_valid_seconds));
+   lines.push("合格鼾声 "+nightFmt(report.armed_qualified_seconds)+" / 有效开启 "+nightFmt(report.armed_valid_seconds));
+   if(Number(report.silent_valid_seconds)>0)lines.push("反馈关闭时合格鼾声 "+nightFmt(report.silent_qualified_seconds)+" / 有效关闭 "+nightFmt(report.silent_valid_seconds));
    lines.push("无效或未知 "+nightFmt(report.unknown_seconds));
    const rows=Array.isArray(report.hourly)?report.hourly:[];
    const max=Math.max(1,...rows.map(h=>Number(h.armed_qualified_seconds)||0));
@@ -377,11 +385,11 @@
   const e=report.journal_present?report.event_counts:null;
   if(e){
    lines.push("计划 "+e.planned+" · 实际开始 "+e.cue+" · 完成 "+e.execution_completed+" · 失败 "+e.execution_failed);
-   lines.push("V5 观察：未检出 "+e.v5_stopped+" · 续鼾 "+e.v5_continued+" · 不完整 "+e.v5_incomplete);
+   lines.unshift("反馈观察：未检出 "+e.v5_stopped+" · 续鼾 "+e.v5_continued+" · 不完整 "+e.v5_incomplete);
    lines.push("人工自报 "+e.self_report+" 条"+(e.other_outcome?" · 旧口径结果 "+e.other_outcome+" 条":""));
    if(e.planned!==e.execution_completed+e.execution_failed)lines.push("计划与完成/失败数不闭合，请核查日志；差额不自动算失败。");
   }else lines.push("反馈事件日志未知");
-  summary.textContent=lines.join("；");
+  summary.textContent=lines.join("\n");
   const labels={disabled:"反馈关闭",no_sound:"未启用输出通道",output_or_washout:"输出或洗脱",stale_inference:"推理过期",invalid_input:"输入无效",observing:"反馈后观察",profile_excluded:"人工拒绝",awaiting_quiet:"等待安静重新监听",night_limit:"达到人工次数上限",cooldown:"冷却间隔",followup:"等待续鼾触发",trigger_ready:"门槛已达到",below_trigger_count:"合格鼾声未达到门槛",trial_planned:"已计划反馈",user_amplitude_limit:"人工强度上限",user_limit_or_excluded:"人工限制或素材排除"};
   const items=Object.entries(report.gate_window_counts||{}).filter(([,v])=>Number.isFinite(v)&&v>0).sort((a,b)=>b[1]-a[1]);
   if(!items.length){reasons.textContent="暂无运行诊断";return;}
@@ -397,10 +405,13 @@
   if(compare){compare.textContent=comparing?"返回原始指标":"统一回算";compare.disabled=recording||busy;compare.setAttribute("aria-pressed",String(comparing));}
   if(rebuild){rebuild.hidden=!comparing||!!m;rebuild.disabled=recording||busy||!!loadingCachedId;}
   if($("sleepNightCompareHint"))$("sleepNightCompareHint").textContent=comparing?"统一离线 · AI ≥"+comparisonThreshold.toFixed(2)+" · 全部历史同口径，原始数据不变":"按当前反馈 AI 阈值统一回算历史及本次录音";
-  $("sleepNightSummary").textContent=m?(comparing?"统一回算":mode)+" · 有效 "+nightFmt(m.valid_seconds)+(m.source==="offline"?" · AI ≥"+Number(m.threshold??0.15).toFixed(2)+(!m.journal_known?" · 反馈日志未知":""):""):
+  const sessionLabel=$("sleepNightSessionLabel");
+   if(sessionLabel)sessionLabel.textContent=(chosen.date_basis==="imported_at"?"导入录音 · 起始日期未知":time(chosen.started_ms))+" · "+nightFmt(Number(chosen.duration_ms)/1000);
+   $("sleepNightSummary").textContent=m?(comparing?"统一回算":mode)+" · 有效 "+nightFmt(m.valid_seconds)+(m.source==="offline"?" · AI ≥"+Number(m.threshold??0.15).toFixed(2)+(!m.journal_known?" · 反馈日志未知":""):""):
     comparing?(chosen.comparison_metrics_error?"统一回算失败，点刷新重试":"暂无同模型 AI 缓存，请补全后比较"):chosen.snore_metrics_error?"缓存读取失败，点刷新重试":"暂无 AI 指标，选择录音后可分析";
   const kpis=$("sleepNightKpis");kpis.replaceChildren();
-  const metrics=[["鼾声频率",nightRate(m)],["累计时长",nightValueText(nightValue(chosen,"snore_seconds"),"snore_seconds")],["时间占比",nightValueText(nightValue(chosen,"snore_fraction"),"snore_fraction")],["声音反馈",nightValueText(nightValue(chosen,"sound_count"),"sound_count")],["振动反馈",nightValueText(nightValue(chosen,"vibration_count"),"vibration_count")],["混合反馈",nightValueText(nightValue(chosen,"mixed_count"),"mixed_count")]];
+   const channels=interventionCounts(m);
+   const metrics=[["鼾声片段/h",nightRate(m)],["累计时长",nightValueText(nightValue(chosen,"snore_seconds"),"snore_seconds")],["时间占比",nightValueText(nightValue(chosen,"snore_fraction"),"snore_fraction")],["干预（有输出）",nightValueText(channels.total,"count")],["仅声音 / 仅振动",nightValueText(channels.sound,"count")+" / "+nightValueText(channels.vibration,"count")],["声震混合",nightValueText(channels.mixed,"count")]];
   for(const [label,value] of metrics){const box=document.createElement("div");box.style.cssText="padding:4px;border:1px solid rgba(128,128,128,.25);border-radius:5px;min-width:0";
    const title=document.createElement("small"),number=document.createElement("strong");title.textContent=label;title.style.cssText="display:block;opacity:.75;font-size:11px";number.textContent=value;number.style.cssText="display:block;font-size:14px";box.append(title,number);kpis.append(box);}
   const quality=$("sleepNightQuality");quality.value=String(chosen.sleep_quality||0);
@@ -419,7 +430,7 @@
   const hourLines=hourly.map((h,i)=>"第"+(i+1)+"小时 · "+nightRate(h)+" · 鼾声 "+(h.valid_seconds>0?nightFmt(h.snore_seconds):"—")+" · 有效 "+nightFmt(h.valid_seconds));
   const responses=(m?.responses||[]).map(r=>nightFmt(r.offset_ms/1000)+" "+(r.sound&&r.vibration?"混合":r.sound?"声音":"震动")+" · "+(!r.observed?"未获得有效观察":(r.censored?"至少 ":"")+nightFmt(r.quiet_seconds)+(r.censored?"（观察中断/结束）":"")));
   $("sleepNightDetail").textContent=[...hourLines,...responses,...(m?.source==="offline"?["历史回算不能还原实时反馈后的未检出时长"]:[])].join("\n")||"暂无有效记录";
-  $("sleepNightHistory").textContent=sessions.slice(0,14).map(s=>{const n=nightMetrics(s);return time(s.started_ms)+" · "+nightMode(n)+" · "+nightRate(n)+" · "+nightValueText(nightValue(s,"snore_seconds"),"snore_seconds")+" · 声 "+nightValueText(nightValue(s,"sound_count"),"sound_count")+" · 评分 "+(s.sleep_quality||"—");}).join("\n")||"暂无记录";
+  $("sleepNightHistory").textContent=sessions.slice(0,14).map(s=>{const n=nightMetrics(s);return time(s.started_ms)+" · "+nightMode(n)+" · "+nightRate(n)+" · "+nightValueText(nightValue(s,"snore_seconds"),"snore_seconds")+" · 干预 "+nightValueText(nightValue(s,"intervention_count"),"intervention_count")+" · 评分 "+(s.sleep_quality||"—");}).join("\n")||"暂无记录";
   renderNightHistory();
  }
  function render(){
