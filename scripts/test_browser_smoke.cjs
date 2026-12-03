@@ -63,6 +63,43 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator("#pendingStatus").innerText(),"身体 ✓");
    assert.equal(await page.locator("#sleepPendingStatus").innerText(),"声音 ✓");
   });
+  await run("sleep-chart-scroll",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const a=Array.from({length:7200},(_,i)=>-50+Math.sin(i/9)*4);
+    window.bodyTraceReceive({type:"sleep_analysis",id:"scroll-fixture",date_basis:"imported_at",levels_dbfs:a,peak_levels_dbfs:a,short_levels_dbfs:a,threshold_dbfs:-30,events:[]});
+    // Isolate the chart without depending on the recording-list fixture.
+    const panel=document.getElementById("sleepVisualization");panel.hidden=false;
+    for(let n=panel;n&&n!==document.body;n=n.parentElement)n.hidden=false;
+   });
+   const canvas=page.locator("#sleepWaveCanvas");
+   await canvas.scrollIntoViewIfNeeded();
+   assert.equal(await canvas.evaluate(n=>getComputedStyle(n).touchAction),"pan-y");
+   const cdp=await page.context().newCDPSession(page);
+   try{
+    await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+    const box=await canvas.boundingBox();
+    assert.ok(box&&box.height>100);
+    const x=Math.round(box.x+box.width*.5),y=Math.round(Math.min(box.y+box.height*.7,700));
+    const before=await page.evaluate(()=>({scroll:window.scrollY,chart:window.BodyTraceSleepVisual.state()}));
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y,id:1}]});
+    for(let i=1;i<=5;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+2,y:y-i*14,id:1}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await page.waitForFunction(v=>window.scrollY>v,before.scroll,{timeout:3000});
+    const after=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+    assert.equal(after.start,before.chart.start);
+    assert.equal(after.cursor,before.chart.cursor);
+    await canvas.scrollIntoViewIfNeeded();
+    const b=await canvas.boundingBox(),cx=Math.round(b.x+b.width/2),cy=Math.round(b.y+b.height/2);
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:cx-35,y:cy,id:1},{x:cx+35,y:cy,id:2}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:cx-65,y:cy,id:1},{x:cx+65,y:cy,id:2}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().span<v,after.span,{timeout:3000});
+   }finally{
+    await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
+    await cdp.detach();
+   }
+  });
   await run("exercise-editor-touch",async()=>{
    await page.locator('.tabs button[data-page="record"]').click();
    await page.evaluate(()=>{

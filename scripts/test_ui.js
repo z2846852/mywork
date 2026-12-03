@@ -1267,9 +1267,9 @@ assert.ok(sleepVisualization.includes('for(let px=0;px<plotWidth;px++)'));
 assert.ok(sleepVisualization.includes('Math.max(240,Math.round(bounds.width||320))'));
 assert.ok(sleepVisualization.includes('window.BodyTraceSleepVisual={'));
 assert.ok(sleepVisualization.includes('pointerdown')&&sleepVisualization.includes('pointermove'));
-assert.ok(sleepVisualization.includes('touch-action:none')||
-  fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
-    .includes('#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:none'));
+assert.ok(fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
+    .includes('#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:pan-y'));
+assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"horizontal":"page"'));
 assert.ok(sleepVisualization.includes('COLORS.threshold')&&sleepVisualization.includes('"#ff536d"'));
 assert.ok(sleepVisualization.includes('axisById=new Map()'));
 assert.ok(sleepVisualization.includes('gesture.mode==="vertical-pan"'));
@@ -2131,6 +2131,28 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   pointer("pointerdown",4,160);pointer("pointermove",4,90);pointer("pointerup",4,90);
   assert.ok(fakeWindow.BodyTraceSleepVisual.state().start>0,
     "One-finger drag must pan a zoomed waveform");
+  const beforePageScroll=fakeWindow.BodyTraceSleepVisual.state();
+  let prevented=0;
+  function touch(kind,points){
+   eventsByName[kind]({changedTouches:points.map(([identifier,clientX,clientY])=>({identifier,clientX,clientY})),
+    cancelable:true,preventDefault(){prevented++;}});
+  }
+  touch("touchstart",[[10,160,130]]);
+  touch("touchmove",[[10,166,45]]);
+  touch("touchend",[[10,166,45]]);
+  assert.equal(prevented,0,"Vertical drag must not cancel native page scrolling");
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforePageScroll.start);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().cursor,beforePageScroll.cursor);
+  touch("touchstart",[[11,160,130]]);
+  touch("touchmove",[[11,110,132]]);
+  touch("touchend",[[11,110,132]]);
+  assert.ok(prevented>0,"Horizontal drag is owned by chart");
+  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().start,beforePageScroll.start);
+  const beforeTouchPinch=fakeWindow.BodyTraceSleepVisual.state();
+  touch("touchstart",[[12,115,130],[13,205,130]]);
+  touch("touchmove",[[12,85,130],[13,235,130]]);
+  touch("touchend",[[12,85,130],[13,235,130]]);
+  assert.ok(fakeWindow.BodyTraceSleepVisual.state().span<beforeTouchPinch.span,"Touch pinch zoom remains supported");
   const beforeVertical=fakeWindow.BodyTraceSleepVisual.state();
   pointer("pointerdown",5,110,105);pointer("pointerdown",6,240,105);
   pointer("pointermove",5,110,65);

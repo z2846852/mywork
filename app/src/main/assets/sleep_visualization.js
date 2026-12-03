@@ -594,12 +594,13 @@
    "已启用跳过安静段：只连播满足阈值、持续时间、空隙规则的片段":
    "普通播放：从游标位置连续播放原录音";
  });
- // Pointer Events work in Android WebView and on desktop; avoid the native
- // scroll handler competing with pinch/drag (CSS touch-action:none).
+ // Single vertical touch belongs to native page scrolling. Use non-passive
+ // Touch Events only for horizontal chart drags and explicit two-finger gestures;
+ // mouse/pen retain Pointer Events. Never cancel the first touchstart.
  function localX(evt){return evt.clientX-canvas.getBoundingClientRect().left;}
  function resetGesture(){
   const pts=[...pointers.values()];
-  if(pts.length===1)gesture={kind:"pan",x:pts[0].x,start:windowStart,moved:false};
+  if(pts.length===1)gesture={kind:"pan",x:pts[0].x,y:pts[0].y,start:windowStart,mode:null,moved:false};
   else if(pts.length>=2){
    const distanceX=Math.max(1,Math.abs(pts[0].x-pts[1].x));
    const distanceY=Math.max(1,Math.abs(pts[0].y-pts[1].y));
@@ -609,14 +610,13 @@
     anchor:secAt(midX),low:axisMin,high:axisMax,moved:true};
   }else gesture=null;
  }
- canvas.addEventListener("pointerdown",evt=>{
+ function startPointer(evt){
   if(!result)return;
-  canvas.setPointerCapture?.(evt.pointerId);
   pointers.set(evt.pointerId,{x:localX(evt),y:evt.clientY});
   if(pointers.size>=2)gestureHadMultiple=true;
   resetGesture();
- });
- canvas.addEventListener("pointermove",evt=>{
+ }
+ function movePointer(evt){
   if(!pointers.has(evt.pointerId)||!result)return;
   const p=pointers.get(evt.pointerId);
   p.x=localX(evt);p.y=evt.clientY;
@@ -659,17 +659,20 @@
       (midX-left)/plotWidth*windowSpan,0,Math.max(0,total()-windowSpan));
     schedule();
    }
-  }else if(pointers.size===1&&gesture.kind==="pan"){
-   const dx=p.x-gesture.x;
-   if(Math.abs(dx)>=6)gesture.moved=true;
-   if(gesture.moved){
+  }else if(pointers.size===1&&gesture.kind==="pan"&&!gestureHadMultiple){
+   const dx=p.x-gesture.x,dy=p.y-gesture.y;
+   if(!gesture.mode&&Math.max(Math.abs(dx),Math.abs(dy))>=7){
+    gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"horizontal":"page";
+    gesture.moved=true;
+   }
+   if(gesture.mode==="horizontal"){
     if(playheadActive)followPlayback=false;
     windowStart=clamp(gesture.start-dx/plotSize().plotWidth*windowSpan,
      0,Math.max(0,total()-windowSpan));
     schedule();
    }
   }
- });
+ }
  function pointerFinish(evt,cancelled){
   const p=pointers.get(evt.pointerId);
   if(!p)return;
@@ -686,11 +689,39 @@
   resetGesture();
   if(!pointers.size)gestureHadMultiple=false;
  }
- canvas.addEventListener("pointerup",evt=>pointerFinish(evt,false));
- canvas.addEventListener("pointercancel",evt=>pointerFinish(evt,true));
- canvas.addEventListener("lostpointercapture",evt=>{
-  if(pointers.has(evt.pointerId))pointerFinish(evt,true);
+ // Native scrolling can cancel touch streams. Finish without selecting a point.
+ canvas.addEventListener("pointerdown",evt=>{
+  if(evt.pointerType==="touch"||!result)return;
+  canvas.setPointerCapture?.(evt.pointerId);startPointer(evt);
  });
+ canvas.addEventListener("pointermove",evt=>{if(evt.pointerType!=="touch")movePointer(evt);});
+ canvas.addEventListener("pointerup",evt=>{if(evt.pointerType!=="touch")pointerFinish(evt,false);});
+ canvas.addEventListener("pointercancel",evt=>{if(evt.pointerType!=="touch")pointerFinish(evt,true);});
+ canvas.addEventListener("lostpointercapture",evt=>{
+  if(evt.pointerType!=="touch"&&pointers.has(evt.pointerId))pointerFinish(evt,true);
+ });
+ const touchPoint=t=>({pointerId:"touch:"+t.identifier,clientX:t.clientX,clientY:t.clientY});
+ const cancelNative=evt=>{if(evt.cancelable)evt.preventDefault();};
+ canvas.addEventListener("touchstart",evt=>{
+  if(!result)return;
+  // If a one-finger page scroll already won, do not hijack it mid-scroll.
+  if(gesture?.mode==="page")return;
+  for(const t of evt.changedTouches)startPointer(touchPoint(t));
+  if(pointers.size>=2)cancelNative(evt);
+ },{passive:false});
+ canvas.addEventListener("touchmove",evt=>{
+  if(!result||!pointers.size)return;
+  // Lock direction at the first deliberate move; vertical wins ambiguous drags.
+  for(const t of evt.changedTouches)movePointer(touchPoint(t));
+  if(gestureHadMultiple||gesture?.mode==="horizontal")cancelNative(evt);
+ },{passive:false});
+ function finishTouch(evt,cancelled){
+  const wasChart=gestureHadMultiple||gesture?.mode==="horizontal";
+  for(const t of evt.changedTouches)pointerFinish(touchPoint(t),cancelled);
+  if(wasChart)cancelNative(evt);
+ }
+ canvas.addEventListener("touchend",evt=>finishTouch(evt,false),{passive:false});
+ canvas.addEventListener("touchcancel",evt=>finishTouch(evt,true),{passive:false});
  canvas.addEventListener("wheel",evt=>{
   if(!result)return;
   evt.preventDefault();

@@ -786,7 +786,7 @@ body.workout-edit-open{overflow:hidden}
 .sleep-wave-controls .mini{flex:1;min-width:46px;padding:6px 7px}
 .sleep-wave-controls .active{background:#396d68;border-color:#83b6b6;color:#fff}
 .sleep-wave-frame{width:100%;overflow:hidden;border:1px solid #43616a;border-radius:10px;background:#102127}
-#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:none;
+#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:pan-y;
  cursor:crosshair;user-select:none;-webkit-user-select:none}
 #sleepWaveSelection{font-variant-numeric:tabular-nums;min-height:20px;font-size:10.5px}
 .sleep-wave-legend{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px;
