@@ -767,8 +767,9 @@ assert.equal(primaryRegion({exercise_id:"custom_bothwaysquat",exercise_region:"�
  "Both Way Squat must be leg even when legacy row says Other");
 assert.equal(primaryRegion({exercise_id:"leg_extension",exercise_region:"背"}),"背",
  "Real explicit classifications must retain priority");
-assert.equal(primaryRegion({exercise_id:"custom_arm"}),"手臂");
-assert.ok(features.includes('const region=categoryForRow(group.records.at(-1).row)||"其他"'));
+assert.equal(primaryRegion({exercise_id:"custom_arm"}),"");
+assert.equal(primaryRegion({exercise_id:"custom_bicep",exercise:"肱二头肌",exercise_region:"其他"}),"肩");
+assert.ok(features.includes('const region=categoryForRow(group.records.at(-1).row)||""'));
 const targetStart=features.indexOf("const muscleTargets={");
 const targetEnd=features.indexOf("const muscleLabels=",targetStart);
 const targets=vm.runInNewContext(features.slice(targetStart,targetEnd)+"\nmuscleTargets");
@@ -778,8 +779,8 @@ for(const [ex,zone] of [
  ["custom_pectoralmachine","胸大肌"]]){
  assert.equal(targets[ex],zone,"Known custom exercise missing from anatomy classification: "+ex);
 }
-assert.ok(features.includes('const regions = ["胸","肩","背","腿","其他"];'),
- "Macroscopic summary should expose only the four main categories plus Other");
+assert.ok(features.includes('const regions = ["胸","肩","背","腿"];'),
+ "Macroscopic summary should expose only the four main categories");
 
 const paletteStart=features.indexOf("function muscleMacroRegion(");
 const paletteEnd=features.indexOf("function drawMuscleMap(",paletteStart);
@@ -1494,7 +1495,7 @@ new vm.Script(catalogJS,{filename:"exercise_catalog.js"});
 // Action creation/removal were previously buried in the manager: ensure both
 // now have explicit adjacent buttons directly under the exercise selector.
 assert.ok(html.includes('id="quickAddExercise"'));
-assert.ok(html.includes('id="manageExercises">－ 删除 / 恢复动作'));
+assert.ok(html.includes('id="manageExercises">管理 / 编辑动作'));
 assert.ok(catalogJS.includes('$("quickAddExercise").onclick=()=>openManager(true)'));
 assert.ok(catalogJS.includes('$("manageExercises").onclick=()=>openManager(false)'));
 assert.ok(catalogJS.includes('if(typeof window.BodyTraceRenderFeatures==="function")window.BodyTraceRenderFeatures();'));
@@ -1507,8 +1508,8 @@ assert.ok(catalogJS.includes('indexData();')&&
  catalogJS.includes('window.BodyTraceRenderFeatures()')&&
  features.includes('window.BodyTraceRenderFeatures=renderAllFeatures;'),
  "Catalog sync must redraw through the exported feature callback");
-assert.ok(!html.includes('<option value="手臂">')&&!html.includes('<option value="核心">'),
- "Record group selector must present four primary categories plus Other");
+assert.ok(!html.includes('<option value="手臂">')&&!html.includes('<option value="核心">')&&!html.includes('<option value="其他">'),
+ "Record group selector must present four primary categories");
 assert.ok(projection.includes('final String[] areas = {"胸","肩","背","腿","其他"};'));
 
 assert.ok(catalogJS.includes('saveCatalog(JSON.stringify(config))'));
@@ -1799,6 +1800,16 @@ assert.ok(newId.startsWith("custom_"));
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region(newId),"背");
 assert.ok(selectIds().includes(newId));
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.getConfig().custom.length,1);
+// Rename and regroup without changing the existing action ID.
+const editRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId);
+editRow.children.at(-1).children.find(b=>b.textContent==="编辑").onclick();
+const editor=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId).children.at(-1);
+editor.children[0].value="肱二头肌弯举";editor.children[1].value="肩";
+editor.children.find(b=>b.textContent==="保存").onclick();
+assert.equal(nodes.recordExercise.value,newId);
+assert.equal(nodes.recordGroup.value,"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region(newId),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.label(newId),"肱二头肌弯举");
 // Removing the self-created movement is a catalog operation, not a workout deletion.
 nodes.manageExercises.onclick();
 const selectedManagerRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerciseId===newId);
@@ -1809,6 +1820,12 @@ const confirmationRow=nodes.exerciseManageList.children.find(x=>x.dataset.exerci
 removeFrom(confirmationRow).onclick();
 assert.equal(catalogContext.window.BodyTraceExerciseCatalog.getConfig().custom.length,0);
 assert.ok(!selectIds().includes(newId));
+catalogContext.window.BodyTraceExerciseCatalog.apply({custom:[{id:"custom_bicepcurl",label:"肱二头肌",region:"其他"},{id:"custom_unknownx",label:"旧动作",region:"其他"}],hidden:[],overrides:[{id:"row",label:"修改划船",region:"肩"}]});
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("custom_bicepcurl"),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.region("row"),"肩");
+assert.equal(catalogContext.window.BodyTraceExerciseCatalog.label("row"),"修改划船");
+assert.ok(!selectIds().includes("custom_unknownx"));
+assert.ok(nodes.exerciseManageList.children.some(x=>x.dataset.exerciseId==="custom_unknownx"));
 console.log("BodyTrace UI tests passed: catalog recent/region sorting, add/hide/restore/delete actions, leg extension, body schematic, wheel and fixed Release signing.");
 
 

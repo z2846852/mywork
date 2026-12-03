@@ -31,6 +31,8 @@
 |---|---|---|---|
 | MW-AR-009 | 休息计时允许负数超时。 | 默认休息时间按动作选择；倒计时过零后显示负秒。 | [test_rest_timer.js](../scripts/test_rest_timer.js) |
 
+| MW-AR-016 | 动作可编辑，收敛为胸、肩、背、腿（[DR #33](https://github.com/z2846852/mywork/issues/33)）。 | 改名、改部位沿用原动作 ID；旧肱二头肌归肩；无其他分类入口，未归类记录保留并可手动归类。 | [test_workout_date_heat.js](../scripts/test_workout_date_heat.js)、真机 |
+
 ## 健身 · 趋势分析
 
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |

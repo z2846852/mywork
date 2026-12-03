@@ -239,7 +239,7 @@ body.overview-muscle-open{overflow:hidden}
 <div class="panel" id="heatPanel">
 <div class="overview-calendar-top">
  <div class="overview-calendar-title"><h2>训练日历</h2><span class="overview-calendar-range">近52周</span>
- <details class="overview-calendar-help"><summary aria-label="查看日历说明">ⓘ</summary><p>每天四宫格按左上胸（珊瑚红）、右上肩（金黄）、左下背（蓝）、右下腿（紫）分别着色。每格仅按该部位当天完成组数加深：1 组浅、2–3 组中浅、4–5 组较深、6 组及以上最深；没练显示灰色。失败尝试不计入组数，其他肌群以角标提示。这不代表肌肉疲劳或真实训练负荷。点击日期仅刷新下方详情，不自动跳走；下方颜色可筛选部位。</p></details></div>
+ <details class="overview-calendar-help"><summary aria-label="查看日历说明">ⓘ</summary><p>每天四宫格按左上胸（珊瑚红）、右上肩（金黄）、左下背（蓝）、右下腿（紫）分别着色。每格仅按该部位当天完成组数加深：1 组浅、2–3 组中浅、4–5 组较深、6 组及以上最深；没练显示灰色。失败尝试不计入组数，未归类的旧记录仅以角标提示。这不代表肌肉疲劳或真实训练负荷。点击日期仅刷新下方详情，不自动跳走；下方颜色可筛选部位。</p></details></div>
  <select class="select" id="filter" aria-label="筛选日历动作"><option value="">全部训练</option></select>
 </div>
 <div class="scroll" id="heatScroll"><div id="months" class="months"></div><div id="heat" aria-label="训练日期热力图"></div></div>
@@ -248,7 +248,6 @@ body.overview-muscle-open{overflow:hidden}
 <button type="button" class="region-key region-filter" data-region="肩" style="--key-color:var(--region-shoulder)" aria-pressed="false"><i></i>肩</button>
 <button type="button" class="region-key region-filter" data-region="背" style="--key-color:var(--region-back)" aria-pressed="false"><i></i>背</button>
 <button type="button" class="region-key region-filter" data-region="腿" style="--key-color:var(--region-leg)" aria-pressed="false"><i></i>腿</button>
-<button type="button" class="region-key region-filter" data-region="其他" style="--key-color:#91a9a8" aria-pressed="false"><i></i>其他</button>
 </div></div>
 <div class="panel" id="trainingDetailsPanel">
 <div class="overview-day-head"><div><h2 id="selectedDate">训练详情</h2>
@@ -318,9 +317,9 @@ body.overview-muscle-open{overflow:hidden}
     <select id="recordGroup" aria-label="先选训练部位">
      <option value="">全部动作</option>
      <option value="胸">胸</option><option value="肩">肩</option><option value="背">背</option>
-     <option value="腿">腿</option><option value="其他">其他（手臂、核心等）</option>
+     <option value="腿">腿</option>
     </select></div>
-   <div class="field"><label for="recordExercise">动作</label>
+   <div class="field"><div class="row"><label for="recordExercise">动作</label><button type="button" id="editCurrentExercise" class="mini secondary exercise-inline-edit">编辑</button></div>
     <select id="recordExercise" aria-label="再选训练动作"></select></div>
   </div>
   <div class="record-session-strip">
@@ -413,20 +412,19 @@ body.overview-muscle-open{overflow:hidden}
    <summary>更多设置 <small>批量组数 · 动作管理 · 备注</small></summary>
    <div class="row wrap exercise-actions-row" aria-label="动作列表增删操作">
     <button type="button" class="secondary mini exercise-quick-add" id="quickAddExercise">＋ 新增动作</button>
-    <button type="button" class="secondary mini exercise-quick-remove" id="manageExercises">－ 删除 / 恢复动作</button>
+    <button type="button" class="secondary mini exercise-quick-remove" id="manageExercises">管理 / 编辑动作</button>
     <select id="recordSortMode" class="select" aria-label="动作排序" style="width:auto;max-width:120px">
      <option value="recent">最近使用</option><option value="region">按部位</option>
     </select>
    </div>
    <div id="exerciseManager" class="exercise-manager panel inner" hidden>
     <div class="row"><h3>动作管理</h3><button type="button" id="closeExerciseManager" class="mini">完成</button></div>
-    <p class="sub">内置动作可隐藏/恢复；自定义动作可移出目录。这些操作不会删除已有训练历史。</p>
+    <p class="sub">可修改名称和训练部位，历史按原动作 ID 保留。旧未归类动作可在此重新归类；隐藏或移出目录不会删除训练记录。</p>
     <div class="formgrid">
      <div class="field"><label for="customActionName">新增动作名称</label><input id="customActionName" maxlength="60" placeholder="例如：单臂哑铃划船"></div>
      <div class="field"><label for="customActionRegion">训练部位</label>
       <select id="customActionRegion"><option value="胸">胸</option><option value="肩">肩</option>
-       <option value="背">背</option><option value="腿">腿</option>
-       <option value="其他">其他（手臂、核心等）</option></select>
+       <option value="背">背</option><option value="腿">腿</option></select>
      </div>
     </div>
     <button type="button" id="addCustomExercise" class="primary">＋ 新增到动作列表</button>
@@ -1388,13 +1386,16 @@ const state={rows:[],measurements:[],nutrition:[],filter:"",regionFilter:"",sele
 function isFailedAttempt(row){return row.attempt_status==="failed"||String(row.reps).trim()==="0"}
 const regionThemeColors=Object.freeze({胸:"#F28B82",肩:"#F2C66D",背:"#67B7F7",腿:"#B9A9DD"});
 const majorRegions=Object.keys(regionThemeColors);
+const exerciseRegionOverrides=new Set();
 function primaryRegionForRow(row){
  const stored=row.exercise_region||"";
  const catalog=exerciseRegionById[row.exercise_id]||"";
- // A legacy "其他" entry should not override a catalog correction to a
- // known primary region. Keep explicit non-other per-record classifications.
- return (stored===""||stored==="其他")&&majorRegions.includes(catalog)?
-  catalog:stored||catalog||"其他";
+ const edited=typeof exerciseRegionOverrides!=="undefined"&&exerciseRegionOverrides.has(row.exercise_id);
+ if(majorRegions.includes(catalog)&&(edited||String(row.exercise_id||"").startsWith("custom_")||!majorRegions.includes(stored)))return catalog;
+ if(majorRegions.includes(stored))return stored;
+ if(majorRegions.includes(catalog))return catalog;
+ const label=(typeof exerciseLabels!=="undefined"?exerciseLabels[row.exercise_id]:"")||row.exercise||row.exercise_id||"";
+ return /肱二头|二头肌|二頭肌|biceps?|arm curl/i.test(label)?"肩":"";
 }
 // Convert authoritative JSON v2 into a stable UI model. No CSV conversion.
 const exerciseLabels={
@@ -1435,7 +1436,7 @@ function updateRecordRegionTheme(){
  panel.style.setProperty("--record-region-color",color);
  panel.dataset.region=region;
  const badge=$("recordRegionBadge");
- badge.textContent=majorRegions.includes(region)?region+" · 当前动作":"其他 · 当前动作";
+ badge.textContent=majorRegions.includes(region)?region+" · 当前动作":"请选择动作";
 }
 function orderRecordOptionsByRecent(rows){
  if(window.BodyTraceExerciseCatalog)window.BodyTraceExerciseCatalog.refresh(rows);
@@ -1705,7 +1706,7 @@ function renderStatus(){
  $("saveHelp").style.display=state.connected?"none":"block";
 }
 function filtered(){return state.rows.filter(r=>
- (!state.filter||r.exercise===state.filter)&&
+ (!state.filter||(r.exercise_id||r.exercise)===state.filter)&&
  (!state.regionFilter||primaryRegionForRow(r)===state.regionFilter));
 }
 function refreshRegionFilterButtons(){
@@ -1716,7 +1717,7 @@ function toggleRegionFilter(region){
  state.regionFilter=state.regionFilter===region?"":region;
  // An exercise dropdown and a region chip must never silently conflict.
  if(state.filter&&state.regionFilter){
-  const sample=state.rows.find(r=>r.exercise===state.filter);
+  const sample=state.rows.find(r=>(r.exercise_id||r.exercise)===state.filter);
   if(sample&&primaryRegionForRow(sample)!==state.regionFilter){
    state.filter="";$("filter").value="";
   }
@@ -1829,23 +1830,26 @@ function indexData(){
  const completed=valid.filter(r=>!isFailedAttempt(r));
  $("statSets").textContent=completed.length;
  $("statDays").textContent=new Set(completed.map(r=>r.session_date)).size;
- $("statMovements").textContent=new Set(valid.map(r=>r.exercise)).size;
+ $("statMovements").textContent=new Set(valid.map(r=>r.exercise_id||r.exercise)).size;
  orderRecordOptionsByRecent(valid);
  const old=state.filter;
  const byExerciseName=new Map();
  valid.forEach((row,index)=>{
-  const earlier=byExerciseName.get(row.exercise);
+  const key=row.exercise_id||row.exercise;
+  const earlier=byExerciseName.get(key);
   if(!earlier||row.session_date>earlier.date||
     row.session_date===earlier.date&&index>earlier.index)
-   byExerciseName.set(row.exercise,{date:row.session_date,index,id:row.exercise_id});
+   byExerciseName.set(key,{date:row.session_date,index,id:row.exercise_id,name:row.exercise});
  });
  const exs=[...byExerciseName.entries()].sort((a,b)=>
    b[1].date.localeCompare(a[1].date)||b[1].index-a[1].index);
  $("filter").replaceChildren();
  const all=document.createElement("option");all.textContent="全部训练";all.value="";$("filter").append(all);
- for(const [name,info] of exs){
-  const op=document.createElement("option");op.value=name;
-  op.textContent="【"+(exerciseRegionById[info.id]||"其他")+"】"+name;
+ for(const [key,info] of exs){
+  const op=document.createElement("option");op.value=key;
+  const region=exerciseRegionById[info.id]||"";
+  const name=(typeof exerciseLabels!=="undefined"?exerciseLabels[info.id]:"")||info.name;
+  op.textContent=(region?"【"+region+"】":"")+name;
   $("filter").append(op);
  }
  $("filter").value=old;
@@ -1897,7 +1901,7 @@ function renderHeat(focusLatest=false){
    if(counts.other)cell.dataset.other="true";
    if(counts.failures)cell.dataset.failed="true";
    const detail=majorRegions.map(region=>region+counts.regions[region]+"组").join(" / ")+
-    (counts.other?" / 其他"+counts.other+"组":"")+
+    (counts.other?" / 未归类"+counts.other+"组":"")+
     (counts.failures?" / 失败尝试"+counts.failures+"次":"");
    cell.title=day+" · "+counts.total+"组（"+detail+"）；四格颜色越深，所对应部位当天组数越多";
    cell.setAttribute("aria-label",cell.title);
@@ -2001,7 +2005,8 @@ function renderDay(){
   exerciseLink.textContent=exerciseLabels[ex]||items[0].exercise||ex;
   exerciseLink.title="定位到该动作的专属趋势";
   exerciseLink.onclick=()=>window.BodyTraceFocusExerciseTrend?.(items[0].exercise_id||ex);
-  name.append(regionLabel,exerciseLink);
+  if(majorRegions.includes(section.dataset.region))name.append(regionLabel);
+  name.append(exerciseLink);
   const controls=document.createElement("div");controls.className="exercise-name-actions";
   controls.append(name);
   if(position===0){

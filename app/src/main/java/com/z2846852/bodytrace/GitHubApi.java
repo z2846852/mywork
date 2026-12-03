@@ -352,7 +352,9 @@ final class GitHubApi {
                             && publicPart.getJSONArray("custom").toString().equals(
                                 remote.optJSONArray("custom") == null ? "" : remote.getJSONArray("custom").toString())
                             && publicPart.getJSONArray("hidden").toString().equals(
-                                remote.optJSONArray("hidden") == null ? "" : remote.getJSONArray("hidden").toString());
+                                remote.optJSONArray("hidden") == null ? "" : remote.getJSONArray("hidden").toString())
+                            && (publicPart.optJSONArray("overrides")==null?"[]":publicPart.getJSONArray("overrides").toString()).equals(
+                                remote.optJSONArray("overrides")==null?"[]":remote.getJSONArray("overrides").toString());
                     if (equivalent) return currentSha;
                     throw new IllegalStateException(
                         "远端动作目录已被其他人修改，本机设置已保留，拒绝覆盖远端；请先比较变更。");

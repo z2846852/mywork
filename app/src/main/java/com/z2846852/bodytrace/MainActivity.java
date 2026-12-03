@@ -1510,6 +1510,15 @@ public final class MainActivity extends Activity {
         return s == null ? "未知错误" : s.length() > 140 ? s.substring(0, 140) : s;
     }
 
+    private static boolean majorExerciseRegion(String region) {
+        return "胸".equals(region)||"肩".equals(region)||"背".equals(region)||"腿".equals(region);
+    }
+    private static String migrateExerciseRegion(String label,String region) {
+        if (!majorExerciseRegion(region) && java.util.regex.Pattern.compile(
+                "肱二头|二头肌|二頭肌|biceps?|arm curl", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(label).find()) return "肩";
+        return region;
+    }
     private static JSONObject validateCatalog(String request) throws Exception {
         JSONObject input = new JSONObject(request);
         if (input.optInt("schema_version", 1) != 1) {
@@ -1542,7 +1551,7 @@ public final class MainActivity extends Activity {
                 throw new IllegalArgumentException("自定义动作 ID、名称或部位不合法");
             }
             JSONObject entry = new JSONObject();
-            entry.put("id", id);entry.put("label",label);entry.put("region",region);
+            entry.put("id", id);entry.put("label",label);entry.put("region",migrateExerciseRegion(label,region));
             sanitizedCustom.put(entry);
         }
         java.util.HashSet<String> hideIds = new java.util.HashSet<>();
@@ -1559,6 +1568,21 @@ public final class MainActivity extends Activity {
         result.put("sort_mode", mode);
         result.put("custom",sanitizedCustom);
         result.put("hidden",sanitizedHidden);
+        JSONArray overrides = input.optJSONArray("overrides");
+        JSONArray cleanOverrides = new JSONArray();
+        java.util.HashSet<String> overrideIds = new java.util.HashSet<>();
+        if (overrides != null) {
+            if (overrides.length()>64) throw new IllegalArgumentException("动作修改数量超出限制");
+            for (int i=0;i<overrides.length();i++) {
+                JSONObject item=overrides.getJSONObject(i);
+                String id=item.optString("id"),label=item.optString("label").trim(),region=item.optString("region");
+                if (!id.matches("[a-z][a-z0-9_]{1,50}")||id.startsWith("custom_")||!overrideIds.add(id)||
+                        label.isEmpty()||label.length()>60||label.matches("(?s).*?[\\p{Cntrl}].*")||
+                        !majorExerciseRegion(region)) throw new IllegalArgumentException("动作修改名称或部位不合法");
+                cleanOverrides.put(new JSONObject().put("id",id).put("label",label).put("region",region));
+            }
+        }
+        result.put("overrides",cleanOverrides);
         return result;
     }
 
@@ -1623,11 +1647,20 @@ public final class MainActivity extends Activity {
                     JSONObject option = configured.getJSONObject(i);
                     if (id.equals(option.optString("id"))) {
                         customLabel = option.optString("label");
-                        customRegion = option.optString("region");
+                        customRegion = migrateExerciseRegion(customLabel,option.optString("region"));
                         found = true;break;
                     }
                 }
                 if (!found) throw new IllegalArgumentException("自定义动作不存在，请先保存动作目录");
+        }
+        if (customLabel == null) {
+            JSONArray overrides=plain.getCatalog().optJSONArray("overrides");
+            if (overrides != null) for(int i=0;i<overrides.length();i++) {
+                JSONObject option=overrides.getJSONObject(i);
+                if(id.equals(option.optString("id"))) {
+                    customLabel=option.optString("label");customRegion=option.optString("region");break;
+                }
+            }
         }
         int reps = input.getInt("reps");
         double kg = input.getDouble("kg");

@@ -332,3 +332,10 @@ assert.ok(!script.slice(handoffStart,handoffEnd).includes("dispatchEvent"),
  "Live-updated record fields must not re-anchor the slider during drag");
 
 console.log("PASS workout dates, quadrant, trends, dynamic 1–20RM trial sliders");
+// The production classification function applies catalog edits to older rows.
+const regionPart=script.slice(script.indexOf("function primaryRegionForRow("),script.indexOf("const exerciseLabels="));
+const regionFn=vm.runInNewContext(regionPart+"\nprimaryRegionForRow",{majorRegions:["胸","肩","背","腿"],exerciseRegionById:{custom_bicepcurl:"肩",row:"肩"},exerciseRegionOverrides:new Set(["row","custom_bicepcurl"])});
+assert.equal(regionFn({exercise_id:"custom_bicepcurl",exercise_region:"其他"}),"肩");
+assert.equal(regionFn({exercise_id:"row",exercise_region:"背"}),"肩");
+assert.equal(regionFn({exercise_id:"custom_unknownx",exercise_region:"其他"}),"");
+assert.ok(!html.includes('<option value="其他">')&&!html.includes('data-region="其他"'));

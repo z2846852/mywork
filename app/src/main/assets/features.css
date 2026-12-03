@@ -2337,3 +2337,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepReplayControls .sleep-replay-toggle input{width:16px;height:16px;margin:0}
 
 #sleepReplayLegend[hidden]{display:none!important} #sleepReplayLegend{display:inline;line-height:1.5} #sleepReplayControls #sleepReplayView{min-width:0;flex:1;min-height:28px;padding:3px 6px;font-size:11px}
+
+.exercise-inline-edit{font-size:11px;padding:3px 8px;min-height:24px}
+.exercise-manage-editing{flex-wrap:wrap}.exercise-edit-form{display:grid;grid-template-columns:minmax(0,1fr) 64px auto auto;gap:5px;width:100%;align-items:center}.exercise-edit-form input,.exercise-edit-form select{min-width:0;width:100%;font-size:12px;padding:7px 5px}.exercise-edit-form .mini{margin:0;padding:7px 8px;font-size:11px}

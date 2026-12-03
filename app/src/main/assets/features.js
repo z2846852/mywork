@@ -12,7 +12,7 @@ const foodPresets = {
   chicken:{name:"熟鸡胸肉",kcal:165,protein:31,carbs:0,fat:3.6},
   soup:{name:"肉骨茶/排骨汤",kcal:null}
 };
-const regions = ["胸","肩","背","腿","其他"];
+const regions = ["胸","肩","背","腿"];
 const regionCodes = {胸:"chest",肩:"shoulders",背:"back",腿:"legs",手臂:"arms",核心:"core"};
 const exRegion = {
   chest_press:"胸",smith_bench:"胸",pec_deck:"胸",incline_chest_press:"胸",
@@ -265,10 +265,7 @@ $("saveNutrition").onclick=()=>{
 };
 
 function categoryForRow(row) {
-  const category=primaryRegionForRow(row);
-  return category==="其他"?
-    (window.BodyTraceExerciseCatalog?.region(row.exercise_id)||exRegion[row.exercise_id]||"其他"):
-    category;
+  return primaryRegionForRow(row);
 }
 function regionalCounts() {
   const counts=Object.fromEntries(regions.map(r=>[r,0]));
@@ -276,7 +273,7 @@ function regionalCounts() {
   for(const r of state.rows) {
     const key=categoryForRow(r);
     if(!isFailedAttempt(r) && r.session_date>=start && r.session_date<=end){
-      counts[Object.hasOwn(counts,key)?key:"其他"]++;
+      if(Object.hasOwn(counts,key))counts[key]++;
     }
   }
   return counts;
@@ -1161,7 +1158,7 @@ function renderStrength(){
   root.append(empty);return;
  }
  for(const [recentRank,group] of groups.entries()){
-  const region=categoryForRow(group.records.at(-1).row)||"其他";
+  const region=categoryForRow(group.records.at(-1).row)||"";
   const card=document.createElement("article");card.className="strength-exercise-card";
   card.dataset.region=region;
   card.style.setProperty("--region-accent",regionThemeColors[region]||"#8bb6ad");
@@ -1170,7 +1167,7 @@ function renderStrength(){
   const heading=document.createElement("div");heading.className="strength-exercise-heading";
   const header=document.createElement("div");header.className="strength-exercise-info";
   const title=document.createElement("h3");
-  title.textContent="【"+region+"】"+(exerciseLabels[group.id]||group.records.at(-1)?.row.exercise||group.id);
+  title.textContent=(region?"【"+region+"】":"")+(exerciseLabels[group.id]||group.records.at(-1)?.row.exercise||group.id);
   const date=document.createElement("small");
   date.textContent="最近记录 "+(group.latestDate||"未知日期")+
    (group.latestRow?" · "+compactStrengthSet(group.latestRow,group.id):"");
