@@ -193,7 +193,8 @@ final class SleepSessions {
     // Compact derived report; the full raw trace and journal remain the evidence.
     private static JSONObject feedbackReport(JSONObject diagnostics,JSONArray events,boolean journalPresent)throws Exception{
         JSONObject report=new JSONObject().put("schema_version",1).put("journal_present",journalPresent);
-        if(diagnostics!=null&&diagnostics.optInt("qualified_rule_version")==5&&diagnostics.has("qualified_windows_v1")){
+        int rule=diagnostics==null?0:diagnostics.optInt("qualified_rule_version");
+        if(diagnostics!=null&&(rule==5||rule==6)&&diagnostics.has("qualified_windows_v1")){
             String trace=diagnostics.getString("qualified_windows_v1");
             int armed=0,positive=0,silent=0,silentPositive=0,unknown=0;
             JSONArray hourly=new JSONArray();
@@ -213,7 +214,7 @@ final class SleepSessions {
                     .put("armed_qualified_seconds",h).put("silent_valid_seconds",q)
                     .put("silent_qualified_seconds",j).put("unknown_seconds",u));
             }
-            report.put("rule_version",5).put("trace_seconds",trace.length())
+            report.put("rule_version",rule).put("trace_seconds",trace.length())
                 .put("armed_valid_seconds",armed).put("armed_qualified_seconds",positive)
                 .put("silent_valid_seconds",silent).put("silent_qualified_seconds",silentPositive)
                 .put("unknown_seconds",unknown).put("hourly",hourly);
@@ -222,14 +223,15 @@ final class SleepSessions {
             report.put("gate_window_counts",diagnostics.getJSONObject("gate_window_counts"));
         if(journalPresent){
             JSONObject counts=new JSONObject();
-            for(String kind:new String[]{"planned","cue","execution_completed","execution_failed","quiet_rearmed","self_report","v5_stopped","v5_continued","v5_incomplete","other_outcome"})
+            for(String kind:new String[]{"planned","cue","execution_completed","execution_failed","quiet_rearmed","self_report","v5_stopped","v5_continued","v5_incomplete","v6_stopped","v6_continued","v6_incomplete","other_outcome"})
                 counts.put(kind,0);
             for(int i=0;i<events.length();i++){
                 JSONObject e=events.optJSONObject(i);if(e==null)continue;
                 String kind=e.optString("kind");
                 if("trial_outcome".equals(kind)){
                     String result=e.optString("result");
-                    kind=e.optInt("observation_schema")==5&&("stopped".equals(result)||"continued".equals(result)||"incomplete".equals(result))?"v5_"+result:"other_outcome";
+                    int version=e.optInt("observation_schema");
+                    kind=(version==5||version==6)&&("stopped".equals(result)||"continued".equals(result)||"incomplete".equals(result))?"v"+version+"_"+result:"other_outcome";
                 }
                 if(counts.has(kind))counts.put(kind,counts.getInt(kind)+1);
             }
