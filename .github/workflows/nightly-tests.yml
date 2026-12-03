@@ -224,7 +224,7 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepReport.java scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepReportTest
-          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/LiveSleepTrace.java scripts/host_sleep_trace/com/z2846852/bodytrace/SleepYamnetClassifier.java scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/LiveSleepTrace.java app/src/main/java/com/z2846852/bodytrace/SleepArchiveRevision.java scripts/host_sleep_trace/com/z2846852/bodytrace/SleepYamnetClassifier.java scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.LiveSleepTraceTest
       - name: Verify optional UI-only update bundle
         if: ${{ !cancelled() }}

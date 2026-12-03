@@ -430,8 +430,12 @@ final class SleepSessions {
     // Cheap local revision tracks all snapshot inputs. Old receipts deliberately
     // become pending once so all existing analyzed nights are backfilled.
     static synchronized String experimentRevision(Context context,String id)throws Exception{
-        return "archive-v2/"+stamp(json(context,id))+"/"+stamp(envelopeFile(context,id))+
-            "/"+stamp(feedbackFile(context,id))+"/"+stamp(liveCheckpointFile(context,id))+"/"+SnoreFeedbackController.Settings.load(context).threshold;
+        return SleepArchiveRevision.current(stamp(json(context,id)),stamp(envelopeFile(context,id)),
+            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold);
+    }
+    static synchronized boolean experimentRevisionMatches(Context context,String id,String receipt)throws Exception{
+        return SleepArchiveRevision.matches(receipt,stamp(json(context,id)),stamp(envelopeFile(context,id)),
+            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold);
     }
     static synchronized java.util.List<JSONObject> archiveParts(Context context,String id,JSONObject snapshot)throws Exception{
         java.util.List<JSONObject> parts=new java.util.ArrayList<>();
@@ -444,6 +448,7 @@ final class SleepSessions {
         }
         JSONArray levels=doc.optJSONArray("levels_dbfs");
         JSONArray refs=new JSONArray();
+        boolean explicitSource=doc.has("analysis_source");
         if(levels!=null&&levels.length()>0){
             String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores"};
             for(int start=0;start<levels.length();start+=10800){
@@ -451,7 +456,8 @@ final class SleepSessions {
                 JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","analysis")
                     .put("session_id",id).put("date",snapshot.getString("date"))
                     .put("offset_seconds",start).put("sample_period_seconds",1).put("sample_count",end-start)
-                    .put("ai_model",doc.optString("ai_model","")).put("analysis_source",doc.optString("analysis_source","offline_decoded"));
+                    .put("ai_model",doc.optString("ai_model",""));
+                if(explicitSource)part.put("analysis_source",doc.getString("analysis_source"));
                 for(String key:keys){
                     JSONArray values=doc.optJSONArray(key);
                     if(values==null||values.length()!=levels.length())continue;
@@ -462,9 +468,10 @@ final class SleepSessions {
                 refs.put(GitHubApi.sleepSnapshotPath(part));parts.add(part);
             }
         }
-        snapshot.put("analysis_v1",new JSONObject().put("sample_period_seconds",1)
-            .put("sample_count",levels==null?0:levels.length()).put("available",refs.length()>0).put("parts",refs)
-            .put("source",doc.optString("analysis_source","offline_decoded")).put("missing_seconds",doc.optInt("missing_seconds",0)));
+        JSONObject analysisInfo=new JSONObject().put("sample_period_seconds",1)
+            .put("sample_count",levels==null?0:levels.length()).put("available",refs.length()>0).put("parts",refs);
+        if(explicitSource)analysisInfo.put("source",doc.getString("analysis_source")).put("missing_seconds",doc.optInt("missing_seconds",0));
+        snapshot.put("analysis_v1",analysisInfo);
         // Oversized journals are split by bytes, preserving event order and fields.
         JSONArray events=snapshot.optJSONArray("events");
         if(events!=null&&events.toString().getBytes(StandardCharsets.UTF_8).length>480000){

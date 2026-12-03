@@ -1314,7 +1314,7 @@ public final class MainActivity extends Activity {
     /** A content-addressed snapshot is uploaded only when its content changes.
      * Local successful paths are receipts, not a substitute for remote backups. */
     private boolean sleepArchiveSynced(android.content.SharedPreferences uploads,String id)throws Exception{
-        return !uploads.getString(id,"").isEmpty()&&SleepSessions.experimentRevision(this,id).equals(uploads.getString(id+":revision",""));
+        return !uploads.getString(id,"").isEmpty()&&SleepSessions.experimentRevisionMatches(this,id,uploads.getString(id+":revision",""));
     }
     private void sendSleepSyncCounts(){
         try{
