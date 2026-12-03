@@ -1,4 +1,4 @@
-package com.z2844252.bodytrace;
+package com.z2846852.bodytrace;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,7 +25,7 @@ public final class SleepReportTest {
         check(out.getJSONArray("responses").getJSONArray(0).isNull(2),"missing observation must not mean zero");
         check(out.getJSONArray("responses").getJSONArray(1).getInt(2)==0,"observed zero preserved");
         check(!out.has("events")&&!out.has("comparison_metrics")&&!out.has("trigger_diagnostics_v1")&&!out.has("snore_windows_v1"),"no raw or duplicate data");
-        check(out.toString().length()<6000,"compact clipboard budget for long recording");
+        check(out.toString().length()<9000,"compact clipboard budget for long recording");
         check(original.equals(input.toString()),"read-only projection");
         m.put("sound_count",JSONObject.NULL);
         check(SleepReport.compact(input).getJSONObject("interventions").isNull("total"),"unknown channel counts");
@@ -34,6 +34,17 @@ public final class SleepReportTest {
         m.put("sound_count",10).put("vibration_count",8).put("mixed_count",5);
         channels=SleepReport.compact(input).getJSONObject("interventions");
         check(channels.getInt("total")==13&&channels.getInt("sound_only")==5&&channels.getInt("vibration_only")==3,"mixed and independent channels");
+        input.put("events",new JSONArray().put(new JSONObject().put("kind","cue")
+            .put("offset_ms",60000L).put("sound_enabled",true).put("vibration",true)
+            .put("volume",25).put("parameters",new JSONObject().put("trial_id","synthetic-trial")
+                .put("vibrationAmplitude",30).put("direct_gain_percent",50)))
+            .put(new JSONObject().put("kind","trial_outcome").put("trial_id","synthetic-trial")
+                .put("result","continued").put("observation_schema",6)));
+        out=SleepReport.compact(input);
+        JSONArray row=out.getJSONArray("responses").getJSONArray(1);
+        check(row.getInt(4)==25&&row.getInt(5)==30&&row.getInt(6)==50,"cue parameters retained");
+        check(row.getString(7).equals("continued")&&row.getInt(8)==6,"versioned outcome joined");
+        input.remove("events");
         input.remove("snore_metrics");
         out=SleepReport.compact(input);
         check(out.isNull("candidate")&&out.isNull("responses"),"missing metrics preserved");
