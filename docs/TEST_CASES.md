@@ -19,3 +19,5 @@
 | MW-TC-013 | MW-AR-012 | 既有 | 并发冲突、幂等及丢失响应重试 | GitHubApiSyncTest.java |
 | MW-TC-014 | MW-AR-013 | 既有 | 差分生成与还原往返 | test_apk_delta.py |
 | MW-TC-015 | MW-AR-014 | 既有 | 真机差分安装和数据保留 | 真机 |
+| MW-TC-016 | MW-AR-015 | [#31](https://github.com/z2846852/mywork/issues/31) | 模拟新旧地址切换、重定向、错误 ID、公开仓库拒写 | GitHubApiSyncTest.java |
+| MW-TC-017 | MW-AR-015 | [#31](https://github.com/z2846852/mywork/issues/31) | 覆盖升级后实际 PAT 同步，确认本地待同步记录保留 | 真机 |

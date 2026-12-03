@@ -1279,7 +1279,7 @@ body.overview-muscle-open{overflow:hidden}
 </div>
 <div class="panel" id="gitHistoryPanel">
  <div class="row wrap"><div><h2>Git log · 最近10次提交</h2>
- <p class="sub">私有 z2846852/- 仓库 main 分支，只有点击「刷新」才查询 Git log；绿色新增、红色删除。</p></div>
+ <p class="sub">私有 MyHealthData 仓库 main 分支，只有点击「刷新」才查询 Git log；绿色新增、红色删除。</p></div>
  <button type="button" class="secondary mini" id="refreshGitLog">刷新</button></div>
  <p class="sub" id="gitLogStatus" role="status" style="margin-top:12px">需要连接 GitHub 才能读取。</p>
  <div id="gitLogList"></div>
@@ -1290,9 +1290,9 @@ body.overview-muscle-open{overflow:hidden}
 <button class="secondary" id="showViewJson" style="margin-top:12px;width:100%">查看生成的 view_model.json</button>
 <pre id="viewJsonPreview" style="display:none;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;margin-top:14px;background:#0c171a;padding:14px;border:1px solid #305248;border-radius:12px;font-size:11px"></pre>
 </div>
-<div class="panel"><h2>架构</h2><p class="note">mywork（公开）：代码、APK 和经允许发布的演示数据。<br>“-” （私有）：每日 JSON 为唯一新记录入口；App 本地保存、清洗并绘制训练与身体指标；GitHub 只负责备份以及与 ChatGPT 同步。<br>Actions 仍负责构建新版 APK，旧图表工作流仅供维护历史兼容报表。<br>ChatGPT 的 GitHub 连接独立于 App，不受影响。</p></div>
+<div class="panel"><h2>架构</h2><p class="note">mywork（公开）：代码、APK 和经允许发布的演示数据。<br>MyHealthData（私有）：每日 JSON 为唯一新记录入口；App 本地保存、清洗并绘制训练与身体指标；GitHub 只负责备份以及与 ChatGPT 同步。<br>Actions 仍负责构建新版 APK，旧图表工作流仅供维护历史兼容报表。<br>ChatGPT 的 GitHub 连接独立于 App，不受影响。</p></div>
 <div class="panel"><div class="eyebrow">SECURE CONNECTION</div><h2>连接 GitHub 私有仓库</h2>
-<p class="sub">目标仓库：<span class="code">z2846852/-</span> · main</p>
+<p class="sub">目标仓库：<span class="code">z2846852/MyHealthData（兼容旧名）</span> · main</p>
 <p class="note">在 GitHub 创建 Fine-grained personal access token，仅授权此仓库 Contents Read and write。令牌存于本机加密存储，不上传 mywork，也不会发送至第三方服务器。</p>
 <div class="field"><label for="token">GitHub Token</label><input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_..."></div>
 <button id="connect" class="primary">验证并设置 GitHub 同步</button>

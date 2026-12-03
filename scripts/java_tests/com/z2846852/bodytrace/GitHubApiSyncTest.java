@@ -11,10 +11,20 @@ public final class GitHubApiSyncTest {
     static JSONArray events(String id){return new JSONArray().put(row(id));}
     static final class Remote implements GitHubApi.Transport {
         JSONObject data=new JSONObject().put("schema_version",2).put("date",DAY).put("workouts",new JSONArray().put(row(A))).put("measurements",new JSONArray()).put("nutrition",new JSONArray());
-        int sha=1,puts,gets;boolean conflict,offline,lostReply;
+        int sha=1,puts,gets;boolean conflict,offline,lostReply,renamed,wrongId,publicRepo;
+        static final String OLD="https://api.github.com/repos/z2846852/-", NEW="https://api.github.com/repos/z2846852/MyHealthData";
         public String request(String method,String address,String token,String json,boolean missing)throws Exception{
-            check(address.contains("/contents/data/daily/"+DAY+".json"),"unexpected request");
             if(offline)throw new IOException("fixture offline");
+            if(address.equals(OLD)||address.equals(NEW)){
+                if(renamed&&address.equals(OLD))throw new GitHubApi.ApiStatusException(301,"fixture renamed");
+                if(!renamed&&address.equals(NEW))throw new GitHubApi.ApiStatusException(404,"fixture old name");
+                check(method.equals("GET"),"repository metadata read only");
+                return new JSONObject().put("id",wrongId?9L:1452220187L)
+                    .put("full_name",renamed?"z2846852/MyHealthData":"z2846852/-")
+                    .put("private",!publicRepo).put("visibility",publicRepo?"public":"private").toString();
+            }
+            if(renamed&&address.startsWith(OLD+"/"))throw new GitHubApi.ApiStatusException(301,"fixture moved");
+            check(address.startsWith((renamed?NEW:OLD)+"/contents/data/daily/"+DAY+".json"),"unexpected request");
             if(method.equals("GET")){gets++;return new JSONObject().put("sha","rev"+sha).put("encoding","base64").put("content",Base64.getEncoder().encodeToString(data.toString().getBytes(StandardCharsets.UTF_8))).toString();}
             puts++;
             if(conflict){conflict=false;data.getJSONArray("workouts").put(row(B));sha++;throw new GitHubApi.ApiStatusException(409,"fixture conflict");}
@@ -37,6 +47,19 @@ public final class GitHubApiSyncTest {
         check(r.data.getJSONArray("workouts").length()==4,"server accepted before lost response");
         int before=r.puts;api.createEvents("fixture",events(d));
         check(r.puts==before&&r.data.getJSONArray("workouts").length()==4,"retry after lost response is idempotent");
-        System.out.println("GitHub production sync conflict/offline/lost reply tests passed");
+        r.renamed=true;
+        api.createEvents("fixture",events("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"));
+        check(r.data.getJSONArray("workouts").length()==5,"existing client follows verified renamed repo");
+        check(api.repositoryFullName().equals("z2846852/MyHealthData"),"new canonical name");
+        GitHubApi fresh=new GitHubApi(r);fresh.verifyRepositoryAccess("fixture");
+        check(fresh.repositoryFullName().equals("z2846852/MyHealthData"),"fresh client resolves renamed repo");
+        r.wrongId=true; before=r.puts;
+        try{fresh.createEvents("fixture",events("ffffffff-ffff-ffff-ffff-ffffffffffff"));throw new AssertionError("wrong identity must fail");}catch(SecurityException expected){}
+        check(r.puts==before,"no writes to wrong repository");
+        r.wrongId=false;r.publicRepo=true;
+        try{new GitHubApi(r).verifyRepositoryAccess("fixture");throw new AssertionError("public repo must fail");}catch(SecurityException expected){}
+        try{fresh.createEvents("fixture",events("ffffffff-ffff-ffff-ffff-ffffffffffff"));throw new AssertionError("public repo write must fail");}catch(SecurityException expected){}
+        check(r.puts==before,"no writes to public repository");
+        System.out.println("GitHub production sync conflict/offline/lost reply/rename/identity tests passed");
     }
 }

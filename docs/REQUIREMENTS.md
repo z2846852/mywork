@@ -49,6 +49,8 @@
 |---|---|---|---|
 | MW-AR-012 | GitHub 数据并发同步不丢记录且重试幂等。 | SHA 冲突后重新读取并合并；相同 UUID 或响应丢失后的重试不重复写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
 
+| MW-AR-015 | 私有数据仓库重命名兼容（[DR #31](https://github.com/z2846852/mywork/issues/31)）。 | 新旧名称对应同一私有仓库 ID；拒绝错误身份或公开仓库；保留路径、待同步记录与幂等写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java)、真机 |
+
 ## 安装与升级
 
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
