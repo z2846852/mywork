@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Generate My Kit v1 acceptance report from actual GitHub Actions step outcomes."""
+import argparse
+import json
+import os
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SUITES = {
+    "SleepReportTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java",
+    "PhoneSleepInferenceTest.java": "scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java",
+    "test_rest_timer.js": "scripts/test_rest_timer.js",
+    "test_workout_date_heat.js": "scripts/test_workout_date_heat.js",
+    "VoiceLabDspTest.java": "scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java",
+    "GitHubApiSyncTest.java": "scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java",
+    "test_apk_delta.py": "scripts/test_apk_delta.py",
+}
+LABELS = {"success": "通过", "failure": "失败", "skipped": "跳过",
+          "cancelled": "取消", "missing": "未执行", "pending": "待自动化",
+          "manual": "真机待验"}
+LINK = re.compile(r"\[([^\]]+)\]\(\.\./([^\)]+)\)")
+RID = re.compile(r"MW-AR-\d{3,}")
+TID = re.compile(r"MW-TC-\d{3,}")
+
+def cells(line):
+    return [c.strip() for c in line.strip("|").split("|")]
+
+def registry(root=ROOT):
+    entries, seen, group = [], set(), ""
+    for line in (root / "docs/REQUIREMENTS.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            group = line[3:]
+        if not line.startswith("| MW-AR-"):
+            continue
+        row = cells(line)
+        if len(row) != 4:
+            raise ValueError("Malformed AR row: " + line)
+        rid, name, accept, coverage = row
+        if not RID.fullmatch(rid) or rid in seen or not all((group, name, accept)):
+            raise ValueError("Invalid AR: " + rid)
+        seen.add(rid)
+        suites = []
+        if coverage not in ("待自动化", "真机", "已搁置"):
+            links = LINK.findall(coverage)
+            if not links or ", ".join(f"[{n}](../{p})" for n, p in links) != coverage:
+                raise ValueError("Invalid coverage: " + rid)
+            for n, p in links:
+                if SUITES.get(n) != p or n in suites or not (root / p).is_file():
+                    raise ValueError("Unknown test source: " + n)
+                suites.append(n)
+        entries.append((group, rid, name, accept, coverage, suites))
+    if not entries:
+        raise ValueError("Empty AR registry")
+    by_id = {e[1]: e for e in entries}
+    tests, tids, covered = [], set(), set()
+    for line in (root / "docs/TEST_CASES.md").read_text(encoding="utf-8").splitlines():
+        if not line.startswith("| MW-TC-"):
+            continue
+        row = cells(line)
+        if len(row) != 5:
+            raise ValueError("Malformed TC row: " + line)
+        tid, rid, origin, name, suite = row
+        if not TID.fullmatch(tid) or tid in tids or rid not in by_id or not origin or not name:
+            raise ValueError("Invalid TC: " + tid)
+        entry = by_id[rid]
+        if suite not in (entry[5] or [entry[4]]):
+            raise ValueError("TC/AR evidence mismatch: " + tid)
+        tids.add(tid)
+        covered.add((rid, suite))
+        tests.append(row)
+    for entry in entries:
+        if any((entry[1], s) not in covered for s in (entry[5] or [entry[4]])):
+            raise ValueError("AR missing TC mapping: " + entry[1])
+    return entries, tests
+
+def outcome(values, name):
+    return values.get(name, "missing")
+
+def requirement_result(entry, values):
+    if not entry[5]:
+        return {"真机":"manual", "待自动化":"pending", "已搁置":"pending"}[entry[4]]
+    statuses = [outcome(values, s) for s in entry[5]]
+    if "failure" in statuses:
+        return "failure"
+    if all(s == "success" for s in statuses):
+        return "success"
+    return "missing"
+
+def render(sha, values, output, root=ROOT, summary=None):
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Invalid source SHA")
+    if set(values) - set(SUITES) or any(v not in ("success","failure","skipped","cancelled","missing") for v in values.values()):
+        raise ValueError("Invalid suite outcome")
+    entries, tests = registry(root)
+    lines = ["# My Work 需求验收报告", "", "测试源提交：" + sha, "",
+             "仅依据实际 CI 步骤结果；套件关联通过不代表单个 TC 独立通过或真机验收。", "",
+             "## 按模块查找需求验收", ""]
+    current = None
+    for entry in entries:
+        group, rid, name, accept, coverage, suites = entry
+        if group != current:
+            current = group
+            lines += ["", "### " + group, "", "| ID | 需求 | 验收条件 | 关联套件 | 结果 |",
+                      "|---|---|---|---|---|"]
+        result = LABELS[requirement_result(entry, values)]
+        lines.append("| " + " | ".join([rid, name, accept, ", ".join(suites) or coverage, result]) + " |")
+    lines += ["", "## 实际测试套件", "", "| 套件 | Host CI |", "|---|---|"]
+    for name in SUITES:
+        lines.append(f"| {name} | {LABELS[outcome(values, name)]} |")
+    report = "\n".join(lines) + "\n"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(report, encoding="utf-8")
+    if summary:
+        with summary.open("a", encoding="utf-8") as f:
+            f.write(report)
+    # Separate TC association report for future My Soul per-case views; no independent-pass claims.
+    tc = ["# TC 关联证据（套件级）", "", "测试源提交：" + sha, "",
+          "| TC ID | AR ID | 用例 | 证据套件 | 关联结果 |", "|---|---|---|---|---|"]
+    for tid, rid, origin, name, suite in tests:
+        state = LABELS[outcome(values, suite)] if suite in SUITES else ("真机待验" if suite == "真机" else "待自动化")
+        tc.append(f"| {tid} | {rid} | {name} | {suite} | {state} |")
+    (output.parent / "test-case-report.md").write_text("\n".join(tc) + "\n", encoding="utf-8")
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["validate", "render"])
+    parser.add_argument("--sha")
+    parser.add_argument("--output", type=Path, default=Path("acceptance-report.md"))
+    parser.add_argument("--step", action="append", default=[])
+    args = parser.parse_args()
+    if args.command == "validate":
+        entries, tests = registry()
+        print(f"Validated {len(entries)} AR and {len(tests)} TC")
+        return
+    values = {}
+    for value in args.step:
+        name, result = value.split("=", 1)
+        if name in values:
+            raise ValueError("Duplicate suite: " + name)
+        values[name] = result or "missing"
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    render(args.sha or "", values, args.output, summary=Path(summary) if summary else None)
+
+if __name__ == "__main__":
+    main()
