@@ -1,0 +1,61 @@
+# My Work 软件需求 AR（长期回归契约）
+
+来源：[DR 索引](DR.md)；[TC 用例表](TEST_CASES.md)。本表初始条目为既有已确认需求和当前收敛工作，不冒充已经通过。四列遵循 My Kit v1；关联测试使用套件名与源码链接。ID 全局稳定，不随分组移动改号。后续新 DR 的关联写入 Issue 评论及 TC 来源列；不凭构建或套件结果推断真机体验。
+
+## 睡眠 · 鼾声反馈
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-001 | 实际混合干预不重复计数。 | 声音、振动均含混合时，输出总数按并集计算；无效或未知输入不报零。 | [SleepReportTest.java](../scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java) |
+| MW-AR-002 | 夜间反馈真实效果与睡眠影响需要单独验收。 | 真机确认触发输出、观察效果、干扰及反馈强度，不能把程序执行成功视为止鼾。 | 真机 |
+
+## 睡眠 · 录音分析
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-003 | 手机行为推断保留真实睡眠未知状态。 | 正常夜间候选、跨日时间及未知情况与已确认记录区分，不声称实测睡眠。 | [PhoneSleepInferenceTest.java](../scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java) |
+| MW-AR-004 | 实时与离线分析不得无意义重复推理。 | 录音、模型版本及参数一致时复用有效缓存；条件变化才重新分析。 | 待自动化 |
+
+## 睡眠 · 指标报告
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-005 | 分享报告与原始快照分离。 | 导出不修改输入；不包含逐秒窗口、原始事件或重复比较数据。 | [SleepReportTest.java](../scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java) |
+| MW-AR-006 | 分享报告有界且缺失值如实呈现。 | 小时最多24、干预最多100；省略数量正确；未知观察与观察到零区分；合成超长报告小于9000字符。 | [SleepReportTest.java](../scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java) |
+| MW-AR-007 | 精简报告保留可分析的干预强度与策略结果。 | 按已记录偏移和试验 ID 关联参数及策略版本结果，不凭空补全。 | [SleepReportTest.java](../scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java) |
+| MW-AR-008 | 指标页显示明确的本次录音和有效统计。 | 真机切换两次不同日期录音；验证摘要、反馈详情、复制报告均对应选中会话。 | 真机 |
+
+## 健身 · 训练记录
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-009 | 休息计时允许负数超时。 | 默认休息时间按动作选择；倒计时过零后显示负秒。 | [test_rest_timer.js](../scripts/test_rest_timer.js) |
+
+## 健身 · 趋势分析
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-010 | 热力图按有效训练组统计，失败组不增加训练量。 | 肌群颜色强度分档正确，失败尝试与有效组分别统计。 | [test_workout_date_heat.js](../scripts/test_workout_date_heat.js) |
+
+## 声音与发音
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-011 | 音高测量在合成信号下准确，静音不虚报。 | 440Hz 对应 A4；测试频率误差在既有断言范围内；静音无音高。 | [VoiceLabDspTest.java](../scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java) |
+
+## 数据与同步
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-012 | GitHub 数据并发同步不丢记录且重试幂等。 | SHA 冲突后重新读取并合并；相同 UUID 或响应丢失后的重试不重复写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
+
+## 安装与升级
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-013 | APK 差分还原与目标一致。 | 合成 APK 二进制差分往返得到完全相同的目标字节。 | [test_apk_delta.py](../scripts/test_apk_delta.py) |
+| MW-AR-014 | 原安装版本实际差分覆盖升级。 | 真实 Android 下载、安装、启动且保留旧数据；失败可回退。 | 真机 |
+
+## 身体测量、饮食营养、公共界面
+
+尚未整理独立验收项；不以空表表示功能已验收。新增需求按对应模块补充。
