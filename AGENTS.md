@@ -17,3 +17,5 @@ Read README's My Kit section and [MyKit instructions](https://github.com/z284685
 - 默认 direct；多阶段 tracked 通过 Issue 跟踪及正式分支提交；仅经用户明确授权才使用 PR。不得绕过签名、数据保护、必要测试或审查。
 - 添加或修改 AR 时同步 TC；只有真实断言对应的测试套件才可关联。运行 nightly-tests，查看同源 SHA 的 acceptance-report 和 test-case-report。CI 自动写结果，不人工填绿；套件关联通过不是独立 TC 通过。缺报告、跳过、取消、未知、真机待验都不得算已闭环。
 - PR 合并、提交、出包均不等于验收。Issue 评论回写对应 AR/TC、代码 SHA、CI 及待验项，全部必要条件通过才能关闭 DR；未完成保持打开。没有后台执行器时由用户发起的后续 Agent 会话继续领取。
+
+- 公共组件变更遵循 [MyKit 组件快照同步规范](https://github.com/z2846852/mykit/blob/main/docs/snapshot-sync.md)；按中央清单登记的文件同步，宿主独立编译，未登记或定制代码需审核，不覆盖签名、业务数据、宿主接线。无需每次手动更新整库快照。
