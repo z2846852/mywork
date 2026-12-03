@@ -550,7 +550,9 @@ final class GitHubApi {
                            boolean allowMissing) throws Exception {
         boolean allowedLogRead = "GET".equals(method) &&
                 (address.equals(REPO + "/commits?sha=main&per_page=10")
-                 || address.matches(java.util.regex.Pattern.quote(REPO) + "/commits/[0-9a-f]{40}"));
+                 || address.matches(java.util.regex.Pattern.quote(REPO) + "/commits/[0-9a-f]{40}")
+                 || address.matches(java.util.regex.Pattern.quote(REPO) + "/git/commits/[0-9a-f]{40}")
+                 || address.matches(java.util.regex.Pattern.quote(REPO) + "/git/trees/[0-9a-f]{40}\\?recursive=1"));
         if (!address.equals(REPO) && !address.startsWith(REPO + "/contents/")
                 && !allowedLogRead) {
             throw new SecurityException("Unexpected API host/path");
