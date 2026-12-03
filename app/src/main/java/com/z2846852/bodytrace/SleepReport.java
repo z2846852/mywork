@@ -63,21 +63,47 @@ final class SleepReport {
                 "silent_valid_seconds","silent_qualified_seconds","unknown_seconds");
             JSONObject counts=report.optBoolean("journal_present")?report.optJSONObject("event_counts"):null;
             policy.put("outcomes",counts==null?JSONObject.NULL:fields(counts,"planned","cue",
-                "execution_completed","execution_failed","v5_stopped","v5_continued","v5_incomplete","self_report","other_outcome"));
+                "execution_completed","execution_failed","v5_stopped","v5_continued","v5_incomplete","v6_stopped","v6_continued","v6_incomplete","self_report","other_outcome"));
             out.put("policy",policy);
         }
-        JSONArray responses=m==null?null:m.optJSONArray("responses");
-        JSONArray rows=new JSONArray();
-        if(responses!=null)for(int i=0;i<Math.min(responses.length(),MAX_RESPONSES);i++){
-            JSONObject r=responses.optJSONObject(i);if(r==null)continue;
-            String mode=r.optBoolean("sound")?(r.optBoolean("vibration")?"mixed":"sound"):(r.optBoolean("vibration")?"vibration":"unknown");
-            rows.put(new JSONArray().put(r.optLong("offset_ms")/1000).put(mode)
-                .put(r.optBoolean("observed")?value(r,"quiet_seconds"):JSONObject.NULL)
-                .put(value(r,"censored")));
+        // Match recorded response windows by exact stored offset and policy outcomes by trial id.
+        // Never reconstruct missing observations from a settings change or a nearby cue.
+        java.util.Map<Long,JSONObject> cues=new java.util.LinkedHashMap<>();
+        java.util.Map<String,JSONObject> outcomes=new java.util.HashMap<>();
+        JSONArray events=snapshot.optJSONArray("events");
+        if(events!=null)for(int i=0;i<events.length();i++){
+            JSONObject e=events.optJSONObject(i);if(e==null)continue;
+            if("cue".equals(e.optString("kind"))&&e.has("offset_ms"))cues.putIfAbsent(e.optLong("offset_ms"),e);
+            if("trial_outcome".equals(e.optString("kind"))&&!e.optString("trial_id").isEmpty())
+                outcomes.put(e.optString("trial_id"),e);
         }
-        out.put("response_columns","offset_s,mode,observed_quiet_s,censored")
-            .put("responses",responses==null?JSONObject.NULL:rows)
-            .put("responses_omitted",responses==null?0:Math.max(0,responses.length()-MAX_RESPONSES));
+        JSONArray responses=m==null?null:m.optJSONArray("responses");
+        java.util.Map<Long,JSONObject> observed=new java.util.HashMap<>();
+        if(responses!=null)for(int i=0;i<responses.length();i++){
+            JSONObject r=responses.optJSONObject(i);
+            if(r!=null&&r.has("offset_ms"))observed.putIfAbsent(r.optLong("offset_ms"),r);
+        }
+        java.util.Set<Long> offsets=new java.util.TreeSet<>(cues.keySet());
+        offsets.addAll(observed.keySet());
+        JSONArray rows=new JSONArray();
+        for(long offset:offsets){
+            if(rows.length()>=MAX_RESPONSES)break;
+            JSONObject r=observed.get(offset),e=cues.get(offset);
+            JSONObject p=e==null?null:e.optJSONObject("parameters");
+            boolean sound=r!=null?r.optBoolean("sound"):e!=null&&e.optBoolean("sound_enabled");
+            boolean vib=r!=null?r.optBoolean("vibration"):e!=null&&e.optBoolean("vibration");
+            String mode=sound?(vib?"mixed":"sound"):(vib?"vibration":"unknown");
+            JSONObject outcome=p==null?null:outcomes.get(p.optString("trial_id"));
+            rows.put(new JSONArray().put(offset/1000).put(mode)
+                .put(r!=null&&r.optBoolean("observed")?value(r,"quiet_seconds"):JSONObject.NULL)
+                .put(value(r,"censored")).put(sound?value(e,"volume"):JSONObject.NULL)
+                .put(vib?value(p,"vibrationAmplitude"):JSONObject.NULL)
+                .put(value(p,"direct_gain_percent")).put(value(outcome,"result"))
+                .put(value(outcome,"observation_schema")));
+        }
+        out.put("response_columns","offset_s,mode,observed_quiet_s,censored,volume_pct,vibration_pct,gain_pct,policy_result,policy_version")
+            .put("responses",responses==null&&cues.isEmpty()?JSONObject.NULL:rows)
+            .put("responses_omitted",Math.max(0,offsets.size()-MAX_RESPONSES));
         JSONObject w=snapshot.optJSONObject("wearable_review_v1");
         out.put("wearable",w==null?JSONObject.NULL:fields(w,"coverage_start","coverage_end","uncertainty_seconds","sleep_score","sleep_minutes","baseline_bpm"));
         out.put("note","候选非临床诊断；未检出不等于止鼾或未觉醒；截断只影响分享，完整数据保留。");
