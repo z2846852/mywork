@@ -41,6 +41,26 @@ final class SleepSessions {
         return new File(envelopeDir(context),id+".json");
     }
 
+    static File liveCheckpointFile(Context context,String id){
+        verifyId(id);return new File(envelopeDir(context),id+".live.json");
+    }
+    static synchronized void writeLiveCheckpoint(Context context,String id,JSONObject trace)throws Exception{
+        if(!id.equals(trace.optString("id")))throw new IllegalArgumentException("实时分析 ID 不一致");
+        writeJson(liveCheckpointFile(context,id),trace);
+    }
+    static synchronized JSONObject readLiveCheckpoint(Context context,String id)throws Exception{
+        File file=liveCheckpointFile(context,id);
+        if(!DurableJsonFiles.hasCommittedFile(file))return null;
+        JSONObject trace=readJson(file,10_000_000);
+        if(!id.equals(trace.optString("id")))throw new IllegalStateException("实时分析 ID 不一致");
+        return trace;
+    }
+    static JSONObject liveTraceInfo(JSONObject trace)throws Exception{
+        return new JSONObject().put("source","live_pcm").put("sample_count",trace.optInt("sample_count"))
+            .put("missing_seconds",trace.optInt("missing_seconds"))
+            .put("complete",trace.optBoolean("complete")).put("finalized",trace.optBoolean("finalized"));
+    }
+
     /** Session-scoped append journal: never overwritten by offline analysis/cache updates. */
     static File feedbackFile(Context context,String id){
         verifyId(id);
@@ -402,17 +422,26 @@ final class SleepSessions {
         data.put("comparison_metrics",comparison==null?JSONObject.NULL:comparison);
         data.put("comparison_threshold",threshold);
         data.put("events",readFeedback(context,id));
+        JSONObject live=readLiveCheckpoint(context,id);
+        if(live!=null)data.put("live_analysis_v1",liveTraceInfo(live));
+        if(meta.has("analysis_source"))data.put("analysis_source",meta.getString("analysis_source"));
         return data;
     }
     // Cheap local revision tracks all snapshot inputs. Old receipts deliberately
     // become pending once so all existing analyzed nights are backfilled.
     static synchronized String experimentRevision(Context context,String id)throws Exception{
         return "archive-v2/"+stamp(json(context,id))+"/"+stamp(envelopeFile(context,id))+
-            "/"+stamp(feedbackFile(context,id))+"/"+SnoreFeedbackController.Settings.load(context).threshold;
+            "/"+stamp(feedbackFile(context,id))+"/"+stamp(liveCheckpointFile(context,id))+"/"+SnoreFeedbackController.Settings.load(context).threshold;
     }
     static synchronized java.util.List<JSONObject> archiveParts(Context context,String id,JSONObject snapshot)throws Exception{
         java.util.List<JSONObject> parts=new java.util.ArrayList<>();
         JSONObject doc=load(context,id);
+        // An interrupted/incomplete live cache is still valuable cloud evidence.
+        // Never expose it as a complete display cache or compute zeros for gaps.
+        if(doc.optJSONArray("levels_dbfs")==null){
+            JSONObject live=readLiveCheckpoint(context,id);
+            if(live!=null)doc=live;
+        }
         JSONArray levels=doc.optJSONArray("levels_dbfs");
         JSONArray refs=new JSONArray();
         if(levels!=null&&levels.length()>0){
@@ -422,7 +451,7 @@ final class SleepSessions {
                 JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","analysis")
                     .put("session_id",id).put("date",snapshot.getString("date"))
                     .put("offset_seconds",start).put("sample_period_seconds",1).put("sample_count",end-start)
-                    .put("ai_model",doc.optString("ai_model",""));
+                    .put("ai_model",doc.optString("ai_model","")).put("analysis_source",doc.optString("analysis_source","offline_decoded"));
                 for(String key:keys){
                     JSONArray values=doc.optJSONArray(key);
                     if(values==null||values.length()!=levels.length())continue;
@@ -434,7 +463,8 @@ final class SleepSessions {
             }
         }
         snapshot.put("analysis_v1",new JSONObject().put("sample_period_seconds",1)
-            .put("sample_count",levels==null?0:levels.length()).put("available",refs.length()>0).put("parts",refs));
+            .put("sample_count",levels==null?0:levels.length()).put("available",refs.length()>0).put("parts",refs)
+            .put("source",doc.optString("analysis_source","offline_decoded")).put("missing_seconds",doc.optInt("missing_seconds",0)));
         // Oversized journals are split by bytes, preserving event order and fields.
         JSONArray events=snapshot.optJSONArray("events");
         if(events!=null&&events.toString().getBytes(StandardCharsets.UTF_8).length>480000){
@@ -602,6 +632,7 @@ final class SleepSessions {
                     // Persist interrupted status and last committed evidence; never claim the M4A was finalized.
                     if("recording".equals(s.optString("status"))&&!SleepRecorderService.isCurrentSession(id)){
                         long checkpoint=DurableJsonFiles.recoveredDuration(s.optLong("duration_ms",0),s.optLong("checkpoint_duration_ms",0),s.optString("snore_windows_v1","").length());
+                        try{JSONObject live=readLiveCheckpoint(context,id);if(live!=null){checkpoint=Math.max(checkpoint,live.optLong("sample_count")*1000L);s.put("live_analysis_v1",liveTraceInfo(live));}}catch(Exception ignored){}
                         s.put("status","interrupted").put("duration_ms",checkpoint).put("duration_is_lower_bound",true)
                             .put("error","录音异常中断；时长为已保存证据下限，音频可能未完成封装");
                         if(checkpoint>0&&s.optLong("started_ms",0)>0)s.put("ended_ms",s.optLong("started_ms")+checkpoint);
@@ -639,7 +670,7 @@ final class SleepSessions {
                     }
                     JSONObject summary = new JSONObject();
                     for (String key : new String[]{"id","started_ms","ended_ms","status","error",
-                            "source","date_basis","original_name","duration_ms","duration_is_lower_bound","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1"}) {
+                            "source","date_basis","original_name","duration_ms","duration_is_lower_bound","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1","live_analysis_v1","analysis_source"}) {
                         if (s.has(key)) summary.put(key, s.get(key));
                     }
                     boolean external=isExternal(s);

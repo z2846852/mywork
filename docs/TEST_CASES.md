@@ -23,3 +23,4 @@
 | MW-TC-017 | MW-AR-018 | [#31](https://github.com/z2846852/mywork/issues/31) | 覆盖升级后实际 PAT 同步，确认本地待同步记录保留 | 真机 |
 | MW-TC-018 | MW-AR-016 | [#33](https://github.com/z2846852/mywork/issues/33) | 旧肱二头肌、内置动作改分类、未知旧分类、四分类入口 | test_workout_date_heat.js |
 | MW-TC-019 | MW-AR-017 | [#33](https://github.com/z2846852/mywork/issues/33) | 真机编辑、同步、重启及历史曲线连续；320–390px 编辑区无重叠、可点击、刷新不丢草稿（Chromium smoke 提供辅助证据） | 真机 |
+| MW-TC-022 | MW-AR-022 | 既有 | 无反馈整夜结束直接读取缓存；掉帧和停止时尾部处理；异常退出与私有归档 | 真机 |

@@ -206,14 +206,17 @@ public final class SleepRecorderService extends Service {
     }
     private static final class LiveWindow {
         final long second; final short[] pcm; final boolean muted;
+        final LiveSleepTrace trace; final int traceSecond;
         final long capturedElapsedMs=SystemClock.elapsedRealtime();
-        LiveWindow(long second,short[] pcm,boolean muted){
-            this.second=second;this.pcm=pcm;this.muted=muted;
+        LiveWindow(long second,short[] pcm,boolean muted,LiveSleepTrace trace,int traceSecond){
+            this.second=second;this.pcm=pcm;this.muted=muted;this.trace=trace;this.traceSecond=traceSecond;
         }
     }
     private final ArrayBlockingQueue<LiveWindow> inferenceQueue = new ArrayBlockingQueue<>(4);
     private volatile AudioRecord microphone;
     private volatile boolean running;
+    private volatile boolean captureDone=true;
+    private volatile LiveSleepTrace liveTrace;
     private volatile boolean recordRequested;
     private volatile boolean started;
     private Thread captureThread;
@@ -328,7 +331,7 @@ public final class SleepRecorderService extends Service {
             inferredWindows=0;droppedWindows=0;latestMic=null;capturedSamples=0;
             inferenceState="loading";inferenceError="";
             if(feedbackEnabled)feedbackStartedMs=System.currentTimeMillis();
-            inferenceQueue.clear();
+            inferenceQueue.clear();captureDone=false;liveTrace=null;
             captureThread=new Thread(this::capture,"sleep-pcm-shared");
             captureThread.start();
             sendFeedbackStatus();
@@ -397,6 +400,8 @@ public final class SleepRecorderService extends Service {
             int windowPos=0;
             long windowSecond=0;
             boolean windowMuted=false;
+            int traceSecond=0;
+            SleepAudioAnalyzer.EnvelopeAccumulator recordEnvelope=null;
             while(running&&SystemClock.elapsedRealtime()-startElapsed<MAX_DURATION_MS){
                 int count=record.read(pcm,0,pcm.length,AudioRecord.READ_BLOCKING);
                 if(count<0){
@@ -405,16 +410,27 @@ public final class SleepRecorderService extends Service {
                 }
                 if(count==0)continue;
                 if(writer==null&&recordRequested)writer=beginRecording();
+                // Align both recorded envelope and inference blocks to the first
+                // sample written to M4A, even when upgrading mic-only mode.
+                if(writer!=null&&recordEnvelope==null){
+                    final LiveSleepTrace trace=new LiveSleepTrace(id);liveTrace=trace;
+                    recordEnvelope=new SleepAudioAnalyzer.EnvelopeAccumulator(SAMPLE_RATE,1,(rms,peak,shortRms)->{
+                        int n=trace.addEnvelope(rms,peak,shortRms);
+                        if(n>0&&n%30==0)checkpointLiveTrace(trace);
+                    });
+                    windowPos=0;windowMuted=false;windowSecond=(capturedSamples+SAMPLE_RATE-1)/SAMPLE_RATE;traceSecond=0;
+                }
                 if(writer!=null)writer.write(pcm,count);
                 capturedSamples+=count;
                 // Same statistics as offline analysis, with indexed whole-second model windows.
                 boolean muted=SnoreFeedbackController.suppressMicrophone();
                 for(int i=0;i<count;i++){
                     envelope.add(pcm[i]);
+                    if(recordEnvelope!=null)recordEnvelope.add(pcm[i]);
                     window[windowPos++]=pcm[i];
                     windowMuted|=muted;
                     if(windowPos==SAMPLE_RATE){
-                        LiveWindow block=new LiveWindow(windowSecond++,window,windowMuted);
+                        LiveWindow block=new LiveWindow(windowSecond++,window,windowMuted,recordEnvelope==null?null:liveTrace,recordEnvelope==null?-1:traceSecond++);
                         if(!inferenceQueue.offer(block)){
                             inferenceQueue.poll();droppedWindows++;inferenceQueue.offer(block);
                         }
@@ -433,7 +449,7 @@ public final class SleepRecorderService extends Service {
             running=false;microphoneActive=false;feedbackEnabled=false;
             inferenceState="idle";
             recordRequested=false;stopAutoCue();
-            inferenceQueue.clear();
+            captureDone=true; // Drain already captured complete windows without emitting feedback.
             if(record!=null){
                 try{record.stop();}catch(Exception ignored){}
                 try{record.release();}catch(Exception ignored){}
@@ -441,17 +457,23 @@ public final class SleepRecorderService extends Service {
             microphone=null;
             if(writer!=null)try{writer.close();}catch(Exception ignored){}
             if(inferenceThread!=null){
-                try{inferenceThread.join(1000);}catch(InterruptedException ignored){
+                try{inferenceThread.join(5000);}catch(InterruptedException ignored){
                     Thread.currentThread().interrupt();
                 }
                 inferenceThread=null;
             }
+            inferenceQueue.clear();
             finalizeSession(valid,problem);
             releaseWakeLock();
             sendFeedbackStatus();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         }
+    }
+
+    private void checkpointLiveTrace(LiveSleepTrace trace){
+        try{SleepSessions.writeLiveCheckpoint(this,trace.id,trace.snapshot(false));}
+        catch(Exception e){android.util.Log.w("SleepFeedback","Live analysis checkpoint failed; audio retained",e);}
     }
 
     private void sendMicrophoneSecond(long second,double rms,double peak,double shortRms) {
@@ -481,7 +503,7 @@ public final class SleepRecorderService extends Service {
         String lastLimitReason="";
         try(SleepYamnetClassifier classifier=new SleepYamnetClassifier(this,SAMPLE_RATE,1)){
             inferenceState="running";sendFeedbackStatus();
-            while(running){
+            while(running||!captureDone||!inferenceQueue.isEmpty()){
                 LiveWindow block=inferenceQueue.poll(300,TimeUnit.MILLISECONDS);
                 if(block==null)continue;
                 boolean uncertain=block.muted||previousMuted||block.second!=lastSecond+1;
@@ -489,8 +511,9 @@ public final class SleepRecorderService extends Service {
                 int before=classifier.scoreCount();
                 for(short sample:block.pcm)classifier.addSample(block.muted?0:sample);
                 if(classifier.scoreCount()==before)continue;
-                if(!running)break;
                 double score=classifier.lastSnoreScore();
+                if(block.trace!=null)block.trace.score(block.traceSecond,score,classifier.lastSpeechScore(),block.muted);
+                if(!running)continue; // tail drain saves scores only, never cues
                 lastFeedbackScore=score;inferredWindows++;
                 SnoreFeedbackController.Settings settings=SnoreFeedbackController.Settings.load(this);
                 PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
@@ -693,6 +716,22 @@ public final class SleepRecorderService extends Service {
                 if(failure.isEmpty())failure="录音未能正常完成，音频可能不完整";
                 session.put("error",failure);
             }else session.remove("error");
+            // Promote only a complete live cache. Gaps remain available in the
+            // checkpoint/archive, and the existing offline decoder can repair
+            // the full recording on demand. A partial trailing second is not invented.
+            LiveSleepTrace trace=liveTrace;
+            if(trace!=null&&id.equals(trace.id)){
+                try{
+                    JSONObject cached=trace.snapshot(true);
+                    SleepSessions.writeLiveCheckpoint(this,id,cached);
+                    session.put("live_analysis_v1",SleepSessions.liveTraceInfo(cached));
+                    if(saved&&cached.optBoolean("complete")){
+                        for(String key:new String[]{"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores","ai_model"})
+                            session.put(key,cached.get(key));
+                        session.put("analysis_source","live_pcm");
+                    }
+                }catch(Exception e){android.util.Log.w("SleepFeedback","Live analysis finalization failed; audio retained",e);}
+            }
             SleepSessions.write(this,session);
         }catch(Exception e){
             saved=false;

@@ -196,6 +196,7 @@ public final class SleepAnalysisService extends Service {
                 session.put("ai_snore_scores",aiScores);
                 session.put("ai_speech_scores",speechScores);
                 session.put("ai_model",SleepYamnetClassifier.MODEL_NAME);
+                session.put("analysis_source","offline_decoded");
                 // The filename may have been corrected while this multi-hour
                 // decode was running. Merge the LATEST small metadata before
                 // persisting the new AI envelope, or we would overwrite the

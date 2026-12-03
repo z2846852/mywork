@@ -3076,6 +3076,7 @@ public final class MainActivity extends Activity {
                             throw new IllegalStateException("无法删除 App 内音频副本");
                     }
                     File cache=SleepSessions.envelopeFile(MainActivity.this,sessionId);
+                    new android.util.AtomicFile(SleepSessions.liveCheckpointFile(MainActivity.this,sessionId)).delete();
                     if(cache.exists()&&!cache.delete())
                         throw new IllegalStateException("无法删除 App 的图表缓存");
                     File feedback=SleepSessions.feedbackFile(MainActivity.this,sessionId);
