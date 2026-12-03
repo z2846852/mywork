@@ -1,0 +1,21 @@
+# My Work 测试用例 TC
+
+用例定义不填写通过/失败；结果以同 SHA 的 CI acceptance-report 为准。当前自动测试证据为实际套件级，而非单用例独立执行；同一套件内的多个 TC 只显示关联套件结果。未来增加独立用例报告时保持 TC ID。来源「既有」表示从当前已确认行为整理，没有伪造 DR 票号；新需求必须记录真实 DR Issue。
+
+| TC ID | AR ID | 来源 | 验收用例 | 证据套件 / 方式 |
+|---|---|---|---|---|
+| MW-TC-001 | MW-AR-001 | 既有 | 全混合、独立与混合、非法计数和缺失值 | SleepReportTest.java |
+| MW-TC-002 | MW-AR-002 | 既有 | 真实设备反馈是否有效且未过度干扰 | 真机 |
+| MW-TC-003 | MW-AR-003 | 既有 | 夜间候选、跨日及未知结果 | PhoneSleepInferenceTest.java |
+| MW-TC-004 | MW-AR-004 | 既有 | 重复分析命中缓存、条件变化失效 | 待自动化 |
+| MW-TC-005 | MW-AR-005 | 既有 | 原始 JSON 不变且不包含原始日志 | SleepReportTest.java |
+| MW-TC-006 | MW-AR-006 | 既有 | 超长报告限长及省略数量 | SleepReportTest.java |
+| MW-TC-007 | MW-AR-006 | 既有 | 未观察与已观察零值区分 | SleepReportTest.java |
+| MW-TC-008 | MW-AR-007 | 既有 | 干预参数、偏移、试验结果及版本关联 | SleepReportTest.java |
+| MW-TC-009 | MW-AR-008 | 既有 | 两个会话切换及分享报告一致 | 真机 |
+| MW-TC-010 | MW-AR-009 | 既有 | 默认计时及超时负数 | test_rest_timer.js |
+| MW-TC-011 | MW-AR-010 | 既有 | 热力图分档及失败组剔除 | test_workout_date_heat.js |
+| MW-TC-012 | MW-AR-011 | 既有 | 合成音频音高及静音 | VoiceLabDspTest.java |
+| MW-TC-013 | MW-AR-012 | 既有 | 并发冲突、幂等及丢失响应重试 | GitHubApiSyncTest.java |
+| MW-TC-014 | MW-AR-013 | 既有 | 差分生成与还原往返 | test_apk_delta.py |
+| MW-TC-015 | MW-AR-014 | 既有 | 真机差分安装和数据保留 | 真机 |
