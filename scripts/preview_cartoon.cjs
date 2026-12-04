@@ -6,7 +6,7 @@ const fs=require("node:fs"),path=require("node:path");
 const root=path.resolve(__dirname,"..");
 const read=name=>fs.readFileSync(path.join(root,"app/src/main/assets",name),"utf8");
 let html=read("index.html");
-html=html.replace("</head>","<style>"+read("features.css")+"</style></head>");
+html=html.replace("</head>","<style>"+read("features.css")+"</style><script>"+read("contribution-calendar.js")+"</script></head>");
 html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")+"\n"+read("exercise_catalog.js")+"\n"+read("git_log.js")+"\n"+read("sleep.js")+"\n"+read("sleep_visualization.js")+"\n"+read("voice_lab.js")+"</script></body>");
 (async()=>{
  const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
