@@ -24,17 +24,6 @@ h2{margin:0;font-size:17px}h3{margin:0 0 12px;font-size:15px}
 .sub{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0 0}
 .select{max-width:185px;font-size:12px;padding:9px 10px}
 .scroll{overflow-x:auto;overscroll-behavior-x:contain;margin-top:19px;padding-bottom:4px}
-.weekheads{display:flex;align-items:center;gap:13px;margin:3px 0 7px;font-size:10px;color:var(--muted)}
-.months{position:relative;height:19px;width:1196px;font-size:10px;color:#9db9ae}.month{position:absolute}
-#heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,18px);grid-auto-columns:18px;gap:5px;width:max-content}
-.cell{position:relative;display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr);gap:1px;width:18px;height:18px;border:1px solid #354342;background:#253034;padding:1px;border-radius:3px}
-.cell-quadrant{min-width:0;min-height:0;background:#253034;border-radius:1px}
-.cell-quadrant.active[data-region="胸"]{--region-color:var(--region-chest)}
-.cell-quadrant.active[data-region="肩"]{--region-color:var(--region-shoulder)}
-.cell-quadrant.active[data-region="背"]{--region-color:var(--region-back)}
-.cell-quadrant.active[data-region="腿"]{--region-color:var(--region-leg)}
-.cell[data-other="true"]::after{content:"";position:absolute;right:-2px;bottom:-2px;width:3px;height:3px;border-radius:50%;background:#bac6ca}
-.cell.active{outline:2px solid #fff;outline-offset:2px}.cell.dim{opacity:.35}
 .legend{display:flex;align-items:center;justify-content:end;flex-wrap:wrap;gap:9px;margin-top:13px;font-size:10px;color:var(--muted)}
 .legend .region-key{display:inline-flex;align-items:center;gap:4px}
 .legend .region-key i{width:9px;height:9px;display:inline-block;border-radius:2px;background:var(--key-color)}
@@ -146,23 +135,6 @@ body.overview-muscle-open{overflow:hidden}
  width:min(290px,80vw);padding:10px 12px;line-height:1.5;font-size:11px;
  border-radius:11px;border:1px solid #507e68;background:#213a33;color:#e4f5ec;
  box-shadow:0 8px 24px #0007}
-#page-home #heatScroll{margin-top:8px;padding-bottom:3px;scrollbar-width:thin}
-#page-home #months{height:17px;width:1040px;font-size:10px}
-#page-home #heat{grid-template-rows:repeat(7,17px);grid-auto-columns:17px;gap:3px}
-#page-home #heat .cell{width:17px;height:17px;border-radius:3px}
-#page-home #heat .cell-quadrant{border-radius:1px}
-/* Each day is four independent region-volume pixels: no total-volume green. */
-#page-home #heat .cell{background:#1c282c;border-color:#344149}
-#page-home #heat .cell-quadrant{background:#283338}
-#page-home #heat .cell-quadrant.active{
- background:color-mix(in srgb,var(--region-color) var(--quadrant-strength),#394449)}
-#page-home #heat .cell-quadrant[data-intensity="1"]{--quadrant-strength:30%}
-#page-home #heat .cell-quadrant[data-intensity="2"]{--quadrant-strength:51%}
-#page-home #heat .cell-quadrant[data-intensity="3"]{--quadrant-strength:76%}
-#page-home #heat .cell-quadrant[data-intensity="4"]{--quadrant-strength:100%}
-
-#page-home .legend{justify-content:flex-start;margin-top:8px;gap:3px 7px}
-#page-home .legend .region-filter{min-height:26px;padding:2px 6px;font-size:11px}
 #page-home .overview-day-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #page-home .overview-day-head>div:first-child{min-width:0;flex:1 1 auto}
 #page-home .overview-day-head h2{font-size:clamp(14px,4vw,17px);white-space:nowrap}
@@ -243,8 +215,8 @@ body.overview-muscle-open{overflow:hidden}
  <details class="overview-calendar-help"><summary aria-label="查看日历说明">ⓘ</summary><p>每天四宫格按左上胸（珊瑚红）、右上肩（金黄）、左下背（蓝）、右下腿（紫）分别着色。每格仅按该部位当天完成组数加深：1 组浅、2–3 组中浅、4–5 组较深、6 组及以上最深；没练显示灰色。失败尝试不计入组数，未归类的旧记录仅以角标提示。这不代表肌肉疲劳或真实训练负荷。点击日期仅刷新下方详情，不自动跳走；下方颜色可筛选部位。</p></details></div>
  <select class="select" id="filter" aria-label="筛选日历动作"><option value="">全部训练</option></select>
 </div>
-<div class="scroll" id="heatScroll"><div id="months" class="months"></div><div id="heat" aria-label="训练日期热力图"></div></div>
-<div class="legend" aria-label="点击部位筛选日历和详情">
+<div class="fc-scroll" id="heatScroll"><div id="months" class="fc-months"></div><div class="fc-grid" id="heat" aria-label="训练日期热力图"></div></div>
+<div class="legend fc-legend" aria-label="点击部位筛选日历和详情">
 <button type="button" class="region-key region-filter" data-region="胸" style="--key-color:var(--region-chest)" aria-pressed="false"><i></i>胸</button>
 <button type="button" class="region-key region-filter" data-region="肩" style="--key-color:var(--region-shoulder)" aria-pressed="false"><i></i>肩</button>
 <button type="button" class="region-key region-filter" data-region="背" style="--key-color:var(--region-back)" aria-pressed="false"><i></i>背</button>
@@ -1887,55 +1859,20 @@ function summarizeHeatDays(rows){
  }
  return byDay;
 }
-// Independent per-region saturation; the maximum is not based on total sets.
-// A single leg set must remain pale even on a high-volume chest day.
-function regionIntensityLevel(sets){
- if(sets<=0)return 0;
- if(sets===1)return 1;
- if(sets<=3)return 2;
- if(sets<=5)return 3;
- return 4;
-}
+// Date geometry, quadrant intensity, selection and markers come from My Kit.
+const contributionCalendar=MyKitContribution.mount($("heatPanel"));
 function renderHeat(focusLatest=false){
  const byDay=summarizeHeatDays(filtered());
- const monthTrack=$("months");
- monthTrack.style.width=(52*20)+"px";
  const dateEnd=today>state.selected?today:state.selected;
- const monday=plus(dateEnd,-((parse(dateEnd).getUTCDay()+6)%7));
- const start=plus(monday,-51*7),heat=$("heat"),months=$("months");
- heat.replaceChildren();months.replaceChildren();let lastMonth="";
- for(let w=0;w<52;w++){
-  const first=plus(start,w*7),month=first.slice(0,7);
-  if(month!==lastMonth){
-   const label=document.createElement("span");
-   label.className="month";label.textContent=Number(first.slice(5,7))+"月";
-   label.style.left=(w*20)+"px";months.append(label);lastMonth=month;
-  }
-  for(let d=0;d<7;d++){
-   const day=plus(first,d),counts=byDay.get(day)||{total:0,other:0,regions:{胸:0,肩:0,背:0,腿:0}};
-   const cell=document.createElement("button");
-   cell.type="button";cell.className="cell"+(state.selected===day?" active":"")+(day>today?" dim":"");
-   if(counts.other)cell.dataset.other="true";
-   if(counts.failures)cell.dataset.failed="true";
-   const detail=majorRegions.map(region=>region+counts.regions[region]+"组").join(" / ")+
-    (counts.other?" / 未归类"+counts.other+"组":"")+
-    (counts.failures?" / 失败尝试"+counts.failures+"次":"");
-   cell.title=day+" · "+counts.total+"组（"+detail+"）；四格颜色越深，所对应部位当天组数越多";
-   cell.setAttribute("aria-label",cell.title);
-   for(const region of majorRegions){
-    const quadrant=document.createElement("span");
-    const sets=counts.regions[region];
-    quadrant.className="cell-quadrant"+(sets?" active":"");
-    quadrant.dataset.region=region;
-    quadrant.dataset.intensity=String(regionIntensityLevel(sets));
-    quadrant.setAttribute("aria-hidden","true");
-    cell.append(quadrant);
-   }
-   cell.onclick=()=>selectTrainingDay(day);
-   heat.append(cell);
-  }
- }
- if(focusLatest)focusCalendarLatest();
+ contributionCalendar.render({
+  start:MyKitContribution.plus(MyKitContribution.monday(dateEnd),-51*7),
+  end:MyKitContribution.plus(MyKitContribution.monday(dateEnd),6),
+  today, selected:state.selected, focusLatest, allowEmpty:true, unit:"组",
+  thresholds:[1,3,5],
+  categories:majorRegions.map(label=>({label,color:regionThemeColors[label]})),
+  days:[...byDay].map(([day,entry])=>({day,...entry,counts:majorRegions.map(region=>entry.regions[region])})),
+  onDay:selectTrainingDay
+ });
 }
 function focusCalendarLatest(){
  // DOM must lay out the 52-week grid before horizontal scrollWidth is known.

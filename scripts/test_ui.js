@@ -705,10 +705,11 @@ for(const [region,color] of Object.entries(colorTokens)){
 assert.ok(html.includes('const regionThemeColors=Object.freeze('));
 assert.ok(html.includes('id="recordRegionBadge"'));
 assert.ok(html.includes('const byDay=summarizeHeatDays(filtered())'));
-assert.ok(html.includes('className="cell-quadrant"')||html.includes('className="cell-quadrant"+'));
+const calendarCore=fs.readFileSync(path.join(root,"app/src/main/assets/contribution-calendar.js"),"utf8");
+assert.ok(calendarCore.includes('span.className="cell-quadrant"'));
 assert.ok(!html.includes('grid-template-rows:repeat(7,13px)'));
 const heatStart=script.indexOf("function summarizeHeatDays(");
-const heatEnd=script.indexOf("function focusCalendarLatest()",heatStart);
+const heatEnd=script.indexOf("// Date geometry,",heatStart);
 assert.ok(heatStart>=0&&heatEnd>heatStart);
 const heatFn=vm.runInNewContext(script.slice(heatStart,heatEnd)+"\nsummarizeHeatDays",{
  isFailedAttempt:r=>r.attempt_status==="failed"||String(r.reps).trim()==="0",
@@ -735,22 +736,6 @@ assert.equal(quad.get("2026-11-20").other,1);
 assert.equal(quad.get("2026-11-18").regions["背"],1,
  "Explicit per-record region metadata must be preserved");
 assert.ok(!quad.has("bad-date"));
-const heatThresholds=vm.runInNewContext(script.slice(heatStart,heatEnd)+
- "\nheatIntensityThresholds", {});
-const heatLevel=vm.runInNewContext(script.slice(heatStart,heatEnd)+
- "\nheatIntensityLevel", {});
-const recentDays=[1,8,10,10,10,11,13,13,19,24,24];
-const completedDays=new Map(recentDays.map((sets,index)=>[index,{total:sets}]));
-const thresholds=heatThresholds(completedDays);
-assert.equal(thresholds.normal,15,
- "13 sets should be routine on the current workout history");
-assert.equal(thresholds.peak,30,
- "24 sets should not qualify as exceptional training volume");
-assert.equal(heatLevel(13,thresholds),2);
-assert.equal(heatLevel(24,thresholds),3);
-assert.equal(heatLevel(30,thresholds),4);
-assert.ok(html.includes('--region-mix:48%')&&html.includes('--region-mix:65%'),
- "Routine-volume heat squares must render substantially darker than maximum");
 const regionStart=script.indexOf("function primaryRegionForRow(");
 const regionEnd=script.indexOf("const exerciseLabels=",regionStart);
 const primaryRegion=vm.runInNewContext(
@@ -1677,7 +1662,7 @@ assert.ok(!features.includes('（重量标注待核实）'),
 
 // Calendar browsing should not be reset to the latest date by an unrelated sync.
 const indexStart=script.indexOf("function indexData(){");
-const indexEnd=script.indexOf("function renderHeat(",indexStart);
+const indexEnd=script.indexOf("// Date geometry,",indexStart);
 assert.ok(indexStart>=0&&indexEnd>indexStart);
 const indexNodes={statSets:{},statDays:{},statMovements:{},filter:element("select")};
 const calendarState={

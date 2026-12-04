@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,".."),out=path.join(root,"test-results/browser
 fs.mkdirSync(out,{recursive:true});
 const read=n=>fs.readFileSync(path.join(root,"app/src/main/assets",n),"utf8");
 const assets=["wheel.js","features.js","exercise_catalog.js","git_log.js","sleep.js","rest_timer.js","sleep_visualization.js","voice_lab.js"];
-const html=read("index.html").replace("</head>","<style>"+read("features.css")+"</style></head>")
+const html=read("index.html").replace("</head>","<style>"+read("features.css")+"</style><script>"+read("contribution-calendar.js")+"</script></head>")
  .replace("</body>","<script>"+assets.map(read).join("\n")+"</script></body>");
 (async()=>{
  const results=[],errors=[];
@@ -33,6 +33,27 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator(".tabs button").count(),7);
    assert.equal(await page.locator("#page-home").isVisible(),true);
    await page.evaluate(()=>{window.BodyTraceNative={setUiNavigation:n=>window.__savedPage=n};});
+  });
+  await run("contribution-calendar",async()=>{
+   assert.equal(await page.locator("#heat .cell").count(),364);
+   const day=await page.evaluate(()=>{
+    state.rows=[
+     {session_date:today,exercise_id:"chest_press",exercise_region:"胸",reps:10},
+     {session_date:today,exercise_id:"lateral_raise",exercise_region:"肩",reps:8},
+     {session_date:today,exercise_id:"leg_extension",exercise_region:"腿",reps:0}
+    ];
+    renderHeat(true);
+    return today;
+   });
+   await page.locator('#heat [data-day="'+day+'"]').click();
+   assert.match(await page.locator("#selectedDate").innerText(),/训练详情/);
+   const selected=page.locator("#heat .cell.active");
+   assert.equal(await selected.getAttribute("data-failed"),"true");
+   await page.locator('.region-filter[data-region="胸"]').click();
+   assert.equal(await selected.locator(".cell-quadrant.active").count(),1);
+   assert.equal(await selected.getAttribute("data-failed"),null);
+   await page.locator('.region-filter[data-region="胸"]').click();
+   await page.evaluate(()=>{state.rows=[];renderHeat(true);renderDay();});
   });
   for(const id of ["home","analytics","record","body","sleep","voice","settings"])await run(id,async()=>{
    await page.locator('.tabs button[data-page="'+id+'"]').click();

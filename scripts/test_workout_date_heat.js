@@ -11,21 +11,23 @@ const html = read("app/src/main/assets/index.html");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, "WebView inline script exists");
 new vm.Script(script, { filename:"index.html" });
-const heatPart = script.slice(script.indexOf("function summarizeHeatDays("),
-  script.indexOf("function focusCalendarLatest()"));
+const heatPart = script.slice(script.indexOf("function summarizeHeatDays("),script.indexOf("// Date geometry,"));
 assert.ok(heatPart.startsWith("function summarizeHeatDays("));
+const coreSource=read("app/src/main/assets/contribution-calendar.js");
+const core=vm.runInNewContext(coreSource+"\nMyKitContribution");
 const heatCtx = {
   isFailedAttempt: row => row.attempt_status === "failed" || String(row.reps).trim() === "0",
   primaryRegionForRow: row => row.exercise_region ||
     ({chest_press:"胸",lateral_raise:"肩",row:"背",leg_extension:"腿"})[row.exercise_id] || "其他"
 };
+const level=n=>core.intensity(n,[1,3,5]);
 const heat = vm.runInNewContext(heatPart +
-  "\n({summarizeHeatDays,regionIntensityLevel})",heatCtx);
+  "\n({summarizeHeatDays})",heatCtx);
 for(const [sets,expected] of [
  [0,0],[1,1],[2,2],[3,2],[4,3],[5,3],[6,4],[24,4]
-])assert.equal(heat.regionIntensityLevel(sets),expected,
+])assert.equal(level(sets),expected,
  "Separate quadrant depth should reflect that region's completed set count");
-assert.ok(script.includes('quadrant.dataset.intensity=String(regionIntensityLevel(sets))'));
+assert.ok(script.includes("thresholds:[1,3,5]")&&script.includes("onDay:selectTrainingDay"));
 const actual = heat.summarizeHeatDays([
  {session_date:"2026-11-25",exercise_id:"chest_press",reps:"12"},
  {session_date:"2026-11-25",exercise_id:"row",reps:"0"},
@@ -88,17 +90,17 @@ assert.ok(projection.includes('item.put("source_date",date)'));
 assert.ok(projection.includes('item.put("session_date", effectiveDate)'));
 assert.ok(projection.includes('counts.put(effectiveDate,'));
 assert.ok(github.includes('"action", "session_date", "load_key"'));
-assert.ok(html.includes('--quadrant-strength:30%') &&
- html.includes('--quadrant-strength:100%'));
+assert.ok(coreSource.includes('--quadrant-strength:30%') &&
+ coreSource.includes('--quadrant-strength:100%'));
 assert.ok(!html.includes('#page-home #heat .cell[data-level'),
  "Daily total must no longer color the entire cell green");
 const chestVsLeg=heat.summarizeHeatDays([
  ...Array.from({length:5},()=>({session_date:"2026-11-25",exercise_id:"chest_press",reps:"10"})),
  {session_date:"2026-11-25",exercise_id:"leg_extension",reps:"10"}
 ]).get("2026-11-25");
-assert.equal(heat.regionIntensityLevel(chestVsLeg.regions["胸"]),3);
-assert.equal(heat.regionIntensityLevel(chestVsLeg.regions["腿"]),1);
-assert.equal(heat.regionIntensityLevel(chestVsLeg.regions["肩"]),0);
+assert.equal(level(chestVsLeg.regions["胸"]),3);
+assert.equal(level(chestVsLeg.regions["腿"]),1);
+assert.equal(level(chestVsLeg.regions["肩"]),0);
 // Upper-lower linkage: verify selection state and layout remain stable.
 const trends=read("app/src/main/assets/features.js");
 const css=read("app/src/main/assets/features.css");

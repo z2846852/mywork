@@ -195,7 +195,8 @@ public final class MainActivity extends Activity {
             String css = readUiAsset("features.css");
             String js = readUiAsset("wheel.js") + "\n" + readUiAsset("features.js") +
                     "\n" + readUiAsset("exercise_catalog.js") + "\n" + readUiAsset("git_log.js") + "\n" + readUiAsset("sleep.js") + "\n" + readUiAsset("rest_timer.js") + "\n" + readUiAsset("sleep_visualization.js") + "\n" + readUiAsset("voice_lab.js");
-            html = html.replace("</head>", "<style>" + css + "</style></head>");
+            html = html.replace("</head>", "<style>" + css + "</style><script>" +
+                    readUiAsset("contribution-calendar.js") + "</script></head>");
             // The friendly cartoon avatar is a local SVG; no heavy GLB or
             // third-party scripts are loaded in the 2D release.
             html = html.replace("</body>", "<script>" + js + "</script></body>");
