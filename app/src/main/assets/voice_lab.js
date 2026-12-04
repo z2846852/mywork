@@ -9,7 +9,7 @@
  const oldReceiver=window.bodyTraceReceive;
  const SVG="http://www.w3.org/2000/svg";
  const pitchPoints=[];
- let pitchOn=false,holding=false,analyzing=false,hasPhonemeResult=false,latestNote="",currentPanel="pitch";
+ let pitchOn=false,pitchStarting=false,holding=false,analyzing=false,hasPhonemeResult=false,latestNote="",currentPanel="pitch";
  const maxPoints=700;
  const pitchChart=$("voicePitchChart"),grid=$("voicePitchGrid"),traces=$("voicePitchTraces");
  const hold=$("voicePhonemeHold");
@@ -859,14 +859,16 @@
     const hint=el("text",{x:202,y:110,"text-anchor":"middle",fill:"#8ab3a0","font-size":12});
     hint.textContent="发声后显示连续频率和彩色音名";traces.appendChild(hint);return;
    }
-   const dx=(x1-x0)/Math.max(1,pitchPoints.length-1);
+   // Keep every label within the live window, without rebuilding the full history.
+   const samples=pitchPoints.slice(-150);
+   const dx=(x1-x0)/Math.max(1,samples.length-1);
    const at=index=>({x:x0+index*dx,
-    y:yClamp(y(pitchPoints[index].midi),y0,y1)});
+    y:yClamp(y(samples[index].midi),y0,y1)});
    // Batch individual coloured segments into at most six SVG paths: the
    // underlying trace stays continuous without creating hundreds of nodes.
    const paths=new Map();
-   for(let i=1;i<pitchPoints.length;i++){
-    const prev=at(i-1),next=at(i),color=pitchColor(pitchPoints[i].midi,info);
+   for(let i=1;i<samples.length;i++){
+    const prev=at(i-1),next=at(i),color=pitchColor(samples[i].midi,info);
     paths.set(color,(paths.get(color)||"")+"M"+prev.x.toFixed(2)+
      " "+prev.y.toFixed(2)+"L"+next.x.toFixed(2)+" "+next.y.toFixed(2)+" ");
    }
@@ -874,7 +876,7 @@
     stroke:color,"stroke-width":2.6,"stroke-linejoin":"round",
     "stroke-linecap":"round",fill:"none",class:"pitch-coloured-path"}));
    // The user prefers dense information: never omit an individual note label.
-   pitchPoints.forEach((point,index)=>{
+   samples.forEach((point,index)=>{
     const {x,y:py}=at(index),color=pitchColor(point.midi,info);
     traces.appendChild(el("circle",{cx:x,cy:py,r:2.5,fill:color,
      class:"pitch-sample-dot"}));
@@ -885,7 +887,7 @@
     marker.textContent=noteName(point.midi,info);
     traces.appendChild(marker);
    });
-   const last=pitchPoints[pitchPoints.length-1];
+   const last=samples[samples.length-1];
    const py=yClamp(y(last.midi),y0,y1),lastColor=pitchColor(last.midi,info);
    traces.appendChild(el("circle",{cx:x1,cy:py,r:3.8,
     stroke:"#eefff5","stroke-width":1,fill:lastColor}));
@@ -981,6 +983,8 @@
  function pitchSample(evt){
   const hz=Number(evt.pitch_hz),midi=Number(evt.midi);
   if(!(hz>0)||!Number.isFinite(midi)||!pitchOn)return; // HOLD on silence.
+  safeText("voicePitchState","● 采集中");
+  safeText("voicePitchStatus","正在绘制有效音高；停声时保留最后一个结果。");
   if(!pitchAxis)pitchAxis=defaultPitchAxis(midi);
   pitchPoints.push({midi,nearest:Math.round(midi)});
   if(pitchPoints.length>maxPoints)pitchPoints.splice(0,pitchPoints.length-maxPoints);
@@ -992,6 +996,7 @@
   safeText("voicePitchHz","—");updatePitchFeedback();redrawPitch();
  }
  function setPitchRunning(on){
+  pitchStarting=false;
   pitchOn=on;
   $("voicePitchStart").disabled=on;
   $("voicePitchStop").disabled=!on;
@@ -1090,7 +1095,7 @@
   showWordComparison(evt);
  }
  function stopAll(){
-  if(pitchOn||holding||analyzing)bridge()?.voiceLabStop?.();
+  if(pitchOn||pitchStarting||holding||analyzing)bridge()?.voiceLabStop?.();
   if(holding){
    holding=false;hold.disabled=false;hold.textContent="按住说话";
   }
@@ -1113,12 +1118,15 @@
   if(panel==="pitch")redrawPitch();
  }
  function startPitch(){
+  if(pitchStarting||pitchOn)return;
   if(!bridge()?.voiceLabStart){
    safeText("voicePitchStatus","需要安装新版 APK；仅界面更新无法新增录音功能");
    return;
   }
-  bridge().voiceLabStart("pitch");
+  pitchStarting=true;
+  $("voicePitchStart").disabled=true;
   safeText("voicePitchStatus","正在开启麦克风…");
+  bridge().voiceLabStart("pitch");
  }
  $("voicePitchStart").addEventListener("click",startPitch);
  $("voicePitchStop").addEventListener("click",()=>bridge()?.voiceLabStop?.());
@@ -1205,6 +1213,13 @@
   if(evt.type==="voice_word_target"){receiveWordTarget(evt);return;}
   if(evt.type!=="voice_lab")return;
   if(evt.state==="pitch_sample"){pitchSample(evt);return;}
+  if(evt.state==="pitch_waiting"){
+   if(pitchOn){
+    safeText("voicePitchState","● 监听中");
+    safeText("voicePitchStatus","麦克风仍在监听，等到有效发声后继续绘图。");
+   }
+   return;
+  }
   if(evt.state==="phoneme_result"){showPhonemes(evt);return;}
   if(evt.state==="permission_ready"){
    holding=false;analyzing=false;hold.disabled=false;
@@ -1214,6 +1229,7 @@
   }
   if(evt.state==="running"){
    if(evt.mode==="pitch"){
+    if(!pitchStarting){bridge()?.voiceLabStop?.();return;}
     setPitchRunning(true);
     safeText("voicePitchStatus","发声时绘图，停声时冻结，最后音高会保留。");
    }else if(evt.mode==="phoneme"){

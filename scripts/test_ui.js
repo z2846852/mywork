@@ -384,7 +384,7 @@ assert.ok(labNative.includes('"pitch_sample"')&&
  labNative.includes('finishPhoneme()')&&
  labNative.includes('session.phraseLength')&&
  labNative.includes('LIMIT_SAMPLES=RATE*5'));
-assert.ok(labNative.includes('result.hz>0&&result.rmsDb>=-40'),
+assert.ok(labNative.includes('boolean voiced=result.hz>0&&result.clarity>=0.78'),
  "Silence must not emit new pitch points or reset the last pitch");
 assert.ok(!labNative.includes('SpeechRecognizer')&&
  !labNative.includes('RecognizerIntent')&&

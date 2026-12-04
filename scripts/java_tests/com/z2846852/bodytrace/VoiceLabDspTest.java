@@ -7,9 +7,10 @@ public final class VoiceLabDspTest {
     private static void check(boolean ok,String reason){
         if(!ok)throw new AssertionError(reason);
     }
-    private static short[] sine(double freq,double level){
+    private static short[] sine(double freq,double level){return sine(freq,level,4096);}
+    private static short[] sine(double freq,double level,int samples){
         int rate=16000;
-        short[] wave=new short[4096];
+        short[] wave=new short[samples];
         for(int i=0;i<wave.length;i++)
             wave[i]=(short)Math.round(level*Math.sin(2*Math.PI*freq*i/rate));
         return wave;
@@ -22,6 +23,11 @@ public final class VoiceLabDspTest {
                 "Pitch "+freq+" was "+r.hz);
             check(r.clarity>0.70,"Unexpected pitch clarity "+freq);
         }
+        PitchDetector.Result quiet=PitchDetector.analyze(sine(110,280,2048),16000);
+        check(quiet.rmsDb < -40 && quiet.clarity >= 0.78 && Math.abs(quiet.hz-110)<3,
+            "Short live windows should detect a soft voiced sample below the old cutoff");
+        check(PitchDetector.analyze(new short[2048],16000).hz==0,
+            "Short silent windows must not create a pitch point");
         PitchDetector.Result a=PitchDetector.analyze(sine(440,12000),16000);
         check("A4".equals(a.note()),"440Hz must be A4, got "+a.note());
         check(Math.abs(a.cents())<3,"440Hz must have 0 cents offset");

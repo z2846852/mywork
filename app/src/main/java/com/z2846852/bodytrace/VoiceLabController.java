@@ -36,6 +36,8 @@ final class VoiceLabController {
     private static final int RATE=16000;
     private static final int WINDOW=4096;
     private static final int HOP=1024;
+    private static final int PITCH_WINDOW=2048;
+    private static final int PITCH_HOP=512;
     private static final int LIMIT_SAMPLES=RATE*5;
     private final Activity activity;
     private final Sink sink;
@@ -46,7 +48,7 @@ final class VoiceLabController {
     private int nextToken=0;
 
     private static final class Session {
-        final AudioRecord input;
+        volatile AudioRecord input;
         final String mode;
         final int token;
         final String modelId;
@@ -120,6 +122,40 @@ final class VoiceLabController {
         catch(Exception ignored){}
     }
 
+    private AudioRecord openInput() {
+        int minimum=AudioRecord.getMinBufferSize(RATE,
+            AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+        if(minimum<=0)throw new IllegalStateException("设备不支持 16kHz PCM 录音");
+        AudioRecord input=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
+            Math.max(minimum,WINDOW*4));
+        try{
+            if(input.getState()!=AudioRecord.STATE_INITIALIZED)
+                throw new IllegalStateException("音频采集器初始化失败");
+            input.startRecording();
+            if(input.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
+                throw new IllegalStateException("麦克风未进入录音状态");
+            return input;
+        }catch(RuntimeException e){
+            closeInput(input);
+            throw e;
+        }
+    }
+
+    private static void closeInput(AudioRecord input){
+        if(input==null)return;
+        try{input.stop();}catch(Exception ignored){}
+        try{input.release();}catch(Exception ignored){}
+    }
+
+    private synchronized AudioRecord reopenPitchInput(Session session){
+        if(active!=session||session.stopRequested)return null;
+        closeInput(session.input);
+        session.input=null;
+        session.input=openInput();
+        return session.input;
+    }
+
     synchronized void start(String requestedMode){
         cancel(false);
         if(!("pitch".equals(requestedMode)||"phoneme".equals(requestedMode))){
@@ -131,35 +167,25 @@ final class VoiceLabController {
             status(requestedMode,"error","尚未授权麦克风");
             return;
         }
-        if(SleepRecorderService.isRecording()){
+        if(SleepRecorderService.isMicrophoneActive()||SleepRecorderService.isRecording()){
             status(requestedMode,"error","夜间录音正在运行，需先停止并保存");
             return;
         }
         AudioRecord input=null;
         try{
-            int minimum=AudioRecord.getMinBufferSize(RATE,
-                AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-            if(minimum<=0)throw new IllegalStateException("设备不支持 16kHz PCM 录音");
-            input=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
-                Math.max(minimum,WINDOW*4));
-            if(input.getState()!=AudioRecord.STATE_INITIALIZED)
-                throw new IllegalStateException("音频采集器初始化失败");
-            input.startRecording();
+            input=openInput();
             Session session=new Session(input,requestedMode,++nextToken,
                 modelPacks.selected(),requestedLanguage);
             active=session;
             Thread worker=new Thread(()->capture(session),"bodytrace-voice-capture");
             worker.setDaemon(true);
-            worker.start();
             status(requestedMode,"running",requestedMode.equals("pitch")?
-                "音高轨迹采集中；静音时冻结最后一个结果":
+                "音高轨迹采集中；静音时保留最后一个结果":
                 "正在录制短发音，松开后分析本次完整语音");
+            worker.start();
         }catch(Exception e){
-            if(input!=null){
-                try{input.stop();}catch(Exception ignored){}
-                try{input.release();}catch(Exception ignored){}
-            }
+            active=null;
+            closeInput(input);
             status(requestedMode,"error","启动声音实验失败："+e.getClass().getSimpleName());
         }
     }
@@ -167,17 +193,34 @@ final class VoiceLabController {
     private void capture(Session session){
         AudioRecord input=session.input;
         short[] chunk=new short[1024];
-        short[] window=new short[WINDOW];
+        short[] window=new short[PITCH_WINDOW];
         int filled=0;
         long lastEmission=0;
+        boolean pitch="pitch".equals(session.mode),reopened=false;
+        Boolean lastVoiced=null;
+        int emptyReads=0;
+        String failure=null;
         try{
             while(active==session&&!session.stopRequested){
                 int count=input.read(chunk,0,chunk.length,AudioRecord.READ_BLOCKING);
                 if(count<=0){
-                    if(!session.stopRequested&&active==session)
-                        status(session.mode,"error","音频读取失败："+count);
+                    if(session.stopRequested||active!=session)break;
+                    if(count==0&&++emptyReads<10){
+                        SystemClock.sleep(20);
+                        continue;
+                    }
+                    if(pitch&&count==AudioRecord.ERROR_DEAD_OBJECT&&!reopened){
+                        reopened=true;
+                        input=reopenPitchInput(session);
+                        if(input==null)break;
+                        filled=0;
+                        emptyReads=0;
+                        continue;
+                    }
+                    failure="麦克风采集已中断（"+count+"），可点开始重试。";
                     break;
                 }
+                emptyReads=0;
                 if("phoneme".equals(session.mode)){
                     int n=Math.min(count,LIMIT_SAMPLES-session.phraseLength);
                     if(n>0){
@@ -192,13 +235,14 @@ final class VoiceLabController {
                 }
                 for(int i=0;i<count;i++){
                     window[filled++]=chunk[i];
-                    if(filled==WINDOW){
+                    if(filled==PITCH_WINDOW){
                         long now=SystemClock.elapsedRealtime();
-                        if(now-lastEmission>=100&&active==session){
+                        if(now-lastEmission>=60&&active==session&&!session.stopRequested){
                             PitchDetector.Result result=PitchDetector.analyze(window,RATE);
-                            // Do not emit silence; neither chart nor note readout
-                            // advances until a reliable, voiced frame arrives.
-                            if(result.hz>0&&result.rmsDb>=-40&&result.clarity>=0.78){
+                            // The detector already rejects silence below -48 dBFS.
+                            // Do not gate soft, periodic voice a second time at -40.
+                            boolean voiced=result.hz>0&&result.clarity>=0.78;
+                            if(voiced){
                                 JSONObject e=new JSONObject()
                                     .put("type","voice_lab").put("state","pitch_sample")
                                     .put("mode","pitch")
@@ -209,32 +253,37 @@ final class VoiceLabController {
                                     .put("rms_dbfs",result.rmsDb)
                                     .put("clarity",result.clarity);
                                 if(active==session)sink.onEvent(e);
+                            }else if(!Boolean.FALSE.equals(lastVoiced)&&active==session){
+                                sink.onEvent(new JSONObject().put("type","voice_lab")
+                                    .put("mode","pitch").put("state","pitch_waiting"));
                             }
+                            lastVoiced=voiced;
                             lastEmission=now;
                         }
-                        System.arraycopy(window,HOP,window,0,WINDOW-HOP);
-                        filled=WINDOW-HOP;
+                        System.arraycopy(window,PITCH_HOP,window,0,PITCH_WINDOW-PITCH_HOP);
+                        filled=PITCH_WINDOW-PITCH_HOP;
                     }
                 }
             }
         }catch(Exception e){
-            if(active==session&&!session.stopRequested)
-                status(session.mode,"error","实时声音分析失败："+e.getClass().getSimpleName());
+            failure="实时声音分析中断："+e.getClass().getSimpleName()+"，可点开始重试。";
         }finally{
-            try{input.stop();}catch(Exception ignored){}
-            try{input.release();}catch(Exception ignored){}
-            if(active==session){
-                if(session.analyzeOnFinish&&"phoneme".equals(session.mode)){
-                    status("phoneme","analyzing","录音完成，正在分析整段音频…");
-                    analyzePhrase(session);
-                }
-                if(active==session){
-                    active=null;
-                    status(session.mode,"stopped",
-                        "phoneme".equals(session.mode)?"本次分析已结束":"音高已停止，曲线保留");
-                }
+            closeInput(session.input);
+            if(active==session&&failure==null&&session.analyzeOnFinish&&"phoneme".equals(session.mode)){
+                status("phoneme","analyzing","录音完成，正在分析整段音频…");
+                analyzePhrase(session);
             }
+            finish(session,failure);
         }
+    }
+
+    private synchronized void finish(Session session,String failure){
+        if(active!=session)return;
+        active=null;
+        // A successful-looking stopped event must not overwrite an actual error.
+        if(failure!=null&&!session.stopRequested)status(session.mode,"error",failure);
+        else status(session.mode,"stopped",
+            "phoneme".equals(session.mode)?"本次分析已结束":"音高已停止，曲线保留");
     }
 
     /** Button release triggers analysis; no result is sent while held. */
@@ -247,7 +296,9 @@ final class VoiceLabController {
     }
 
     /** Leaving the tab/activity cancels capture and never stores microphone data. */
-    synchronized void cancel(boolean notify){
+    synchronized void cancel(boolean notify){cancel(notify,null);}
+
+    synchronized void cancel(boolean notify,String reason){
         Session old=active;
         active=null;
         if(old==null)return;
@@ -255,7 +306,7 @@ final class VoiceLabController {
         old.stopRequested=true;
         try{old.input.stop();}catch(Exception ignored){}
         if(notify)status(old.mode,"stopped",
-            old.mode.equals("pitch")?"音高已停止，曲线保留":"已取消本次短录音");
+            old.mode.equals("pitch")?(reason==null?"音高已停止，曲线保留":reason):"已取消本次短录音");
     }
 
     private void analyzePhrase(Session session){

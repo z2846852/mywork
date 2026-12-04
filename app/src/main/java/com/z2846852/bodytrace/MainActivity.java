@@ -671,6 +671,14 @@ public final class MainActivity extends Activity {
 
     private void reply(JSONObject object) {
         runOnUiThread(() -> {
+            if("voice_lab".equals(object.optString("type"))&&"pitch".equals(object.optString("mode"))){
+                String state=object.optString("state");
+                if("running".equals(state)&&voiceLab!=null&&voiceLab.isRunning()){
+                    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }else if("stopped".equals(state)||"error".equals(state)){
+                    getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
             if (web != null) web.evaluateJavascript(
                     object.optString("type").startsWith("sleep_feedback_")?
                         "window.bodyTraceReceiveFeedback && window.bodyTraceReceiveFeedback("+object.toString()+")":
@@ -950,6 +958,7 @@ public final class MainActivity extends Activity {
         if(requestCode==VOICE_LAB_MIC_PERMISSION_REQUEST){
             String requested=pendingVoiceLabMode;
             pendingVoiceLabMode="";
+            if(requested.isEmpty())return;
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==
                     PackageManager.PERMISSION_GRANTED){
                 if("phoneme".equals(requested)){
@@ -959,7 +968,7 @@ public final class MainActivity extends Activity {
                     catch(Exception ignored){}
                 }else voiceLab.start(requested);
             }else try{
-                reply(message("voice_lab").put("state","error")
+                reply(message("voice_lab").put("mode",requested).put("state","error")
                     .put("message","麦克风权限被拒绝，实时声音实验未启动"));
             }catch(Exception ignored){}
             return;
@@ -2511,6 +2520,12 @@ public final class MainActivity extends Activity {
                 if(!("pitch".equals(requestedMode)||"phoneme".equals(requestedMode))){
                     error("无效的实时声音模式");return;
                 }
+                if(cueRecorder!=null){
+                    try{reply(message("voice_lab").put("mode",requestedMode)
+                        .put("state","error").put("message","请先结束提示音录制"));}
+                    catch(Exception ignored){}
+                    return;
+                }
                 if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=
                         PackageManager.PERMISSION_GRANTED){
                     pendingVoiceLabMode=requestedMode;
@@ -2546,7 +2561,10 @@ public final class MainActivity extends Activity {
             voiceLab.setLanguage(language);
         }
         @JavascriptInterface public void voiceLabStop(){
-            runOnUiThread(()->voiceLab.cancel(true));
+            runOnUiThread(()->{
+                pendingVoiceLabMode="";
+                voiceLab.cancel(true);
+            });
         }
         @JavascriptInterface public void voiceLabFinishPhoneme(){
             runOnUiThread(()->voiceLab.finishPhoneme());
@@ -3173,7 +3191,8 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         if(cueRecorder!=null)stopCueRecord(true);
         if(ipaSamplePlayer!=null)ipaSamplePlayer.stop();
-        if(voiceLab!=null&&voiceLab.isRunning())voiceLab.cancel(true);
+        if(voiceLab!=null&&voiceLab.isRunning())
+            voiceLab.cancel(true,"应用离开前台，麦克风已关闭；曲线保留。");
         super.onPause();
     }
 

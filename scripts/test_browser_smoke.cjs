@@ -69,6 +69,41 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("voice-pitch-live",async()=>{
+   await page.locator('.tabs button[data-page="voice"]').click();
+   await page.evaluate(()=>{
+    window.__emitPitch=(state,extra={})=>window.bodyTraceReceive({type:"voice_lab",mode:"pitch",state,...extra});
+    window.BodyTraceNative.voiceLabStart=()=>window.__emitPitch("running");
+    window.BodyTraceNative.voiceLabStop=()=>window.__emitPitch("stopped");
+   });
+   const start=page.locator("#voicePitchStart"),state=page.locator("#voicePitchState");
+   const count=()=>page.evaluate(()=>window.BodyTraceVoiceLab.state().pitchPoints);
+   await start.click();
+   assert.match(await state.innerText(),/采集中/);
+   await page.evaluate(()=>window.__emitPitch("pitch_waiting"));
+   assert.match(await state.innerText(),/监听中/);
+   assert.equal(await count(),0);
+   await page.evaluate(()=>window.__emitPitch("pitch_sample",{pitch_hz:440,midi:69}));
+   assert.equal(await count(),1);
+   assert.equal(await page.locator("#voicePitchHz").innerText(),"440.0 Hz");
+   assert.equal(await page.locator("#voicePitchTraces .pitch-sample-label").count(),1);
+   await page.evaluate(()=>window.__emitPitch("pitch_waiting"));
+   assert.equal(await count(),1);
+   assert.equal(await page.locator("#voicePitchStop").isEnabled(),true);
+   await page.evaluate(()=>window.__emitPitch("pitch_sample",{pitch_hz:493.9,midi:71}));
+   assert.equal(await count(),2);
+   assert.equal(await page.locator("#voicePitchHz").innerText(),"493.9 Hz");
+   await page.locator("#voicePitchModeStaff").click();
+   assert.equal(await page.locator("#voicePitchTraces .pitch-segment-label").count(),2);
+   await page.evaluate(()=>window.__emitPitch("error",{message:"麦克风采集已中断（-6）"}));
+   assert.match(await page.locator("#voicePitchStatus").innerText(),/采集已中断/);
+   assert.equal(await start.isEnabled(),true);
+   assert.equal(await count(),2);
+   await start.click();
+   await page.locator("#voicePitchStop").click();
+   assert.equal(await start.isEnabled(),true);
+   assert.equal(await count(),2);
+  });
   await run("sync-counts",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
    await page.evaluate(()=>{
