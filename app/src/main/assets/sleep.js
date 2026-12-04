@@ -1056,12 +1056,109 @@
    item.append(caption,number);list.appendChild(item);
   }
  }
+ // Read only the recorder's in-memory numeric trace. This never starts, stops,
+ // replays or runs a second analysis of the current recording.
+ let activeNightId="",nightRange=-1,nightFrame=null,nightSeq=0,nightPending=0,nightSentAt=0;
+ const nightPanel=$("sleepOvernight"),nightCanvas=$("sleepOvernightGraph");
+ function nightVisible(){
+  return !!activeNightId&&sleepView==="browser"&&!document.hidden&&
+   $("page-sleep").classList.contains("active");
+ }
+ function requestNight(force=false){
+  if(!nightVisible()||!bridge()?.sleepLiveOverview)return;
+  if(!force&&nightPending&&Date.now()-nightSentAt<5000)return;
+  nightPending=++nightSeq;nightSentAt=Date.now();
+  bridge().sleepLiveOverview(activeNightId,nightRange,nightPending);
+ }
+ function nightTime(frame,seconds){
+  if(frame.started_ms>0)return new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",
+   hour:"2-digit",minute:"2-digit",...(nightRange===-1?{}:{second:"2-digit"}),hourCycle:"h23"})
+   .format(new Date(frame.started_ms+seconds*1000));
+  return "+ "+duration(seconds);
+ }
+ function drawNight(){
+  const ctx=nightCanvas.getContext("2d"),w=nightCanvas.width,h=nightCanvas.height,f=nightFrame;
+  if(!ctx)return;
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle="#a9cbbf";ctx.font="20px sans-serif";
+  ctx.fillText("声音 dBFS",10,22);ctx.fillText("AI 得分",10,184);
+  ctx.strokeStyle="#294743";ctx.lineWidth=1;
+  for(const y of [34,67,100,133,155,194,236]){
+   ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
+  }
+  if(!f?.levels?.length)return;
+  const n=f.levels.length,dx=w/n;
+  const db=v=>154-Math.max(0,Math.min(1,(v+90)/90))*119;
+  for(let i=0;i<n;i++){
+   const x=(i+.5)*dx,level=f.levels[i],peak=f.peaks[i],score=f.scores[i];
+   if(Number.isFinite(level)){
+    const y=db(level),py=Number.isFinite(peak)?db(peak):y;
+    ctx.fillStyle="#326558";ctx.fillRect(x-dx*.35,y,Math.max(1,dx*.7),155-y);
+    ctx.fillStyle="#87dab2";ctx.fillRect(x-dx*.25,py,Math.max(1,dx*.5),Math.max(1,y-py));
+   }
+   if(Number.isFinite(score)){
+    const v=Math.max(0,Math.min(1,score)),bh=Math.max(2,42*v);
+    ctx.fillStyle="#c3a5f0";ctx.fillRect(x-dx*.25,236-bh,Math.max(1,dx*.5),bh);
+   }
+  }
+ }
+ function showNightFrame(){
+  const f=nightFrame;
+  $("sleepOvernightAll").setAttribute("aria-pressed",String(nightRange===-1));
+  $("sleepOvernightTail").setAttribute("aria-pressed",String(nightRange===-2));
+  $("sleepOvernightDetail").hidden=nightRange<0;
+  $("sleepOvernightPrev").disabled=nightRange<=0;
+  $("sleepOvernightNext").disabled=!f||nightRange+60>=f.sample_count;
+  $("sleepOvernightStatus").textContent=f?.sample_count?
+   (nightRange===-1?"从开录到现在":nightRange===-2?"跟随录音 · 最近 1 分钟":"查看选中的一分钟")+
+    " · 已采集 "+duration(f.sample_count)+(f.limited?" · 已达到图表记录上限":""):
+   bridge()?.sleepLiveOverview?"等待读取声音数据…":"请更新完整 APK 后查看实时声音图。";
+  $("sleepOvernightFrom").textContent=f?.sample_count?nightTime(f,f.from_second):"—";
+  $("sleepOvernightTo").textContent=f?.sample_count?nightTime(f,f.to_second):"—";
+  drawNight();
+ }
+ function selectNightRange(range){
+  if(nightRange===range)return;
+  nightRange=range;nightFrame=null;
+  showNightFrame();requestNight(true);
+ }
+ function acceptNightFrame(evt){
+  if(evt.id!==activeNightId||evt.request!==nightPending)return;
+  nightPending=0;
+  nightFrame=typeof evt.sample_count==="number"?evt:null;
+  if(nightVisible())showNightFrame();
+ }
+ function applyNightStatus(evt){
+  const next=evt.recording?String(evt.active_id||""):"";
+  nightPanel.hidden=!next||sleepView!=="browser";
+  if(next===activeNightId){requestNight();return;}
+  activeNightId=next;nightRange=-1;nightFrame=null;nightPending=0;
+  if(next){showNightFrame();requestNight(true);}
+ }
+ $("sleepOvernightAll").onclick=()=>selectNightRange(-1);
+ $("sleepOvernightTail").onclick=()=>selectNightRange(-2);
+ $("sleepOvernightPrev").onclick=()=>selectNightRange(Math.max(0,nightRange-60));
+ $("sleepOvernightNext").onclick=()=>selectNightRange(nightRange+60);
+ $("sleepOvernightMark").onclick=()=>bridge()?.sleepFeedbackMark?.();
+ nightCanvas.addEventListener("click",evt=>{
+  if(nightRange!==-1||!nightFrame?.sample_count)return;
+  const bounds=nightCanvas.getBoundingClientRect();
+  const ratio=Math.max(0,Math.min(1,(evt.clientX-bounds.left)/Math.max(1,bounds.width)));
+  const sec=Math.min(nightFrame.sample_count-1,Math.floor(ratio*nightFrame.to_second));
+  selectNightRange(Math.floor(sec/60)*60);
+ });
+ setInterval(requestNight,2000);
+ document.addEventListener("visibilitychange",()=>requestNight(true));
+ document.querySelector('.tabs button[data-page="sleep"]').addEventListener("click",()=>requestAnimationFrame(()=>requestNight(true)));
+
  window.bodyTraceReceive=function(evt){
   if(typeof receiver==="function")receiver(evt);
   if(!evt||!evt.type)return;
   if(evt.type==="phone_sleep"){renderPhoneSleep(evt);return;}
   if(evt.type==="vivo_sleep"){renderVivoSleep(evt);return;}
+  if(evt.type==="sleep_live_overview"){acceptNightFrame(evt);return;}
   if(evt.type==="sleep_status"){
+   applyNightStatus(evt);
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    recording=!!evt.recording;
    const previous=sessions.find(x=>x.id===selectedId);
@@ -1258,8 +1355,7 @@
    consoleTab=tab;
    for(const b of consoleTabs){const active=b.dataset.console===tab;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));}
    for(const [id,key] of [["sleepConsoleNight","night"],["sleepConsoleTest","test"],["sleepConsoleMaterials","materials"],["sleepConsoleSettings","settings"]])$(id).hidden=tab!==key;
-   $("sleepConsoleLive").hidden=tab!=="night"&&tab!=="test";
-   if(tab==="night"||tab==="test")requestAnimationFrame(()=>{micGraph();if(tab==="test")speakerGraph();});
+   if(tab==="test")requestAnimationFrame(()=>speakerGraph());
    if(tab==="materials"){renderMaterials();bridge()?.sleepFeedbackStatus?.();}
   }
   consoleTabs.forEach(b=>b.onclick=()=>setConsoleTab(b.dataset.console));
@@ -1379,6 +1475,7 @@
    }
   }
   function micGraph(){
+   if($("sleepConsoleLive").hidden)return;
    if($("sleepFeedbackPanel").hidden||$("sleepConsoleLive").hidden)return;
    const rows=micHistory.slice(-liveSpan),threshold=cfg().threshold;
    window.BodyTraceLiveEnvelope?.($("sleepMicCanvas"),rows,threshold,liveSpan);
@@ -1414,21 +1511,24 @@
    animation=requestAnimationFrame(frame);
   }
   function switchPage(page){
-   if(page!=="feedback")stopPad();
-   const live=page==="feedback",metrics=page==="metrics";
+   stopPad();
+   const metrics=page==="metrics";
    sleepView=page;
-   $("sleepBrowserPanel").hidden=live;
-   $("sleepFeedbackPanel").hidden=!live;
+   $("sleepBrowserPanel").classList.toggle("sleep-metrics-active",metrics);
    $("sleepAnalysisArea").hidden=metrics;
    $("sleepDeviceReports").hidden=metrics;
-   for(const [id,pressed] of [["sleepFeedbackTab",live],["sleepBrowserTab",!live&&!metrics],["sleepMetricsTab",metrics]]){
+   $("sleepFeedbackControls").hidden=metrics;
+   nightPanel.hidden=metrics||!activeNightId;
+   for(const [id,pressed] of [["sleepBrowserTab",!metrics],["sleepMetricsTab",metrics]]){
     $(id).classList.toggle("active",pressed);
     $(id).setAttribute("aria-pressed",String(pressed));
    }
    renderNightExperiment(current());
-   if(live){micGraph();speakerGraph();bridge()?.sleepFeedbackStatus?.();}
-   else if(metrics)bridge()?.sleepStatus?.();
-   else requestAnimationFrame(()=>window.BodyTraceSleepVisual?.refreshFilters?.());
+   if(metrics)bridge()?.sleepStatus?.();
+   else {
+    requestNight(true);
+    requestAnimationFrame(()=>window.BodyTraceSleepVisual?.refreshFilters?.());
+   }
   }
   function paintTriggerCount(evt){
    if($("sleepFeedbackPanel").hidden)return;
@@ -1461,6 +1561,7 @@
    $("sleepMicStop").disabled=!micActive||recordActive;
    $("sleepMicMode").textContent=recordActive?"共享录音 · 回录音页停止":micActive?"独立监听 · 不保存音频":"独立监听不保存音频";
    $("sleepLiveMark").disabled=!micActive||!bridge()?.sleepFeedbackMark;
+   $("sleepOvernightMark").disabled=!recordActive||!micActive||!bridge()?.sleepFeedbackMark;
    $("sleepLiveExport").disabled=!bridge()?.sleepFeedbackExportLog;
    renderEvents(evt.recent_events);
    $("sleepSpeakerBadge").textContent=feedbackActive?"● 自动反馈中":"自动反馈关闭";
@@ -1554,7 +1655,10 @@
   });
   $("sleepBrowserTab").onclick=()=>switchPage("browser");
   $("sleepMetricsTab").onclick=()=>switchPage("metrics");
-  $("sleepFeedbackTab").onclick=()=>switchPage("feedback");
+  $("sleepFeedbackControls").addEventListener("toggle",()=>{
+   if($("sleepFeedbackControls").open)bridge()?.sleepFeedbackStatus?.();
+   else stopPad();
+  });
   $("sleepMicStart").onclick=()=>{
    if(!bridge()?.sleepMicMonitorStart){
     $("sleepMicMode").textContent="请安装含实时麦克风监测的新版 APK";return;

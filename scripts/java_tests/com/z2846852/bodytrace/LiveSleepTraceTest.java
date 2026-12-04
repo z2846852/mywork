@@ -27,6 +27,21 @@ public final class LiveSleepTraceTest {
   check(b.getJSONArray("ai_snore_scores").getDouble(2)==0,"real zero distinct from null");
   t.score(0,.1,.1,false);t.addEnvelope(-2,-1,-1);
   check(t.snapshot(true).getInt("sample_count")==3&&t.snapshot(true).getJSONArray("ai_snore_scores").getDouble(0)==.82,"finalized trace immutable");
+  LiveSleepTrace full=new LiveSleepTrace("overnight",12345L);
+  for(int i=0;i<8*3600;i++)full.addEnvelope(i==10?-12:-62,i==10?-3:-49,-56);
+  full.score(10,.91,.04,false);
+  full.score(8*3600-2,.0,.2,false);
+  JSONObject overview=full.overview(-1);
+  check(overview.getLong("started_ms")==12345L&&overview.getInt("to_second")==28800,"full chart spans eight hours");
+  check(overview.getJSONArray("levels").length()<=360&&overview.getJSONArray("peaks").getDouble(0)==-3,"bounded overview preserves a transient peak");
+  check(overview.getJSONArray("scores").getDouble(0)==.91&&overview.getJSONArray("scores").isNull(1),"score peaks preserved; unknown remains null");
+  JSONObject tail=full.overview(-2);
+  check(tail.getInt("from_second")==28740&&tail.getInt("to_second")==28800&&tail.getInt("seconds_per_bin")==1,"recent minute has one-second resolution");
+  check(tail.getJSONArray("scores").getDouble(58)==0&&tail.getJSONArray("scores").isNull(59),"real zero is not a gap");
+  JSONObject older=full.overview(60);
+  check(older.getInt("from_second")==60&&older.getJSONArray("levels").length()==60,"earlier minute remains selectable");
+  full.addEnvelope(-35,-23,-32);
+  check(full.overview(-1).getInt("sample_count")==28801&&full.overview(60).getInt("to_second")==120,"read only, live updates do not shift a fixed minute");
   System.out.println("LiveSleepTraceTest passed");
  }
 }

@@ -216,6 +216,7 @@ public final class SleepRecorderService extends Service {
     private volatile AudioRecord microphone;
     private volatile boolean running;
     private volatile boolean captureDone=true;
+    private static volatile LiveSleepTrace activeUiTrace;
     private volatile LiveSleepTrace liveTrace;
     private volatile boolean recordRequested;
     private volatile boolean started;
@@ -232,6 +233,12 @@ public final class SleepRecorderService extends Service {
     static boolean isCurrentSession(String session) { return !session.isEmpty()&&(currentId.equals(session)||lifecycleId.equals(session)); }
     static String currentSessionId() { return currentId; }
     static boolean isFeedbackEnabled() { return feedbackEnabled; }
+
+    static JSONObject liveOverview(String session,int range)throws Exception{
+        LiveSleepTrace trace=activeUiTrace;
+        return trace!=null&&session.equals(currentId)&&session.equals(trace.id)
+            ?trace.overview(range):new JSONObject().put("id",session);
+    }
 
     static JSONObject feedbackStatus(android.content.Context c) throws Exception {
         return new JSONObject().put("type","sleep_feedback_status")
@@ -331,7 +338,7 @@ public final class SleepRecorderService extends Service {
             inferredWindows=0;droppedWindows=0;latestMic=null;capturedSamples=0;
             inferenceState="loading";inferenceError="";
             if(feedbackEnabled)feedbackStartedMs=System.currentTimeMillis();
-            inferenceQueue.clear();captureDone=false;liveTrace=null;
+            inferenceQueue.clear();captureDone=false;liveTrace=null;activeUiTrace=null;
             captureThread=new Thread(this::capture,"sleep-pcm-shared");
             captureThread.start();
             sendFeedbackStatus();
@@ -413,7 +420,8 @@ public final class SleepRecorderService extends Service {
                 // Align both recorded envelope and inference blocks to the first
                 // sample written to M4A, even when upgrading mic-only mode.
                 if(writer!=null&&recordEnvelope==null){
-                    final LiveSleepTrace trace=new LiveSleepTrace(id);liveTrace=trace;
+                    final LiveSleepTrace trace=new LiveSleepTrace(id,recordedStartMs);
+                    liveTrace=trace;activeUiTrace=trace;
                     recordEnvelope=new SleepAudioAnalyzer.EnvelopeAccumulator(SAMPLE_RATE,1,(rms,peak,shortRms)->{
                         int n=trace.addEnvelope(rms,peak,shortRms);
                         if(n>0&&n%30==0)checkpointLiveTrace(trace);
@@ -464,6 +472,7 @@ public final class SleepRecorderService extends Service {
             }
             inferenceQueue.clear();
             finalizeSession(valid,problem);
+            if(activeUiTrace==liveTrace)activeUiTrace=null;
             releaseWakeLock();
             sendFeedbackStatus();
             stopForeground(STOP_FOREGROUND_REMOVE);

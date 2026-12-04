@@ -2899,6 +2899,14 @@ public final class MainActivity extends Activity {
                 sendSleepStatus();
             });
         }
+        @JavascriptInterface public void sleepLiveOverview(String session,int range,int request){
+            worker.execute(()->{
+                try{reply(SleepRecorderService.liveOverview(session,range)
+                    .put("type","sleep_live_overview").put("request",request));}
+                catch(Exception ignored){}
+            });
+        }
+
         @JavascriptInterface public void sleepStatus(){
             worker.execute(MainActivity.this::sendSleepStatus);
         }

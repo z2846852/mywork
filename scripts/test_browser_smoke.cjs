@@ -119,6 +119,44 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator("#pendingStatus").innerText(),"身体 ✓");
    assert.equal(await page.locator("#sleepPendingStatus").innerText(),"声音 ✓");
   });
+  await run("sleep-in-progress-overview",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const native=window.BodyTraceNative;
+    window.__recordingMutations=0;
+    native.sleepStart=native.sleepStop=()=>window.__recordingMutations++;
+    native.sleepLiveOverview=(id,range,request)=>{
+     window.__sleepRange=range;
+     const sample_count=8*3600,from_second=range===-1?0:range===-2?sample_count-60:range;
+     window.bodyTraceReceive({type:"sleep_live_overview",id,request,sample_count,from_second,
+       to_second:range<0?sample_count:range+60,levels:[-65,-25,-54],peaks:[-58,-8,-49],scores:[null,.9,0]});
+    };
+    window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"ongoing-smoke",sessions:[]});
+   });
+   assert.equal(await page.locator("#sleepFeedbackTab").count(),0);
+   assert.equal(await page.locator("#sleepOvernight").isVisible(),true);
+   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/从开录到现在/);
+   await page.locator("#sleepOvernightTail").click();
+   assert.equal(await page.evaluate(()=>window.__sleepRange),-2);
+   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/最近 1 分钟/);
+   await page.locator("#sleepOvernightAll").click();
+   await page.locator("#sleepOvernightGraph").click({position:{x:105,y:35}});
+   assert.equal(await page.evaluate(()=>window.__sleepRange%60),0);
+   assert.ok(await page.evaluate(()=>window.__sleepRange>0));
+   await page.locator("#sleepOvernightNext").click();
+   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/选中的一分钟/);
+   await page.locator("#sleepFeedbackControls summary").first().click();
+   assert.equal(await page.locator("#sleepFeedbackPanel").isVisible(),true);
+   assert.equal(await page.locator("#sleepMicStart").isVisible(),false);
+   await page.locator("#sleepMetricsTab").click();
+   assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
+   assert.equal(await page.locator("#sleepStop").isVisible(),false);
+   await page.locator("#sleepBrowserTab").click();
+   assert.equal(await page.locator("#sleepStop").isVisible(),true);
+   assert.equal(await page.evaluate(()=>window.__recordingMutations),0);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
+   assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
+  });
   await run("sleep-chart-scroll",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
    await page.evaluate(()=>{

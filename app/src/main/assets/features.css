@@ -2348,3 +2348,19 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 
 
 .git-file-size{font-size:11px;line-height:1.5;color:#accbbd;padding:3px 8px 6px;border-bottom:1px solid #34504a;font-variant-numeric:tabular-nums}.git-file-size.git-file-large{color:#f5bd75;font-weight:700}
+
+
+/* Night recording is chart-first; historical plots keep their own styles. */
+.sleep-overnight{margin:10px 0;padding:10px;border:1px solid #31504a;border-radius:12px;background:#101f20}
+.sleep-overnight-head,.sleep-overnight-times{display:flex;justify-content:space-between;gap:8px}
+.sleep-overnight-head span{color:#81dab1;font-size:.8em}
+.sleep-overnight-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sleep-overnight-actions[hidden],#sleepFeedbackPanel #sleepConsoleLive[hidden]{display:none}
+.sleep-overnight-actions button{flex:none;min-width:0;margin:0}
+.sleep-overnight-actions button[aria-pressed="true"]{background:#315b4a;color:#e4fff1}
+.sleep-overnight p{margin:5px 0}
+.sleep-overnight canvas{display:block;width:100%;height:auto;background:#0d191a;border-radius:7px}
+.sleep-overnight-times{font-size:.76em;color:#a2c7bc;margin:3px 0}
+#sleepFeedbackControls{margin:8px 0}
+.sleep-metrics-active :is(#sleepStart,#sleepStop,#sleepImport,#sleepCollectionDetails,
+ #sleepStatus,#sleepRecordingFeedback,#sleepRecordingResult,#sleepImportStatus){display:none}
