@@ -244,7 +244,7 @@ public final class SleepRecorderService extends Service {
             .put("inferred_windows",inferredWindows).put("dropped_windows",droppedWindows)
             .put("latest_mic",latestMic)
             .put("last_score",lastFeedbackScore).put("trigger_count",snoreTriggerCount).put("sustained_seconds",snoreSustainedSeconds).put("envelope_count",snoreEnvelopeCount)
-            .put("trigger_reason",feedbackEnabled?triggerReason:"自动反馈关闭").put("direct_next_gain",directGainState.next()).put("direct_followup",directGainState.followup()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("cues",feedbackCount).put("last_cue_ms",lastFeedbackMs)
+            .put("trigger_reason",feedbackEnabled?triggerReason:"自动反馈关闭").put("direct_next_gain",directGainState.next()).put("direct_followup",directGainState.followup()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("direct_next_repeats",directGainState.repeats()).put("cues",feedbackCount).put("last_cue_ms",lastFeedbackMs)
             .put("started_ms",feedbackStartedMs).put("capture_started_ms",captureStartedMs)
             .put("recent_events",recentLiveLog()).put("recording_id",currentId)
             .put("recording_cues",recordingCueCount).put("recording_sound_cues",recordingSoundCount)
@@ -583,7 +583,7 @@ public final class SleepRecorderService extends Service {
                 if(!limitReason.isEmpty()||!readyToTrigger)lastLimitReason=limitReason;
                 broadcast(new JSONObject().put("type","sleep_feedback_score")
                     .put("second",block.second).put("score",score)
-                    .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("sustained_seconds",snoreSustainedSeconds).put("envelope_count",snoreEnvelopeCount).put("trigger_required",settings.minimum).put("trigger_window_seconds",settings.triggerWindow).put("qualified",qualified).put("loudness_gate",loud).put("background_dbfs",Double.isFinite(sustainedGate.floor())?sustainedGate.floor():-100).put("short_rms_dbfs",Double.isFinite(feature[1])?feature[1]:-100).put("direct_followup",followup).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("inferred_windows",inferredWindows)
+                    .put("muted",block.muted).put("trigger_count",snoreTriggerCount).put("sustained_seconds",snoreSustainedSeconds).put("envelope_count",snoreEnvelopeCount).put("trigger_required",settings.minimum).put("trigger_window_seconds",settings.triggerWindow).put("qualified",qualified).put("loudness_gate",loud).put("background_dbfs",Double.isFinite(sustainedGate.floor())?sustainedGate.floor():-100).put("short_rms_dbfs",Double.isFinite(feature[1])?feature[1]:-100).put("direct_followup",followup).put("confirmed_pulses",snoreTrigger.confirmedInSecond(block.second)).put("ai_curve_active",snoreTrigger.active()).put("ai_curve_wait_low",snoreTrigger.waitingForLow()).put("decay_remaining",snoreTrigger.secondsToDecay()).put("decay_seconds",settings.decaySeconds).put("ai_enter",settings.threshold).put("ai_exit",AiSnoreCounter.exit(settings.threshold)).put("context_snore",classifier.contextSnore()).put("context_breathing",classifier.contextBreathing()).put("trigger_reason",triggerReason).put("direct_next_gain",directGainState.next()).put("direct_gain_locked",directGainState.locked()).put("direct_can_extend",directGainState.canExtend()).put("direct_next_repeats",directGainState.repeats()).put("inferred_windows",inferredWindows)
                     .put("dropped_windows",droppedWindows));
                 if(FeedbackPolicy.canPlanV5(armed,settings.soundEnabled||settings.vibrate,triggerValid,experiment.hasPending(),
                         readyToTrigger,directGainState.ready(),FeedbackExperiment.directAllowed(this,settings.maxCues),repeatCooling,
@@ -592,7 +592,7 @@ public final class SleepRecorderService extends Service {
                     selected.directGain=true;
                     selected.directProfile=profile;
                     selected.directGainPercent=directGainState.next();
-                    selected.directRepeats=1;
+                    selected.directRepeats=selected.soundEnabled?directGainState.repeats():1;
                     selected.triggerPath=triggerPath;
                     selected.triggerSustainedSeconds=snoreSustainedSeconds;
                     selected.triggerPeakCount=sustainedGate.hits();
@@ -622,7 +622,7 @@ public final class SleepRecorderService extends Service {
                             if(!diagnosticSession.equals(currentId)||!originalSettings.equals(SnoreFeedbackController.Settings.load(this).json().toString())||!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
-                                        directGainState.started(arm,selected.trialId,selected.directGainPercent);
+                                        directGainState.started(arm,selected.trialId,selected.directGainPercent,selected.directRepeats);
                                         try{experiment.started(selected);}catch(Exception e){sendError("实验开始日志失败："+e.getMessage());}
                                         trialRecordingEvent(this,diagnosticSession,"cue",score,selected,block.second,duration);
 

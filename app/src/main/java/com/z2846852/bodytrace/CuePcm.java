@@ -30,6 +30,20 @@ final class CuePcm {
         short[] out=Arrays.copyOf(source,2*source.length+gap);
         System.arraycopy(source,0,out,source.length+gap,source.length);return out;
     }
+    // Repeat whole copies with a brief gap, never mix samples or exceed the configured duration.
+    static int boundedRepeats(int length,int requested,int limitMs){
+        if(length<=0||length>MAX)throw new IllegalArgumentException("invalid cue duration");
+        int limit=Math.max(1,Math.min(MAX,limitMs*RATE/1000)),gap=RATE/10;
+        return Math.max(1,Math.min(requested,(limit+gap)/(length+gap)));
+    }
+    static short[] repeatBounded(short[] source,int copies){
+        if(copies<=1)return source;
+        int gap=RATE/10;
+        if((long)source.length*copies+(long)gap*(copies-1)>MAX)throw new IllegalArgumentException("cue too long");
+        short[] out=new short[source.length*copies+gap*(copies-1)];
+        for(int i=0;i<copies;i++)System.arraycopy(source,0,out,i*(source.length+gap),source.length);
+        return out;
+    }
     static short[] render(short[] source,int ms,String rhythm,boolean spoken,int volume){
         if(source.length==0)throw new IllegalArgumentException("empty cue");
         int max=ms==0?MAX:Math.max(1,Math.min(MAX,ms*RATE/1000));

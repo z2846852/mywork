@@ -1236,7 +1236,7 @@
    selfState=state||{};
    $("sleepSelfReport").hidden=false;
    const cue=selfState.cue||{},checked=selfState.checked||{};
-   $("sleepSelfCue").textContent=selfState.trial_id?"最近刺激 "+clock(cue.started_ms||cue.time_ms)+" · "+(cue.direct_gain_percent?"强度 "+cue.direct_gain_percent+"% · ":"")+(cue.soundEnabled?"声音 "+cue.volume+"% ":"")+(cue.vibrate?"振动 "+cue.vibrationAmplitude+"%":"")+(cue.direct_repeats===2?" · 双播":""):(recordActive?"当前感受 · 无可关联的近期刺激":"等待反馈；有刺激后可确认强度");
+   $("sleepSelfCue").textContent=selfState.trial_id?"最近刺激 "+clock(cue.started_ms||cue.time_ms)+" · "+(cue.direct_gain_percent?"强度 "+cue.direct_gain_percent+"% · ":"")+(cue.soundEnabled?"声音 "+cue.volume+"% ":"")+(cue.vibrate?"振动 "+cue.vibrationAmplitude+"%":"")+(Number(cue.direct_repeats)>1?" · 连播 "+cue.direct_repeats+" 次":""):(recordActive?"当前感受 · 无可关联的近期刺激":"等待反馈；有刺激后可确认强度");
    for(const button of selfButtons){
     const kind=button.dataset.report,adjust=kind.startsWith("gain_")||kind==="false_alarm"||kind==="sound_too_loud",repeatable=kind==="gain_too_strong"||kind==="gain_too_weak"||kind==="sound_too_loud";const done=!repeatable&&!!checked[kind];button.classList.toggle("checked",done);
     button.setAttribute("aria-pressed",String(done));button.disabled=selfPending||done||(adjust?!selfState.gain_adjustable:!recordActive&&!selfState.gain_adjustable)||(kind==="sound_too_loud"&&!cue.soundEnabled);
@@ -1251,7 +1251,7 @@
   };
   $("sleepSelfRefresh").onclick=()=>bridge()?.sleepFeedbackStatus?.();
   let consoleTab="night",lastExperiment={},reportExpiryRequested="";
-  let soundMaterials=[],vibMaterials=[],nextDirectGain=30,directLocked=false,directCanExtend=false;
+  let soundMaterials=[],vibMaterials=[],nextDirectGain=30,nextDirectRepeats=1,directLocked=false,directCanExtend=false;
   const consoleTabs=[...$("sleepFeedbackPanel").querySelectorAll("[data-console]")];
   function setConsoleTab(tab){
    if(consoleTab==="materials"&&tab!=="materials")stopPad();
@@ -1292,13 +1292,13 @@
    $("sleepConsoleArm").textContent=feedbackActive?"关闭反馈":"开启反馈";
    $("sleepConsoleArm").disabled=!recordActive;
    $("sleepDirectGainRow").hidden=true;$("sleepDirectExtendRow").hidden=true;$("sleepDirectMaterials").hidden=false;
-   $("sleepLadderLegend").textContent="反馈后仍持续打鼾才提高一档；连续60秒有效未检出则结束本轮。声音与振动分开记录。";
+   $("sleepLadderLegend").textContent="反馈后仍持续打鼾才提高一档；100% 后增加连续播放次数（受时长上限限制）；连续60秒有效未检出则结束本轮。";
    $("sleepConsoleConfig").textContent="录音自动开启 · 持续鼾声 · 最短间隔"+c.repeat+"秒 · "+(c.maxCues===0?"无整晚次数上限":"本晚最多"+c.maxCues+"次");
    const sound=$("sleepFeedbackSound").selectedOptions[0]?.textContent||c.sound;
    const soundCap=Math.min(c.volume,e.soundLimit??100),vibCap=Math.min(c.vibrationAmplitude,c.vibrationMax,e.vibrationLimit??100);
    const gain=feedbackActive?nextDirectGain:c.startGain;
    $("sleepDirectMaterials").textContent="播报素材："+(c.soundEnabled?sound+"（音量上限 "+soundCap+"%）":"未启用声音")+"；振动："+(c.vibrate?"分档 · 上限 "+vibCap+"%":"关闭");
-   $("sleepConsoleNext").textContent=!c.soundEnabled&&!c.vibrate?"请至少开启一种反馈":gain===0||(c.soundEnabled&&soundCap===0)||(c.vibrate&&vibCap===0)?"该配置已被人工拒绝":"下次反馈"+(c.soundEnabled?" · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%":"")+(c.vibrate?" · 振动 "+Math.max(1,Math.round(vibCap*gain/100))+"%":"")+(directLocked?" · 手动锁定":"");
+   $("sleepConsoleNext").textContent=!c.soundEnabled&&!c.vibrate?"请至少开启一种反馈":gain===0||(c.soundEnabled&&soundCap===0)||(c.vibrate&&vibCap===0)?"该配置已被人工拒绝":"下次反馈"+(c.soundEnabled?" · 声音 "+Math.max(1,Math.round(soundCap*gain/100))+"%":"")+(c.vibrate?" · 振动 "+Math.max(1,Math.round(vibCap*gain/100))+"%":"")+(c.soundEnabled&&feedbackActive&&nextDirectRepeats>1?" · 计划连播 "+nextDirectRepeats+" 次":"")+(directLocked?" · 手动锁定":"");
    const root=$("sleepThresholdLadder");root.replaceChildren();
    for(const n of [...new Set([10,20,30,40,50,60,70,80,90,100,gain])].sort((a,b)=>a-b)){
     const cell=document.createElement("div");cell.className="sleep-ladder-cell "+(n===gain?"next":"untested");const title=document.createElement("strong");title.textContent=(n===gain?"▶ ":"")+n+"%";cell.append(title);root.append(cell);
@@ -1324,7 +1324,7 @@
    soundMax:Number($("sleepFeedbackSoundMax").value),vibrationMax:Number($("sleepFeedbackVibrationMax").value),
    vibrationCompatibility:$("sleepFeedbackVibrationCompatibility").checked,
    vibrationPattern:$("sleepFeedbackVibrationPattern").value,vibrationAmplitude:Number($("sleepFeedbackVibrationAmplitude").value),vibrationMs:Number($("sleepFeedbackVibrationMs").value),
-   directGain:true,directExtend:false,mode:"direct",delayMinutes:0,feedback_policy_version:4,startGain:Number($("sleepFeedbackStartGain").value),speechBoost:$("sleepFeedbackSpeechBoost").checked,maxCues:Number($("sleepFeedbackMaxCues").value)
+   directGain:true,directExtend:true,mode:"direct",delayMinutes:0,feedback_policy_version:4,startGain:Number($("sleepFeedbackStartGain").value),speechBoost:$("sleepFeedbackSpeechBoost").checked,maxCues:Number($("sleepFeedbackMaxCues").value)
   });
   function labels(){
    renderPlan();
@@ -1434,7 +1434,7 @@
    if($("sleepFeedbackPanel").hidden)return;
    if(evt.trigger_reason!==undefined)$("sleepTriggerReason").textContent=evt.trigger_reason;
    if(evt.ai_enter!==undefined)$("sleepPulseScores").textContent="AI "+Number(evt.score||0).toFixed(3)+" / "+Number(evt.ai_enter).toFixed(2)+(evt.background_dbfs!==undefined?" · 背景 "+Number(evt.background_dbfs).toFixed(1)+" · 峰值RMS "+Number(evt.short_rms_dbfs).toFixed(1)+" dBFS":"")+(evt.qualified!==undefined?(evt.qualified?" · 已确认":" · 未确认"):"");
-   if(evt.direct_next_gain!==undefined){const n=Number(evt.direct_next_gain),locked=!!evt.direct_gain_locked,extend=!!evt.direct_can_extend;if(nextDirectGain!==n||directLocked!==locked||directCanExtend!==extend){nextDirectGain=n;directLocked=locked;directCanExtend=extend;renderPlan();}}
+   if(evt.direct_next_gain!==undefined){const n=Number(evt.direct_next_gain),repeats=Number(evt.direct_next_repeats)||1,locked=!!evt.direct_gain_locked,extend=!!evt.direct_can_extend;if(nextDirectGain!==n||nextDirectRepeats!==repeats||directLocked!==locked||directCanExtend!==extend){nextDirectGain=n;nextDirectRepeats=repeats;directLocked=locked;directCanExtend=extend;renderPlan();}}
    const hits=Number(evt.trigger_count)||0,sustained=Number(evt.sustained_seconds)||0;
    const required=Number(evt.trigger_required)||cfg().minimum,window=Number(evt.trigger_window_seconds)||cfg().trigger_window_seconds;
    const value="最近"+window+"秒 "+hits+"/"+required+"次";
@@ -1760,7 +1760,7 @@
     status(evt);
    }else if(evt.type==="sleep_feedback_self_report"){
     clearTimeout(selfTimer);selfPending=false;
-    if(evt.ok){renderSelfReport(evt.state);if(Number(evt.state?.next_gain)>0){nextDirectGain=Number(evt.state.next_gain);directLocked=true;directCanExtend=false;renderPlan();}$("sleepSelfStatus").textContent="✓ 已记录 "+clock(Date.now())+(evt.state?.next_gain?" · 下次 "+evt.state.next_gain+"%":"")+" · 可以锁屏继续睡";bridge()?.sleepFeedbackStatus?.();}
+    if(evt.ok){renderSelfReport(evt.state);if(Number(evt.state?.next_gain)>0){nextDirectGain=Number(evt.state.next_gain);nextDirectRepeats=1;directLocked=true;directCanExtend=false;renderPlan();}$("sleepSelfStatus").textContent="✓ 已记录 "+clock(Date.now())+(evt.state?.next_gain?" · 下次 "+evt.state.next_gain+"%":"")+" · 可以锁屏继续睡";bridge()?.sleepFeedbackStatus?.();}
     else {renderSelfReport(selfState);$("sleepSelfStatus").textContent=evt.message||"保存失败";bridge()?.sleepFeedbackStatus?.();}
    }else if(evt.type==="sleep_feedback_material_action"){
     materialPending=false;materialMessage(evt.message||(evt.ok?"操作成功":"操作失败"));toast(evt.message||(evt.ok?"操作成功":"操作失败"),!evt.ok);renderMaterials();

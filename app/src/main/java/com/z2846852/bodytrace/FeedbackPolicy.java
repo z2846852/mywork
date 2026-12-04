@@ -56,7 +56,8 @@ final class FeedbackPolicy {
     static final class DirectGainState {
         private long epoch=-1,lastQuietSecond=Long.MIN_VALUE;
         private boolean sweep,locked,rejected,manual,awaiting,blocked,boutActive,followup;
-        private int next=10,played,lower,quiet,seed=10,ceiling=100;
+        private int next=10,played,lower,quiet,seed=10,ceiling=100,nextRepeats=1,playedRepeats=1;
+        static final int MAX_REPEATS=10;
         private String profile="";
         private String trial="";
         private final java.util.TreeSet<Integer> levels=new java.util.TreeSet<>();
@@ -69,18 +70,20 @@ final class FeedbackPolicy {
         }
         private void resetBout(){
             locked=rejected=manual=awaiting=blocked=boutActive=followup=false;next=sweep?Math.min(seed,ceiling):ceiling;
-            quiet=0;lastQuietSecond=Long.MIN_VALUE;levels.clear();
+            quiet=0;lastQuietSecond=Long.MIN_VALUE;levels.clear();nextRepeats=playedRepeats=1;
         }
         synchronized int next(){return next;}
         synchronized boolean locked(){return locked;}
         synchronized boolean ready(){return ceiling>0&&!awaiting&&!blocked;}
         synchronized boolean followup(){return followup&&ready();}
-        synchronized boolean canExtend(){return false;}
+        synchronized int repeats(){return next==100?nextRepeats:1;}
+        synchronized boolean canExtend(){return repeats()>1;}
         synchronized void extended(long arm,String id){}
         synchronized boolean matches(long arm,String id){return epoch==arm&&!trial.isEmpty()&&trial.equals(id);}
-        synchronized void started(long arm,String id,int gain){
+        synchronized void started(long arm,String id,int gain){started(arm,id,gain,repeats());}
+        synchronized void started(long arm,String id,int gain,int repeats){
             if(epoch!=arm||id==null||id.isEmpty())return;
-            trial=id;played=Math.max(1,Math.min(100,gain));rejected=false;manual=false;awaiting=true;boutActive=true;followup=false;
+            trial=id;played=Math.max(1,Math.min(100,gain));playedRepeats=nextRepeats=played==100?Math.max(1,Math.min(MAX_REPEATS,repeats)):1;rejected=false;manual=false;awaiting=true;boutActive=true;followup=false;
             quiet=0;lastQuietSecond=Long.MIN_VALUE;
             Integer previous=levels.lower(played);lower=previous==null?0:previous;
             levels.add(played);
@@ -101,8 +104,9 @@ final class FeedbackPolicy {
             }
             if("continued".equals(result)&&(replayConfirmed?valid>=1&&hits>=1:valid>=30&&hits>=15)){
                 if(locked){blocked=true;return;}
-                // Fresh sustained evidence permits another cue at the ceiling, never above it.
+                // Fresh sustained evidence increases volume first, then complete sequential copies.
                 next=manual?Math.min(ceiling,next):sweep?Math.min(ceiling,played+10):ceiling;
+                nextRepeats=played==100&&next==100&&!manual?Math.min(MAX_REPEATS,playedRepeats+1):1;
                 followup=true;return;
             }
             blocked=true;
@@ -124,7 +128,7 @@ final class FeedbackPolicy {
             switch(action){
                 case "gain_too_strong":
                     next=played<=1?0:Math.max(1,(manual?next:played)-10);
-                    ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);manual=true;locked=true;rejected=true;blocked=true;break;
+                    ceiling=Math.min(ceiling,next);seed=Math.min(seed,ceiling);nextRepeats=1;manual=true;locked=true;rejected=true;blocked=true;break;
                 case "gain_too_weak":
                     next=Math.min(ceiling,(manual?next:played)+10);
                     manual=true;
@@ -135,7 +139,7 @@ final class FeedbackPolicy {
                     if(!manual&&!rejected)next=played;
                     seed=Math.min(ceiling,next);locked=true;blocked=true;break;
                 case "false_alarm":
-                    blocked=true;rejected=true;manual=false;next=seed;break;
+                    blocked=true;rejected=true;manual=false;next=seed;nextRepeats=1;break;
                 default:return -1;
             }
             return next;

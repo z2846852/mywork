@@ -36,7 +36,7 @@ final class SnoreFeedbackController {
         int actualSoundMs=0,actualVibrationMs=0,directGainPercent=0,directRepeats=1;
         boolean soundCompleted=false,vibrationDispatched=false;
         String soundError="",vibrationError="";
-        boolean pauseOnScreen=false, directGain=true,directExtend=false;
+        boolean pauseOnScreen=false, directGain=true,directExtend=true;
         String vibrationPattern="triplet", mode="direct", soundPool="", vibrationPool="continuous,triplet,rising,falling,shortlong";
         String soundRhythm="single", soundRhythmPool="single,triplet,rising,falling,shortlong", trialId="", directProfile="";
 
@@ -78,7 +78,7 @@ final class SnoreFeedbackController {
             s.mode="direct"; // single automatic feedback workflow
             s.directGain=true;
             s.delayMinutes=0;s.pauseOnScreen=false;
-            s.directExtend=false; // no automatic doubled playback in direct feedback
+            s.directExtend=true; // fresh sustained evidence can extend playback at full gain
             // All automatic modes honor configured trigger count and screen pause.
             s.soundRhythmPool=validateRhythms(json.optString("soundRhythmPool","single,triplet,rising,falling,shortlong"));
             s.soundPool=validatePool(json.optString("soundPool",""),true);
@@ -262,7 +262,10 @@ final class SnoreFeedbackController {
                 // Preserve a complete spoken clip. For original synthesized motifs, zero means native length.
                 int requested=s.soundMs==0&&"single".equals(s.soundRhythm)&&samples.length*1000L/rate<=limit?0:limit;
                 samples=CuePcm.render(samples,requested,s.soundRhythm,clip,s.volume);
-                if("direct".equals(s.mode)&&s.directRepeats==2)samples=CuePcm.repeatOnce(samples);
+                if("direct".equals(s.mode)&&s.directRepeats>1){
+                    s.directRepeats=CuePcm.boundedRepeats(samples.length,s.directRepeats,s.soundMsMax);
+                    samples=CuePcm.repeatBounded(samples,s.directRepeats);
+                }
                 duration=(int)((long)samples.length*1000/rate);
                 for(short sample:samples)s.pcmPeak=Math.max(s.pcmPeak,Math.abs((int)sample));
                 track=new AudioTrack.Builder()

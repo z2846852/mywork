@@ -9,6 +9,11 @@ public final class CuePcmTest {
         short[] d=CuePcm.render(b,0,"triplet",true,100);check(d.length==b.length*3+2*(CuePcm.RATE/12));
         boolean rejected=false;try{CuePcm.render(new short[44100],500,"single",true,30);}catch(IllegalArgumentException e){rejected=true;}check(rejected);
         short[] e=CuePcm.render(b,500,"single",false,100);check(e.length==CuePcm.RATE/2);
+        int gap=CuePcm.RATE/10;
+        check(CuePcm.boundedRepeats(2205,3,1000)==3);
+        check(CuePcm.boundedRepeats(2205,10,500)==3);
+        short[] repeated=CuePcm.repeatBounded(a,3);check(repeated.length==a.length*3+gap*2);
+        check(repeated[0]==a[0]&&repeated[a.length]==0&&repeated[a.length+gap]==a[0]);
         System.out.println("CuePcm checks passed");
     }
 }

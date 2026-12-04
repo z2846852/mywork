@@ -132,7 +132,13 @@ public final class FeedbackPolicyTest {
             String id="level"+level;gains.started(11,id,level);gains.completed(11,id,true);
             gains.outcome(11,id,"continued",30,20);
         }
-        check(gains.ready()&&gains.next()==100&&!gains.canExtend(),"maximum permits fresh same-gain cue without increasing or extending");
+        check(gains.ready()&&gains.next()==100&&gains.repeats()==2,"fresh recurrence at maximum schedules two complete copies");
+        gains.started(11,"two",100,2);gains.completed(11,"two",true);
+        check(!gains.ready()&&gains.repeats()==2,"completion alone never escalates");
+        gains.outcome(11,"two","continued",30,20);check(gains.repeats()==3,"fresh recurrence schedules three copies");
+        gains.started(11,"three",100,3);gains.completed(11,"three",false);check(gains.repeats()==3,"failed cue does not escalate");
+        for(int n=3;n<=10;n++){String id="repeat"+n;gains.started(11,id,100,n);gains.completed(11,id,true);gains.outcome(11,id,"continued",30,20);check(gains.repeats()==Math.min(10,n+1),"bounded repeat ladder");}
+        gains.started(11,"quiet",100,10);gains.completed(11,"quiet",true);gains.outcome(11,"quiet","stopped",60,0);check(gains.repeats()==1&&gains.next()==100,"quiet resets repeats");
         check(gains.report(11,"stale",false)==-1,"stale trial rejected");
         gains.ensure(12,false);check(gains.next()==100,"explicit fixed option preserved");
 
