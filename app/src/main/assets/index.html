@@ -781,7 +781,29 @@ body.overview-muscle-open{overflow:hidden}
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
    </div>
-   <div class="sleep-feedback-timeline-legend" id="sleepFeedbackTimelineLegend" hidden><span>● AI 候选</span><span class="cue">● 声音提示</span><span class="vibrate">● 震动</span><span class="switch">○ 反馈开关</span><span class="manual">● 手动标记</span><span id="sleepReplayLegend" hidden><span style="color:#72b9ff">蓝：AI</span> · <span style="color:#efb36d">橙：相对响度</span> · <span style="color:#42d9ad">绿：联合换算</span> · ● 模拟刺激</span></div>
+   <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
+    <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
+     <strong style="color:inherit">上图 · 触发模拟</strong>
+     <span style="color:#72b9ff">━ AI 得分（左轴）</span>
+     <span style="color:#efb36d">━ 相对响度（右轴）</span>
+     <span style="color:#42d9ad">━ AI 与响度综合分</span>
+     <span style="color:#42d9ad">● 模拟触发（未实际播放）</span>
+     <span>┄ AI／响度门槛</span>
+    </div>
+    <div class="sleep-feedback-timeline-legend">
+     <strong style="color:inherit">下图 · 录音</strong>
+     <span style="color:#e8b66f">━ 短时响度</span>
+     <span style="color:#658f9b">━ 平均响度</span>
+     <span id="sleepReplayThresholdLegend" hidden style="color:#efb36d">┄ 模拟响度门槛</span>
+     <span>● AI 候选（不等于确认打鼾）</span>
+     <span class="cue">● 实际声音提示</span>
+     <span class="vibrate">● 实际振动</span>
+     <span class="switch">○ 反馈开关</span>
+     <span class="manual">● 手动标记</span>
+     <span style="color:#ffe7b2">│ 选中位置</span>
+     <span style="color:#ff6e81">│ 播放位置</span>
+    </div>
+   </div>
    <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">
     <div class="sleep-playbar">

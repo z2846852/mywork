@@ -120,19 +120,39 @@
   paintPending=true;
   requestAnimationFrame(()=>{paintPending=false;draw();});
  }
- // Display one representative mean per ~4 screen pixels in a wide view.
- // Keep the stored one-second values untouched; zoom returns to individual samples.
+ // Keep first/last and both extrema of each visible bucket in time order.
+ // Missing data breaks the line even inside a bucket. At full resolution every
+ // original sample is drawn, and no stored sample or threshold is modified.
  function drawTrend(ctx,{value,yAt,left,plotWidth,start,span,length,color,width=1}){
   const from=Math.max(0,Math.floor(start)),to=Math.min(length,Math.ceil(start+span));
   const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/4))));
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.lineCap="round";
   ctx.beginPath();let connected=false;
-  for(let a=from;a<to;a+=stride){
-   let sum=0,n=0;const b=Math.min(to,a+stride);
-   for(let i=a;i<b;i++){const v=value(i);if(v!=null&&Number.isFinite(Number(v))){sum+=Number(v);n++;}}
-   if(!n){connected=false;continue;}
-   const x=left+((a+b)/2-start)/span*plotWidth,y=yAt(sum/n);
+  const emit=({i,v})=>{
+   const x=left+clamp((i+.5-start)/span,0,1)*plotWidth,y=yAt(v);
    if(connected)ctx.lineTo(x,y);else ctx.moveTo(x,y);connected=true;
+  };
+  for(let a=from;a<to;a+=stride){
+   let first=null,last=null,low=null,high=null;
+   const flush=()=>{
+    if(!first)return;
+    let previous=-1;
+    for(const point of [first,low,high,last].sort((p,q)=>p.i-q.i)){
+     if(point.i!==previous)emit(point);
+     previous=point.i;
+    }
+    first=last=low=high=null;
+   };
+   for(let i=a;i<Math.min(to,a+stride);i++){
+    const raw=value(i),v=Number(raw);
+    if(raw==null||!Number.isFinite(v)){flush();connected=false;continue;}
+    const point={i,v};
+    if(!first)first=low=high=point;
+    if(v<low.v)low=point;
+    if(v>high.v)high=point;
+    last=point;
+   }
+   flush();
   }
   ctx.stroke();
  }
@@ -203,6 +223,7 @@
   const replay=activeReplay(),extra=replay?126:0;
   canvas.classList.toggle("sleep-replay-expanded",!!replay);
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay;
+  if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||!Array.isArray(replay.limits);
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){

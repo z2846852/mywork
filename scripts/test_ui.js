@@ -1116,6 +1116,60 @@ assert.ok(editStyle.includes('.exercise-history-date-head{display:flex'));
 const sleepVisualization=fs.readFileSync(path.join(root,
  "app/src/main/assets/sleep_visualization.js"),"utf8");
 new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
+
+{
+ const paths=[],dots=[],nodes=new Map();
+ const noop=()=>{};
+ let pathPoints=[];
+ const ctx={
+  beginPath(){pathPoints=[];},moveTo(x,y){pathPoints.push(["M",x,y]);},
+  lineTo(x,y){pathPoints.push(["L",x,y]);},
+  stroke(){paths.push({color:this.strokeStyle,points:pathPoints});},
+  arc(x,y){dots.push({color:this.fillStyle,x,y});},
+  measureText(){return {width:35};},
+  setTransform:noop,fillRect:noop,fillText:noop,setLineDash:noop,
+  save:noop,restore:noop,rect:noop,clip:noop,fill:noop
+ };
+ const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
+  getBoundingClientRect:()=>({width:320}),append:noop,replaceChildren:noop,
+  setAttribute:noop,addEventListener:noop});
+ const doc={createElement:node,querySelectorAll:()=>[],getElementById(id){
+  if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);
+ }};
+ doc.getElementById("sleepShowFeedbackMarkers").checked=true;
+ const frames=[],window={addEventListener:noop};
+ vm.runInNewContext(sleepVisualization,{window,document:doc,requestAnimationFrame:fn=>frames.push(fn)});
+ const total=7200,values=Array(total).fill(-44);
+ values[3591]=-46;values[3596]=-34;values[3601]=null;values[3607]=-39;
+ const scores=Array(total).fill(.02);scores[3596]=.81;
+ const limits=Array(total).fill(-39);
+ window.bodyTraceReceive({type:"sleep_analysis",id:"synthetic",background_dbfs:-44,
+  threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
+  levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[],
+  feedback_events:[{kind:"cue",offset_ms:3596000,vibration:true}]});
+ doc.getElementById("sleepShowReplayMarkers").checked=true;
+ window.BodyTraceSleepVisual.setReplayPreview("synthetic",
+  {ai:.60,rise:5,limits,markers:[{second:3596}]});
+ const render=()=>{paths.length=0;dots.length=0;while(frames.length)frames.shift()();};
+ const points=color=>paths.find(p=>p.color===color).points;
+ const eventColor=color=>dots.some(p=>p.color===color);
+ render();
+ const overview=points("#e8b66f");
+ assert.ok(overview.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
+ assert.ok(overview.length<400,"Whole-night drawing must still downsample");
+ const lowY=Math.max(...overview.map(p=>p[2])),highY=Math.min(...overview.map(p=>p[2]));
+ const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
+ assert.ok(eventColor("#42d9ad")&&eventColor("#f9c768")&&eventColor("#c6a0ff"),
+  "Simulated trigger, actual sound and actual vibration markers must remain");
+ window.BodyTraceSleepVisual.focusFeedback(3596);render();
+ const detail=points("#e8b66f");
+ assert.equal(window.BodyTraceSleepVisual.state().span,60);
+ assert.equal(detail.length,59,"One-minute zoom draws every valid second");
+ assert.equal(highY,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
+ assert.equal(lowY,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
+ assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
+}
+
 assert.ok(sleepVisualization.includes("evt.short_levels_dbfs||evt.levels_dbfs"),
  "Locked Y axis must use short RMS instead of instantaneous peak outliers");
 assert.ok(!sleepVisualization.includes("ctx.fillRect(x,top,markWidth,plotHeight)"),
