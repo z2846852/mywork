@@ -107,7 +107,7 @@
  }
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
-  const extra=activeReplay()?126:0;
+  const extra=activeReplay()?172:0;
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -220,7 +220,7 @@
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const replay=activeReplay(),extra=replay?126:0;
+  const replay=activeReplay(),extra=replay?172:0;
   canvas.classList.toggle("sleep-replay-expanded",!!replay);
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay;
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay;
@@ -241,16 +241,44 @@
   ctx.textAlign="left";ctx.textBaseline="middle";
   const replayView=$("sleepReplayView")?.value||"all";
   if(replay){
-   const aiTop=34,aiBottom=118,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const aiTop=80,aiBottom=164,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
    const scores=result.ai_snore_scores||[];
    const get=(i)=>replayValues(replay,i);
    ctx.save();
    ctx.font="10px system-ui,sans-serif";
    if(replayView!=="trend"){
-    ctx.fillStyle=COLORS.text;ctx.fillText("模拟",4,8);ctx.fillText("实际",4,22);
-    ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;ctx.beginPath();
-    ctx.moveTo(left,15);ctx.lineTo(right,15);ctx.stroke();
+    const lanes=[{label:"模拟",bottom:34,events:replay.markers||[]},
+     {label:"实际",bottom:70,events:$("sleepShowFeedbackMarkers")?.checked?
+      (result.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({...e,second:Number(e.offset_ms)/1000})):[]}];
+    for(const [index,lane] of lanes.entries()){
+     ctx.fillStyle=COLORS.text;ctx.fillText(lane.label,4,lane.bottom-14);
+     ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;ctx.beginPath();
+     ctx.moveTo(left,lane.bottom);ctx.lineTo(right,lane.bottom);ctx.stroke();
+     const bars=new Map();
+     for(const event of lane.events){
+      const t=Number(event.second);
+      if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
+      // Read only the full second before the trigger, not the cue itself.
+      const raw=shortLevels[Math.floor(t)-1];
+      const db=typeof raw==="number"&&Number.isFinite(raw)?raw-backgroundDb:null;
+      const key=Math.round((xAt(t)-left)/5);
+      const old=bars.get(key);
+      if(!old||(db??-Infinity)>(old.db??-Infinity))bars.set(key,{db,event});
+     }
+     for(const [key,{db,event}] of bars){
+      const x=clamp(left+key*5,left+3,right-3);
+      const colors=index===0?["#42d9ad"]:[
+       ...((event.sound_enabled??event.sound??true)?["#f9c768"]:[]),...(event.vibration?["#c6a0ff"]:[])];
+      for(let i=0;i<colors.length;i++){
+       const w=4/colors.length,bx=x-2+i*w;
+       ctx.fillStyle=colors[i];ctx.strokeStyle=colors[i];ctx.lineWidth=.8;
+       if(db===null){ctx.strokeRect(bx,lane.bottom-3,w,3);continue;}
+       const height=Math.max(1,clamp(db,0,40)*.7);
+       ctx.fillRect(bx,lane.bottom-height,w,height);
+      }
+     }
+    }
    }
    for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
@@ -344,10 +372,9 @@
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
-  if($("sleepShowFeedbackMarkers")?.checked&&(!replay||replayView!=="trend")&&Array.isArray(result.feedback_events)){
+  if($("sleepShowFeedbackMarkers")?.checked&&!replay&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
-    if(replay&&event.kind!=="cue")continue;
     if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
     const sec=Number(event.offset_ms)/1000;
     if(!Number.isFinite(sec)||sec<windowStart||sec>windowStart+windowSpan)continue;
@@ -361,29 +388,17 @@
    }
    for(const {x,kind,preview,on} of buckets.values()){
     const color=kind==="cue"?"#f9c768":kind==="vibrate"?"#c6a0ff":kind==="manual"?"#91b8ff":"#69e8d3";
-    // In replay both stimulus rows share the exact same time axis and x buckets.
-    const y=replay?(kind==="cue"?20:25):
-     kind==="cue"?top+7:kind==="vibrate"?top+15:kind==="manual"?top+23:top+30;
+    const y=kind==="cue"?top+7:kind==="vibrate"?top+15:kind==="manual"?top+23:top+30;
     ctx.strokeStyle=color;ctx.fillStyle=color;ctx.globalAlpha=.85;ctx.lineWidth=1;
     ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),y,3,0,Math.PI*2);
     if(preview||kind==="switch"&&!on)ctx.stroke();else ctx.fill();
    }
    ctx.globalAlpha=1;
   }
-  if(replay&&replayView!=="trend"){
-   const shown=new Set();
-   ctx.save();ctx.strokeStyle="#42d9ad";ctx.fillStyle="#42d9ad";ctx.lineWidth=1;
-   for(const marker of replay.markers||[]){
-    const t=Number(marker.second);if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
-    const x=Math.round(xAt(t)/5)*5;if(shown.has(x))continue;shown.add(x);
-    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),8,2.5,0,Math.PI*2);ctx.fill();
-   }
-   ctx.restore();
-  }
   if(cursor>=windowStart&&cursor<=windowStart+windowSpan){
    const x=xAt(cursor);
    ctx.strokeStyle="#ffe7b2";ctx.lineWidth=1.4;
-   ctx.beginPath();ctx.moveTo(x,replay?13:top);ctx.lineTo(x,bottom);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(x,replay?5:top);ctx.lineTo(x,bottom);ctx.stroke();
    ctx.fillStyle="#ffe7b2";ctx.beginPath();ctx.arc(x,top+4,3.5,0,Math.PI*2);ctx.fill();
   }
   // Playback playhead has its own vivid red vertical cursor. Never move

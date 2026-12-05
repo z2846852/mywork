@@ -1118,7 +1118,7 @@ const sleepVisualization=fs.readFileSync(path.join(root,
 new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
 
 {
- const paths=[],dots=[],nodes=new Map();
+ const paths=[],dots=[],bars=[],nodes=new Map();
  const noop=()=>{};
  let pathPoints=[];
  const ctx={
@@ -1127,7 +1127,8 @@ new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
   stroke(){paths.push({color:this.strokeStyle,points:pathPoints});},
   arc(x,y){dots.push({color:this.fillStyle,x,y});},
   measureText(){return {width:35};},
-  setTransform:noop,fillRect:noop,fillText:noop,setLineDash:noop,
+  setTransform:noop,fillRect(x,y,w,h){bars.push({color:this.fillStyle,x,y,w,h});},
+  strokeRect:noop,fillText:noop,setLineDash:noop,
   save:noop,restore:noop,rect:noop,clip:noop,fill:noop
  };
  const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
@@ -1140,7 +1141,7 @@ new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
  const frames=[],window={addEventListener:noop};
  vm.runInNewContext(sleepVisualization,{window,document:doc,requestAnimationFrame:fn=>frames.push(fn)});
  const total=7200,values=Array(total).fill(-44);
- values[3591]=-46;values[3596]=-34;values[3601]=null;values[3607]=-39;
+ values[3591]=-46;values[3595]=-32;values[3596]=-34;values[3601]=null;values[3607]=-39;
  const scores=Array(total).fill(.02);scores[3596]=.81;
  const limits=Array(total).fill(-39);
  window.bodyTraceReceive({type:"sleep_analysis",id:"synthetic",background_dbfs:-44,
@@ -1152,20 +1153,19 @@ new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
   {ai:.60,rise:5,limits,markers:[{second:3596}]});
  const render=()=>{paths.length=0;dots.length=0;while(frames.length)frames.shift()();};
  const points=color=>paths.find(p=>p.color===color).points;
- const eventColor=color=>dots.some(p=>p.color===color);
+
  render();
  const overview=points("#e8b66f");
  assert.ok(overview.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
  assert.ok(overview.length<400,"Whole-night drawing must still downsample");
  const lowY=Math.max(...overview.map(p=>p[2])),highY=Math.min(...overview.map(p=>p[2]));
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
- assert.ok(eventColor("#42d9ad")&&eventColor("#f9c768")&&eventColor("#c6a0ff"),
-  "Simulated trigger, actual sound and actual vibration markers must remain");
- const [previewDot,soundDot,vibrationDot]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>dots.find(p=>p.color===c));
- assert.equal(previewDot.x,soundDot.x,"Simulated and actual events must align horizontally");
- assert.equal(soundDot.x,vibrationDot.x,"Actual sound and vibration must align horizontally");
- assert.ok(previewDot.y<soundDot.y&&soundDot.y<vibrationDot.y&&vibrationDot.y<34,
-  "All stimuli belong to the adjacent top replay lanes, not the loudness plot");
+ const [previewBar,soundBar,vibrationBar]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>bars.find(p=>p.color===c));
+ assert.equal(previewBar.x+previewBar.w/2,soundBar.x+soundBar.w,"Simulated and actual bars must align");
+ assert.equal(soundBar.x+soundBar.w,vibrationBar.x,"The two real channels share one trigger position");
+ assert.equal(previewBar.h,soundBar.h,"Both rows share the same loudness scale");
+ assert.ok(Math.abs(previewBar.h-8.4)<.0001,"Height uses the pre-trigger second: 12 dB above background");
+ assert.ok(previewBar.y+previewBar.h<soundBar.y,"Simulation occupies a separate row above actual");
  window.BodyTraceSleepVisual.focusFeedback(3596);render();
  const detail=points("#e8b66f");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
