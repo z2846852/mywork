@@ -223,6 +223,7 @@
   const replay=activeReplay(),extra=replay?126:0;
   canvas.classList.toggle("sleep-replay-expanded",!!replay);
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay;
+  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay;
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||!Array.isArray(replay.limits);
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
@@ -240,12 +241,17 @@
   ctx.textAlign="left";ctx.textBaseline="middle";
   const replayView=$("sleepReplayView")?.value||"all";
   if(replay){
-   const aiTop=13,aiBottom=118,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const aiTop=34,aiBottom=118,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
    const scores=result.ai_snore_scores||[];
    const get=(i)=>replayValues(replay,i);
    ctx.save();
    ctx.font="10px system-ui,sans-serif";
+   if(replayView!=="trend"){
+    ctx.fillStyle=COLORS.text;ctx.fillText("模拟",4,8);ctx.fillText("实际",4,22);
+    ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;ctx.beginPath();
+    ctx.moveTo(left,15);ctx.lineTo(right,15);ctx.stroke();
+   }
    for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
@@ -355,7 +361,9 @@
    }
    for(const {x,kind,preview,on} of buckets.values()){
     const color=kind==="cue"?"#f9c768":kind==="vibrate"?"#c6a0ff":kind==="manual"?"#91b8ff":"#69e8d3";
-    const y=kind==="cue"?top+7:kind==="vibrate"?top+15:kind==="manual"?top+23:top+30;
+    // In replay both stimulus rows share the exact same time axis and x buckets.
+    const y=replay?(kind==="cue"?20:25):
+     kind==="cue"?top+7:kind==="vibrate"?top+15:kind==="manual"?top+23:top+30;
     ctx.strokeStyle=color;ctx.fillStyle=color;ctx.globalAlpha=.85;ctx.lineWidth=1;
     ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),y,3,0,Math.PI*2);
     if(preview||kind==="switch"&&!on)ctx.stroke();else ctx.fill();
@@ -368,7 +376,7 @@
    for(const marker of replay.markers||[]){
     const t=Number(marker.second);if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
     const x=Math.round(xAt(t)/5)*5;if(shown.has(x))continue;shown.add(x);
-    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),9,2.5,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(clamp(x,left+3,right-3),8,2.5,0,Math.PI*2);ctx.fill();
    }
    ctx.restore();
   }

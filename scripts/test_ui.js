@@ -1161,6 +1161,11 @@ new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
  assert.ok(eventColor("#42d9ad")&&eventColor("#f9c768")&&eventColor("#c6a0ff"),
   "Simulated trigger, actual sound and actual vibration markers must remain");
+ const [previewDot,soundDot,vibrationDot]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>dots.find(p=>p.color===c));
+ assert.equal(previewDot.x,soundDot.x,"Simulated and actual events must align horizontally");
+ assert.equal(soundDot.x,vibrationDot.x,"Actual sound and vibration must align horizontally");
+ assert.ok(previewDot.y<soundDot.y&&soundDot.y<vibrationDot.y&&vibrationDot.y<34,
+  "All stimuli belong to the adjacent top replay lanes, not the loudness plot");
  window.BodyTraceSleepVisual.focusFeedback(3596);render();
  const detail=points("#e8b66f");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
