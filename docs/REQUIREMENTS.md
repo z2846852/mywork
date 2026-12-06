@@ -44,7 +44,7 @@
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
 | MW-AR-011 | 音高测量在合成信号下准确，静音不虚报。 | 440Hz 对应 A4；测试频率误差在既有断言范围内；静音无音高。 | [VoiceLabDspTest.java](../scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java) |
-| MW-AR-023 | 声音页在前台连续捕捉并更新音高，不把安静当作录音结束。 | 有效发声更新频率图和五线谱；停声时保留最后音高并提示仍在监听；恢复发声继续绘图；真中断保留曲线和原因。主动结束或离开应用时关闭麦克风。 | [Chromium 模拟音高事件](../scripts/test_browser_smoke.cjs) + 真机 |
+| MW-AR-023 | 声音页在前台连续捕捉并更新音高，不把安静当作录音结束。 | 有效发声更新频率图和五线谱；停声时保留最后音高并提示仍在监听；恢复发声继续绘图；真中断保留曲线和原因。主动结束或离开应用时关闭麦克风。 | [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 数据与同步
 
@@ -69,11 +69,12 @@
 
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
-| MW-AR-022 | 录音实时保存逐秒声学及 AI 得分。 | 反馈关闭仍保存；每30秒落盘；正常停录直接读实时结果。缺测为 null，反馈屏蔽与意外缺测分开，只有手动操作才重算本机录音。 | 真机 |
-| MW-AR-024 | 单一夜间录音入口，实时浏览全程与一分钟。 | 录音期间显示从开录到当前的声音和已取得的 AI 评分，可跟随近一分钟或点进早些时候。切视图不结束录音；反馈设置收进录音，多晚比较在趋势页。录完保留历史声音图与标记；远景保留峰值；默认只看模拟/实际等比例柱与录音波形，诊断曲线可切换。录音页顶部默认实时跟随最近一分钟；录音缺口仅绘制参考均线；刺激双排标明按现有设置模拟计划的遍数和日志证实的实际播完遍数。刷新只读缓存。 | LiveSleepTraceTest.java + test_ui.js + test_browser_smoke.cjs + 真机 |
+| MW-AR-022 | 录音实时保存逐秒声学及 AI 得分。 | 反馈关闭仍保存；每30秒落盘；正常停录直接读实时结果。缺测为 null，反馈屏蔽与意外缺测分开，只有手动操作才重算本机录音。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), 真机 |
+| MW-AR-024 | 单一夜间录音入口，实时浏览全程与一分钟。 | 录音期间显示从开录到当前的声音和已取得的 AI 评分，可跟随近一分钟或点进早些时候。切视图不结束录音；反馈设置收进录音，多晚比较在趋势页。录完保留历史声音图与标记；远景保留峰值；默认只看模拟/实际等比例柱与录音波形，诊断曲线可切换。录音页顶部默认实时跟随最近一分钟；录音缺口仅绘制参考均线；刺激双排标明按现有设置模拟计划的遍数和日志证实的实际播完遍数。刷新只读缓存。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 手机用量日报
 
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
-| MW-AR-025 | 独立汇总并同步手机使用时长。 | 不需要录音；默认北京时 05:00 换天，可选 00:00–08:00。带权限、联网时尝试每日同步到已验证的私有 MyHealthData；可关、可重试。每份只含观察到的亮屏与每 App 前台秒数、次日午夜至分界的子计数，不上传事件流水；空白不是零。 | PhoneUsageTotalsTest.java + 真机 |
+| MW-AR-025 | 独立汇总并同步手机使用时长。 | 不需要录音；默认北京时 05:00 换天，可选 00:00–08:00。带权限、联网时尝试每日同步到已验证的私有 MyHealthData；可关、可重试。每份只含观察到的亮屏与每 App 前台秒数、次日午夜至分界的子计数，不上传事件流水；空白不是零。 | [PhoneUsageTotalsTest.java](../scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java), 真机 |
+| MW-AR-026 | 新增手机用量日报不得导致启动失败。 | Android 网络任务声明必要权限，非核心调度在界面初始化后执行，系统拒绝调度时仅记录警告；覆盖安装保留数据并可冷启动。 | [test_android_startup_contract.py](../scripts/test_android_startup_contract.py), 真机 |

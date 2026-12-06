@@ -238,7 +238,7 @@ assert.ok(native.includes('fetchReleaseHistory(int page)')&&
 assert.ok(workflow.includes('release-commit-lines.txt')&&
  workflow.includes('--notes-file release-notes.md'),
  "Every new Release should describe real Git commits");
-assert.ok(html.includes('if(!navigationTouched)'),
+assert.ok(html.includes('if(!navigationTouched&&!initialPagePreferenceApplied)'),
  "Native preference restore should not override a manual navigation");
 const directUpdater=html.slice(html.indexOf('$("checkApkUpdate").onclick=()=>{'),
  html.indexOf('$("checkUiUpdates").onclick=()=>{'));

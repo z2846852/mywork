@@ -135,7 +135,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    });
    assert.equal(await page.locator("#sleepFeedbackTab").count(),0);
    assert.equal(await page.locator("#sleepOvernight").isVisible(),true);
-   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/从开录到现在/);
+   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/已录\s*8小时00分00秒/);
    await page.locator("#sleepOvernightTail").click();
    assert.equal(await page.evaluate(()=>window.__sleepRange),-2);
    assert.match(await page.locator("#sleepOvernightStatus").innerText(),/最近 1 分钟/);

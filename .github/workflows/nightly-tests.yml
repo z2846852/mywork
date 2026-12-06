@@ -5,11 +5,16 @@ on:
     # GitHub cron runs in UTC; 19:00 UTC = 03:00 Asia/Shanghai.
     - cron: '0 19 * * *'
   workflow_dispatch:
-  # Test changes trigger the independent regression; ordinary APK-only changes do not.
+  # All application changes trigger independent regression; APK publication never depends on it.
   push:
     branches: [main]
     paths:
       - ".github/workflows/nightly-tests.yml"
+      - ".github/workflows/android.yml"
+      - "app/**"
+      - "*.gradle"
+      - "gradle.properties"
+      - "scripts/**"
       - "mykit.lock"
       - "docs/REQUIREMENTS.md"
       - "docs/TEST_CASES.md"
@@ -77,6 +82,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate Android startup permission and isolation contract
+        id: startup_contract
+        run: python3 scripts/test_android_startup_contract.py
       - name: Validate feedback policy, legacy V4 replay and JavaScript syntax
         run: |
           set -euo pipefail
@@ -145,6 +153,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/test_rest_timer.js
       - name: Validate sleep status UI and startup recovery integration
+        id: sleep_recording
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
@@ -190,6 +199,7 @@ jobs:
           java -cp "$RUNNER_TEMP/bodytrace-lexicon" \
             com.z2846852.bodytrace.PhoneticLexiconTest
       - name: Validate cartoon body page, JSON UI and avatar persistence
+        id: ui
         if: ${{ !cancelled() }}
         run: node scripts/test_ui.js
       - name: Inspect actual YAMNet model tensor shapes
@@ -247,7 +257,12 @@ jobs:
             --step test_workout_date_heat.js=${{ steps.workout_heat.outcome }} \
             --step VoiceLabDspTest.java=${{ steps.voice_dsp.outcome }} \
             --step GitHubApiSyncTest.java=${{ steps.github_sync.outcome }} \
-            --step test_apk_delta.py=${{ steps.apk_delta.outcome }}
+            --step test_apk_delta.py=${{ steps.apk_delta.outcome }} \
+            --step PhoneUsageTotalsTest.java=${{ steps.phone_sleep.outcome }} \
+            --step LiveSleepTraceTest.java=${{ steps.sleep_report.outcome }} \
+            --step test_sleep_recording.js=${{ steps.sleep_recording.outcome }} \
+            --step test_ui.js=${{ steps.ui.outcome }} \
+            --step test_android_startup_contract.py=${{ steps.startup_contract.outcome }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -360,6 +375,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install PCM decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Install pinned host inference runtime
         run: python -m pip install numpy==1.26.4 tflite-runtime==2.14.0
       - name: Replay actual PCM through YAMNet and production V5 acoustic gates

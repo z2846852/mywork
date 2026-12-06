@@ -15,6 +15,12 @@ SUITES = {
     "VoiceLabDspTest.java": "scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java",
     "GitHubApiSyncTest.java": "scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java",
     "test_apk_delta.py": "scripts/test_apk_delta.py",
+    "PhoneUsageTotalsTest.java": "scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java",
+    "LiveSleepTraceTest.java": "scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java",
+    "test_sleep_recording.js": "scripts/test_sleep_recording.js",
+    "test_ui.js": "scripts/test_ui.js",
+    "test_browser_smoke.cjs": "scripts/test_browser_smoke.cjs",
+    "test_android_startup_contract.py": "scripts/test_android_startup_contract.py",
 }
 LABELS = {"success": "通过", "failure": "失败", "skipped": "跳过",
           "cancelled": "取消", "missing": "未执行", "pending": "待自动化",
@@ -42,10 +48,16 @@ def registry(root=ROOT):
         seen.add(rid)
         suites = []
         if coverage not in ("待自动化", "真机", "已搁置"):
-            links = LINK.findall(coverage)
-            if not links or ", ".join(f"[{n}](../{p})" for n, p in links) != coverage:
-                raise ValueError("Invalid coverage: " + rid)
-            for n, p in links:
+            for item in coverage.split(", "):
+                if item == "真机":
+                    if item in suites:
+                        raise ValueError("Duplicate manual coverage: " + rid)
+                    suites.append(item)
+                    continue
+                link = LINK.fullmatch(item)
+                if not link:
+                    raise ValueError("Invalid coverage: " + rid)
+                n, p = link.groups()
                 if SUITES.get(n) != p or n in suites or not (root / p).is_file():
                     raise ValueError("Unknown test source: " + n)
                 suites.append(n)
@@ -64,10 +76,11 @@ def registry(root=ROOT):
         if not TID.fullmatch(tid) or tid in tids or rid not in by_id or not origin or not name:
             raise ValueError("Invalid TC: " + tid)
         entry = by_id[rid]
-        if suite not in (entry[5] or [entry[4]]):
+        evidence = suite.split(" + ")
+        if len(set(evidence)) != len(evidence) or any(s not in (entry[5] or [entry[4]]) for s in evidence):
             raise ValueError("TC/AR evidence mismatch: " + tid)
         tids.add(tid)
-        covered.add((rid, suite))
+        covered.update((rid, s) for s in evidence)
         tests.append(row)
     for entry in entries:
         if any((entry[1], s) not in covered for s in (entry[5] or [entry[4]])):
@@ -80,12 +93,12 @@ def outcome(values, name):
 def requirement_result(entry, values):
     if not entry[5]:
         return {"真机":"manual", "待自动化":"pending", "已搁置":"pending"}[entry[4]]
-    statuses = [outcome(values, s) for s in entry[5]]
+    statuses = [outcome(values, s) for s in entry[5] if s != "真机"]
     if "failure" in statuses:
         return "failure"
-    if all(s == "success" for s in statuses):
-        return "success"
-    return "missing"
+    if not all(s == "success" for s in statuses):
+        return "missing"
+    return "manual" if "真机" in entry[5] else "success"
 
 def render(sha, values, output, root=ROOT, summary=None):
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
@@ -118,8 +131,8 @@ def render(sha, values, output, root=ROOT, summary=None):
     tc = ["# TC 关联证据（套件级）", "", "测试源提交：" + sha, "",
           "| TC ID | AR ID | 用例 | 证据套件 | 关联结果 |", "|---|---|---|---|---|"]
     for tid, rid, origin, name, suite in tests:
-        state = LABELS[outcome(values, suite)] if suite in SUITES else ("真机待验" if suite == "真机" else "待自动化")
-        tc.append(f"| {tid} | {rid} | {name} | {suite} | {state} |")
+        states = [f"{s}: {LABELS[outcome(values, s)]}" if s in SUITES else ("真机待验" if s == "真机" else "待自动化") for s in suite.split(" + ")]
+        tc.append(f"| {tid} | {rid} | {name} | {suite} | {'；'.join(states)} |")
     (output.parent / "test-case-report.md").write_text("\n".join(tc) + "\n", encoding="utf-8")
 
 def main():

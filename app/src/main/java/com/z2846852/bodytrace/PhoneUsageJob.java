@@ -12,15 +12,23 @@ public final class PhoneUsageJob extends JobService {
     private static final long HOUR=3600000L;
     private volatile JobParameters active;
 
-    static void schedule(Context context){
-        JobScheduler scheduler=context.getSystemService(JobScheduler.class);
-        if(scheduler==null)return;
-        if(!new PhoneUsageDaily(context).enabled()){scheduler.cancel(ID);return;}
-        JobInfo existing=scheduler.getPendingJob(ID);
-        if(existing!=null&&existing.getIntervalMillis()==6*HOUR)return;
-        scheduler.schedule(new JobInfo.Builder(ID,new ComponentName(context,PhoneUsageJob.class))
-            .setPeriodic(6*HOUR,HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPersisted(true).build());
+    // Optional reporting must never prevent the core app from opening.
+    static boolean schedule(Context context){
+        try {
+            JobScheduler scheduler=context.getSystemService(JobScheduler.class);
+            if(scheduler==null)return false;
+            if(!new PhoneUsageDaily(context).enabled()){scheduler.cancel(ID);return true;}
+            JobInfo existing=scheduler.getPendingJob(ID);
+            if(existing!=null&&existing.getIntervalMillis()==6*HOUR)return true;
+            int result=scheduler.schedule(new JobInfo.Builder(ID,new ComponentName(context,PhoneUsageJob.class))
+                .setPeriodic(6*HOUR,HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true).build());
+            if(result==JobScheduler.RESULT_SUCCESS)return true;
+            android.util.Log.w("PhoneUsageJob","Android rejected phone usage scheduling");
+        } catch(RuntimeException failure) {
+            android.util.Log.w("PhoneUsageJob","Optional phone usage scheduling failed",failure);
+        }
+        return false;
     }
     @Override public boolean onStartJob(JobParameters job){
         active=job;

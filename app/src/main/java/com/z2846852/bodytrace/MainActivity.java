@@ -125,7 +125,6 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.rgb(13, 17, 23));
         getWindow().setNavigationBarColor(Color.rgb(13, 17, 23));
         vault = new SecureStore(getApplicationContext());
-        PhoneUsageJob.schedule(this);
         plain = new JsonStore(getApplicationContext());
         apkUpdates=new ApkUpdateManager(this);
         phoneModels=new PhoneModelPacks(this);
@@ -207,6 +206,8 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             web.loadData("<h1>本地界面加载失败</h1>", "text/html", "UTF-8");
         }
+        // Schedule optional reports off the UI thread after the core interface is initialized.
+        worker.execute(()->PhoneUsageJob.schedule(getApplicationContext()));
     }
 
     /** Match Replay: hide status in both orientations, navigation only in landscape. */
@@ -2516,7 +2517,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void phoneUsageEnabled(boolean enabled){
             worker.execute(()->{
                 new PhoneUsageDaily(MainActivity.this).setEnabled(enabled);
-                PhoneUsageJob.schedule(MainActivity.this);
+                if(!PhoneUsageJob.schedule(getApplicationContext()))error("手机用量后台任务调度失败，可稍后重试");
                 sendPhoneUsageStatus();
             });
         }
