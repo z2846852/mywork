@@ -40,6 +40,17 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      sleep_report: ${{ steps.sleep_report.outcome }}
+      phone_sleep: ${{ steps.phone_sleep.outcome }}
+      rest_timer: ${{ steps.rest_timer.outcome }}
+      workout_heat: ${{ steps.workout_heat.outcome }}
+      voice_dsp: ${{ steps.voice_dsp.outcome }}
+      github_sync: ${{ steps.github_sync.outcome }}
+      apk_delta: ${{ steps.apk_delta.outcome }}
+      sleep_recording: ${{ steps.sleep_recording.outcome }}
+      ui: ${{ steps.ui.outcome }}
+      startup_contract: ${{ steps.startup_contract.outcome }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve pinned MyKit SDK
@@ -246,39 +257,12 @@ jobs:
           python3 scripts/build_ui_bundle.py --version "$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
           python3 scripts/test_ui_bundle.py
 
-      - name: Generate actual acceptance evidence
-        if: ${{ !cancelled() }}
-        run: |
-          python3 scripts/requirements_report.py validate
-          python3 scripts/requirements_report.py render --sha "$GITHUB_SHA" --output acceptance-report.md \
-            --step SleepReportTest.java=${{ steps.sleep_report.outcome }} \
-            --step PhoneSleepInferenceTest.java=${{ steps.phone_sleep.outcome }} \
-            --step test_rest_timer.js=${{ steps.rest_timer.outcome }} \
-            --step test_workout_date_heat.js=${{ steps.workout_heat.outcome }} \
-            --step VoiceLabDspTest.java=${{ steps.voice_dsp.outcome }} \
-            --step GitHubApiSyncTest.java=${{ steps.github_sync.outcome }} \
-            --step test_apk_delta.py=${{ steps.apk_delta.outcome }} \
-            --step PhoneUsageTotalsTest.java=${{ steps.phone_sleep.outcome }} \
-            --step LiveSleepTraceTest.java=${{ steps.sleep_report.outcome }} \
-            --step test_sleep_recording.js=${{ steps.sleep_recording.outcome }} \
-            --step test_ui.js=${{ steps.ui.outcome }} \
-            --step test_android_startup_contract.py=${{ steps.startup_contract.outcome }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: acceptance-report
-          path: acceptance-report.md
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: test-case-report
-          path: test-case-report.md
-          if-no-files-found: error
 
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      browser_outcome: ${{ steps.browser_checks.outcome }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve pinned MyKit SDK
@@ -322,6 +306,7 @@ jobs:
           npm install --no-save --ignore-scripts --no-fund --no-audit playwright@1.56.1
           npx --no-install playwright install chromium
       - name: Exercise all seven actual WebView pages in Chromium
+        id: browser_checks
         run: node scripts/test_browser_smoke.cjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -385,3 +370,42 @@ jobs:
         run: |
           bash scripts/fetch_yamnet.sh
           python scripts/replay_snore_pcm_v5.py --self-test
+
+  acceptance-report:
+    # Only the report waits for its evidence. APK publication is a separate workflow.
+    needs: [test, browser-smoke]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate actual acceptance evidence
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/requirements_report.py validate
+          python3 scripts/requirements_report.py render --sha "$GITHUB_SHA" --output acceptance-report.md \
+            --step SleepReportTest.java=${{ needs.test.outputs.sleep_report }} \
+            --step PhoneSleepInferenceTest.java=${{ needs.test.outputs.phone_sleep }} \
+            --step test_rest_timer.js=${{ needs.test.outputs.rest_timer }} \
+            --step test_workout_date_heat.js=${{ needs.test.outputs.workout_heat }} \
+            --step VoiceLabDspTest.java=${{ needs.test.outputs.voice_dsp }} \
+            --step GitHubApiSyncTest.java=${{ needs.test.outputs.github_sync }} \
+            --step test_apk_delta.py=${{ needs.test.outputs.apk_delta }} \
+            --step PhoneUsageTotalsTest.java=${{ needs.test.outputs.phone_sleep }} \
+            --step LiveSleepTraceTest.java=${{ needs.test.outputs.sleep_report }} \
+            --step test_sleep_recording.js=${{ needs.test.outputs.sleep_recording }} \
+            --step test_ui.js=${{ needs.test.outputs.ui }} \
+            --step test_android_startup_contract.py=${{ needs.test.outputs.startup_contract }} \
+            --step test_browser_smoke.cjs=${{ needs.browser-smoke.outputs.browser_outcome }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-report
+          path: acceptance-report.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-case-report
+          path: test-case-report.md
+          if-no-files-found: error

@@ -284,8 +284,10 @@ assert.ok(apkUpdate.includes('private JSONObject checkedRelease;')&&
  apkUpdate.includes('checkedRelease=release;'),
  "Do not fetch GitHub Release twice after a confirmed newer version");
 assert.ok(html.includes('apkKnownNewer=evt.state==="update_available"')&&
- html.includes('apkKnownNewer?"更新":"检查并更新"'),
- "Right button shows direct Update when a newer release is already known");
+ html.includes('if(apkKnownNewer){')&&
+ html.includes('$("checkApkUpdate").textContent="准备更新…"')&&
+ html.includes('$("checkApkUpdate").textContent="检查并更新"'),
+ "The single update button stays consistent and starts preparation for a known newer release");
 assert.ok(native.includes('sendSyncHistory("history")')&&
  native.includes('last_success_ms')&&
  native.includes('last_attempt_ms')&&
