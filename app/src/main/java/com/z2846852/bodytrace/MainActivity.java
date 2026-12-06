@@ -774,6 +774,8 @@ public final class MainActivity extends Activity {
             answer.put("date_basis",session.optString("date_basis",
                 SleepSessions.isExternal(session)?"imported_at":"recorded_at"));
             answer.put("original_name",session.optString("original_name",""));
+            answer.put("analysis_source",session.optString("analysis_source"));
+            if(session.has("live_analysis_v1"))answer.put("live_analysis_v1",session.get("live_analysis_v1"));
             answer.put("total_seconds",levels.length());
             answer.put("levels_dbfs",levels);
             answer.put("peak_levels_dbfs",peaks);

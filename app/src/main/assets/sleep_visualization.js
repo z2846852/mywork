@@ -18,9 +18,10 @@
  let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false;
  let replayPreview=null;
  const activeReplay=()=>replayPreview&&result?.id===replayPreview.id&&$("sleepShowReplayMarkers")?.checked?replayPreview:null;
+ const replayView=()=>$("sleepReplayView")?.value||"compare";
+ const replayExtra=()=>!activeReplay()?0:replayView()==="compare"?76:replayView()==="trend"?94:172;
  function setReplayPreview(id,data){
   replayPreview=data?{id,...data}:null;
-  canvas.classList.toggle("sleep-replay-expanded",!!activeReplay());
   if(cursor>=0&&result?.id===id)showCursor(cursor);
   schedule();
  }
@@ -107,7 +108,7 @@
  }
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
-  const extra=activeReplay()?172:0;
+  const extra=replayExtra();
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -220,11 +221,12 @@
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const replay=activeReplay(),extra=replay?172:0;
-  canvas.classList.toggle("sleep-replay-expanded",!!replay);
-  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay;
-  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay;
-  if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||!Array.isArray(replay.limits);
+  const replay=activeReplay(),extra=replayExtra(),mode=replayView();
+  canvas.style.height=(208+extra)+"px";
+  if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=!replay;
+  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay||mode==="trend";
+  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay&&mode!=="trend";
+  if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
@@ -239,15 +241,14 @@
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
-  const replayView=$("sleepReplayView")?.value||"all";
   if(replay){
-   const aiTop=80,aiBottom=164,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const aiTop=mode==="trend"?9:80,aiBottom=mode==="trend"?83:164,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
    const scores=result.ai_snore_scores||[];
    const get=(i)=>replayValues(replay,i);
    ctx.save();
    ctx.font="10px system-ui,sans-serif";
-   if(replayView!=="trend"){
+   if(mode!=="trend"){
     const lanes=[{label:"模拟",bottom:34,events:replay.markers||[]},
      {label:"实际",bottom:70,events:$("sleepShowFeedbackMarkers")?.checked?
       (result.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({...e,second:Number(e.offset_ms)/1000})):[]}];
@@ -280,6 +281,7 @@
      }
     }
    }
+   if(mode!=="compare"){
    for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
@@ -290,7 +292,7 @@
     drawTrend(ctx,{value,yAt,color,width,left,plotWidth,start:windowStart,span:windowSpan,length:scores.length});
    }
    ctx.beginPath();ctx.rect(left,aiTop,plotWidth,aiBottom-aiTop);ctx.clip();
-   if(replayView!=="trigger"){
+   if(mode!=="trigger"){
     line(i=>get(i)?.ai,ay,"#72b9ff",1.2);
     line(i=>get(i)?.db,dy,"#efb36d",1.2);
     ctx.setLineDash([4,3]);ctx.lineWidth=.9;
@@ -298,6 +300,7 @@
     ctx.strokeStyle="#efb36d";ctx.beginPath();ctx.moveTo(left,dy(replay.rise));ctx.lineTo(right,dy(replay.rise));ctx.stroke();ctx.setLineDash([]);
    }
    line(i=>get(i)?.combined,ay,"#42d9ad",1.55);
+   }
    ctx.restore();
   }
   const axisRange=axisMax-axisMin;
@@ -346,7 +349,7 @@
   ctx.fillText(label,labelX+5,labelY+8);
   ctx.restore();
   }
-  if(replay&&Array.isArray(replay.limits)){
+  if(replay&&mode!=="compare"&&Array.isArray(replay.limits)){
    ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
    let started=false;
    for(let px=0;px<plotWidth;px++){
@@ -372,7 +375,7 @@
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
-  if($("sleepShowFeedbackMarkers")?.checked&&!replay&&Array.isArray(result.feedback_events)){
+  if($("sleepShowFeedbackMarkers")?.checked&&(!replay||mode==="trend")&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
     if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
@@ -445,7 +448,7 @@
   if(cursor<windowStart||cursor>windowStart+windowSpan){
    windowStart=clamp(cursor-windowSpan*.5,0,Math.max(0,total()-windowSpan));
   }
-  const value=Number(rms()[cursor]),short=Number(shortRms()[cursor]);
+  const value=rms()[cursor],short=shortRms()[cursor],score=aiScores()[cursor];
    const eligible=events().some(e=>cursor>=e.start_sec&&cursor<e.end_sec);
    const detector=Number.isFinite(short)?short:value;
    const delta=detector-backgroundDb;
@@ -453,9 +456,9 @@
     new Date(Number(result.started_ms)+cursor*1000).toLocaleDateString(
      "zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit"})+" ":"";
    $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+
-    (aiMode()?" · AI "+Number(aiScores()[cursor]).toFixed(3):
+    (aiMode()?" · AI "+(Number.isFinite(score)?score.toFixed(3):"缺测"):
      " · "+(Number.isFinite(detector)?detector.toFixed(1):"未知")+" dBFS")+
-    " · "+(eligible?"候选":"未命中")+
+    (aiMode()&&!Number.isFinite(score)?"":" · "+(eligible?"候选":"未命中"))+
     (aiMode()?" · "+(Number.isFinite(detector)?detector.toFixed(1):"未知")+" dBFS":"");
   const replay=activeReplay();
   if(replay){
@@ -472,7 +475,7 @@
   // The P20 reference was computed once on file load by sleep.js.
   // Slider changes must not sort tens of thousands of samples again.
   const isAI=aiMode();
-  const active=isAI?aiScores().filter(v=>v>=Number(result.ai_score_threshold)).length:
+  const active=isAI?aiScores().filter(v=>Number.isFinite(v)&&v>=Number(result.ai_score_threshold)).length:
    shortRms().filter(v=>v>=result.threshold_dbfs).length;
   const max=events().reduce((n,e)=>Math.max(n,Number(e.end_sec)-Number(e.start_sec)),0);
   const cells=[
@@ -507,7 +510,7 @@
   for(let h=0;h<hours;h++){
    let count=0;
    for(let t=h*3600;t<Math.min(seconds,(h+1)*3600);t++){
-    if(aiMode()?Number(aiScores()[t])>=Number(result.ai_score_threshold):
+    if(aiMode()?Number.isFinite(aiScores()[t])&&aiScores()[t]>=Number(result.ai_score_threshold):
      shortRms()[t]>=result.threshold_dbfs)count++;
    }
    high.push(count);

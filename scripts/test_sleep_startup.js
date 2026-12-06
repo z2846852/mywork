@@ -116,5 +116,5 @@ const exp=read("app/src/main/java/com/z2846852/bodytrace/FeedbackExperiment.java
 assert.ok(exp.includes('!trialId.equals(pending.optString("id"))')&&recorder.includes("experiment.executed(selected.trialId,success)"),"Stale completion cannot finish another trial");
 
 assert.ok(recorder.includes("trace.addEnvelope")&&recorder.includes("block.trace.score")&&recorder.includes("n%30==0"),"Record-relative numeric trace is checkpointed independently of feedback");
-assert.ok(recorder.includes('cached.optBoolean("complete")')&&sessions.includes('readLiveCheckpoint(context,id)'),"Only complete traces are promoted; partial traces are retained");
+assert.ok(recorder.includes('LiveSleepTrace.applyTo(session,cached)')&&sessions.includes('readLiveCheckpoint(context,id)'),"Persist and recover live traces without discarding partial scores");
 assert.ok(recorder.includes("while(running||!captureDone||!inferenceQueue.isEmpty())"),"Stop drains captured inference windows without feedback");

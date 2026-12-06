@@ -11,6 +11,7 @@ final class LiveSleepTrace {
     final String id;
     final long startedMs;
     private final double[][] data=new double[5][LIMIT];
+    private final boolean[] feedbackMasked=new boolean[LIMIT];
     private int size;
     private boolean closed;
     LiveSleepTrace(String id){this(id,0L);}
@@ -23,6 +24,9 @@ final class LiveSleepTrace {
         if(closed||size>=LIMIT)return size;
         data[0][size]=rms;data[1][size]=peak;data[2][size]=shortRms;
         return ++size;
+    }
+    synchronized void maskFeedback(int second){
+        if(!closed&&second>=0&&second<size)feedbackMasked[second]=true;
     }
     synchronized void score(int second,double snore,double speech,boolean muted){
         if(closed||second<0||second>=size||muted)return;
@@ -61,16 +65,33 @@ final class LiveSleepTrace {
             .put("analysis_source","live_pcm").put("sample_period_seconds",1)
             .put("sample_count",size).put("ai_model",SleepYamnetClassifier.MODEL_NAME);
         String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores"};
-        int missing=0;
+        int missing=0,suppressed=0;
         for(int i=0;i<size;i++){
             boolean valid=true;for(double[] row:data)valid&=Double.isFinite(row[i]);
-            if(!valid)missing++;
+            if(!valid){missing++;if(feedbackMasked[i])suppressed++;}
         }
         for(int k=0;k<keys.length;k++){
             JSONArray row=new JSONArray();
             for(int i=0;i<size;i++)row.put(Double.isFinite(data[k][i])?Double.valueOf(data[k][i]):JSONObject.NULL);
             out.put(keys[k],row);
         }
-        return out.put("missing_seconds",missing).put("complete",size>0&&missing==0).put("finalized",finish);
+        return out.put("missing_seconds",missing).put("feedback_masked_seconds",suppressed)
+            .put("complete",size>0&&missing==0).put("finalized",finish);
+    }
+
+    // An aligned trace is usable even when it has intentionally masked or
+    // genuinely missing scores. Keep nulls rather than rereading the audio.
+    static boolean applyTo(JSONObject session,JSONObject trace)throws Exception{
+        int count=trace.optInt("sample_count",0);
+        if(count<=0||count>LIMIT||!session.optString("id").equals(trace.optString("id","?")))return false;
+        String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores"};
+        for(String key:keys){
+            JSONArray row=trace.optJSONArray(key);
+            if(row==null||row.length()!=count)return false;
+        }
+        for(String key:keys)session.put(key,trace.get(key));
+        session.put("ai_model",trace.optString("ai_model"));
+        session.put("analysis_source","live_pcm");
+        return true;
     }
 }

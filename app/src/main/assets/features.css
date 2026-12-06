@@ -2327,7 +2327,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepFeedbackPanel .sleep-ai-chart-head{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#b9cbc4;margin:3px 0 1px}#sleepFeedbackPanel .sleep-oscilloscope.sleep-ai-score-wave{height:64px;margin-top:1px}
 
 /* Replay uses the original waveform, shared cursor and gesture controls. */
-#page-sleep #sleepWaveCanvas.sleep-replay-expanded{height:380px}
 #sleepReplayControls .sleep-live-control-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin:5px 0}
 #sleepReplayControls .sleep-live-control-grid label{display:grid;grid-template-columns:1fr;gap:2px;min-width:0;font-size:11px}
 #sleepReplayControls .sleep-live-control-grid input{min-height:32px;padding:4px 7px;margin:0;font-size:13px}
@@ -2336,7 +2335,20 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepReplayControls .sleep-replay-toggle{display:flex;align-items:center;gap:5px;font-size:11px}
 #sleepReplayControls .sleep-replay-toggle input{width:16px;height:16px;margin:0}
 
-#sleepReplayLegend[hidden]{display:none!important} #sleepReplayLegend{display:inline;line-height:1.5} #sleepReplayControls #sleepReplayView{min-width:0;flex:1;min-height:28px;padding:3px 6px;font-size:11px}
+.sleep-chart-heading{display:flex;min-height:28px;align-items:center;justify-content:space-between;gap:8px;margin:5px 1px 3px;font-size:12px;color:#d8e9e3}
+.sleep-chart-heading label{display:flex;align-items:center;gap:5px;color:#a4b9b3;font-size:10px}
+.sleep-chart-heading label[hidden]{display:none}
+#sleepReplayView{min-height:28px;margin:0;padding:3px 7px;font-size:11px}
+#sleepFeedbackTimelineLegend{margin:6px 0;color:#a4b9b3}
+.sleep-feedback-timeline-legend{align-items:center;gap:3px 10px;color:inherit;line-height:1.4}
+.sleep-feedback-timeline-legend .sim{color:#42d9ad}
+.sleep-feedback-timeline-legend .level{color:#e8b66f}
+.sleep-feedback-timeline-legend .candidate{color:#ff8193}
+.sleep-feedback-timeline-legend .average{color:#96b4be}
+.sleep-feedback-timeline-legend .ai{color:#72b9ff}
+.sleep-chart-legend-details{margin:4px 0;font-size:10px}
+.sleep-chart-legend-details summary{width:max-content;cursor:pointer}
+.sleep-chart-legend-details p{margin:5px 0;line-height:1.5}
 
 .exercise-inline-edit{font-size:11px;padding:3px 8px;min-height:24px}
 /* An expanded item must own its entire height: the scroll list cannot shrink it. */

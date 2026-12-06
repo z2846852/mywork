@@ -439,6 +439,7 @@ public final class SleepRecorderService extends Service {
                     windowMuted|=muted;
                     if(windowPos==SAMPLE_RATE){
                         LiveWindow block=new LiveWindow(windowSecond++,window,windowMuted,recordEnvelope==null?null:liveTrace,recordEnvelope==null?-1:traceSecond++);
+                        if(block.trace!=null&&block.muted)block.trace.maskFeedback(block.traceSecond);
                         if(!inferenceQueue.offer(block)){
                             inferenceQueue.poll();droppedWindows++;inferenceQueue.offer(block);
                         }
@@ -725,20 +726,15 @@ public final class SleepRecorderService extends Service {
                 if(failure.isEmpty())failure="录音未能正常完成，音频可能不完整";
                 session.put("error",failure);
             }else session.remove("error");
-            // Promote only a complete live cache. Gaps remain available in the
-            // checkpoint/archive, and the existing offline decoder can repair
-            // the full recording on demand. A partial trailing second is not invented.
+            // Save the numeric trace regardless of score gaps. Feedback windows
+            // must remain unknown and must not trigger a second inference pass.
             LiveSleepTrace trace=liveTrace;
             if(trace!=null&&id.equals(trace.id)){
                 try{
                     JSONObject cached=trace.snapshot(true);
-                    SleepSessions.writeLiveCheckpoint(this,id,cached);
                     session.put("live_analysis_v1",SleepSessions.liveTraceInfo(cached));
-                    if(saved&&cached.optBoolean("complete")){
-                        for(String key:new String[]{"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores","ai_model"})
-                            session.put(key,cached.get(key));
-                        session.put("analysis_source","live_pcm");
-                    }
+                    if(saved)LiveSleepTrace.applyTo(session,cached);
+                    SleepSessions.writeLiveCheckpoint(this,id,cached);
                 }catch(Exception e){android.util.Log.w("SleepFeedback","Live analysis finalization failed; audio retained",e);}
             }
             SleepSessions.write(this,session);

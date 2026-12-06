@@ -1,0 +1,254 @@
+"use strict";
+const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm"),assert=require("node:assert/strict");
+const assets=path.resolve(__dirname,"../app/src/main/assets");
+const sleepVisualization=fs.readFileSync(path.join(assets,"sleep_visualization.js"),"utf8");
+const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
+
+// Verify the same canvas renderer in compact and detailed modes.
+{
+ const paths=[],dots=[],bars=[],nodes=new Map();
+ const noop=()=>{};
+ let pathPoints=[];
+ const ctx={
+  beginPath(){pathPoints=[];},moveTo(x,y){pathPoints.push(["M",x,y]);},
+  lineTo(x,y){pathPoints.push(["L",x,y]);},
+  stroke(){paths.push({color:this.strokeStyle,points:pathPoints});},
+  arc(x,y){dots.push({color:this.fillStyle,x,y});},
+  measureText(){return {width:35};},
+  setTransform:noop,fillRect(x,y,w,h){bars.push({color:this.fillStyle,x,y,w,h});},
+  strokeRect:noop,fillText:noop,setLineDash:noop,
+  save:noop,restore:noop,rect:noop,clip:noop,fill:noop
+ };
+ const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
+  getBoundingClientRect:()=>({width:320}),append:noop,replaceChildren:noop,
+  setAttribute:noop,addEventListener:noop});
+ const doc={createElement:node,querySelectorAll:()=>[],getElementById(id){
+  if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);
+ }};
+ doc.getElementById("sleepShowFeedbackMarkers").checked=true;
+ const frames=[],window={addEventListener:noop};
+ vm.runInNewContext(sleepVisualization,{window,document:doc,requestAnimationFrame:fn=>frames.push(fn)});
+ const total=7200,values=Array(total).fill(-44);
+ values[3591]=-46;values[3595]=-32;values[3596]=-34;values[3601]=null;values[3607]=-39;
+ const scores=Array(total).fill(.02);scores[3596]=.81;
+ const limits=Array(total).fill(-39);
+ window.bodyTraceReceive({type:"sleep_analysis",id:"synthetic",background_dbfs:-44,
+  threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
+  levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[],
+  feedback_events:[{kind:"cue",offset_ms:3596000,vibration:true}]});
+ doc.getElementById("sleepShowReplayMarkers").checked=true;
+ window.BodyTraceSleepVisual.setReplayPreview("synthetic",
+  {ai:.60,rise:5,limits,markers:[{second:3596}]});
+ const render=()=>{paths.length=0;dots.length=0;while(frames.length)frames.shift()();};
+ const points=color=>paths.find(p=>p.color===color).points;
+
+ render();
+ const overview=points("#e8b66f");
+ assert.ok(overview.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
+ assert.ok(overview.length<400,"Whole-night drawing must still downsample");
+
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"284px");
+ assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
+ doc.getElementById("sleepReplayView").value="all";
+ window.BodyTraceSleepVisual.refreshFilters();render();
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"380px");
+ const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
+ const fullWave=points("#e8b66f");
+ const lowY=Math.max(...fullWave.map(p=>p[2])),highY=Math.min(...fullWave.map(p=>p[2]));
+ const [previewBar,soundBar,vibrationBar]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>bars.find(p=>p.color===c));
+ assert.equal(previewBar.x+previewBar.w/2,soundBar.x+soundBar.w,"Simulated and actual bars must align");
+ assert.equal(soundBar.x+soundBar.w,vibrationBar.x,"The two real channels share one trigger position");
+ assert.equal(previewBar.h,soundBar.h,"Both rows share the same loudness scale");
+ assert.ok(Math.abs(previewBar.h-8.4)<.0001,"Height uses the pre-trigger second: 12 dB above background");
+ assert.ok(previewBar.y+previewBar.h<soundBar.y,"Simulation occupies a separate row above actual");
+ window.BodyTraceSleepVisual.focusFeedback(3596);render();
+ const detail=points("#e8b66f");
+ assert.equal(window.BodyTraceSleepVisual.state().span,60);
+ assert.equal(detail.length,59,"One-minute zoom draws every valid second");
+ assert.equal(highY,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
+ assert.equal(lowY,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
+ assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
+}
+
+// Sleep UX regression: an imported document is analyzed once, stale status
+// refreshes cannot reenable buttons, and cached waveforms require no second decode.
+{
+  const sleepNodes=new Map(), calls={decode:[],cached:[],delete:[]};
+  function node(tag="div"){
+    return {
+      tagName:tag, value:"",textContent:"",children:[],hidden:false,disabled:false,style:{},selectedOptions:[],options:[],
+      classList:{add(){},remove(){},toggle(){}},
+      append(...items){this.children.push(...items)},
+      replaceChildren(){this.children=[]},
+      addEventListener(name,fn){this.handlers??={};this.handlers[name]=fn},
+      focus(){},setAttribute(){},querySelectorAll(){return []}
+    };
+  }
+  const el=id=>{
+    if(!sleepNodes.has(id))sleepNodes.set(id,node());
+    return sleepNodes.get(id);
+  };
+  el("sleepThreshold").value="-40";
+  el("sleepMinSeconds").value="5";
+  el("sleepGapSeconds").value="1";
+  const sleepWindow={
+    bodyTraceReceive(){},
+    addEventListener(){},
+    BodyTraceNative:{
+      sleepAnalyze(...args){calls.decode.push(args)},
+      sleepReadCached(...args){calls.cached.push(args)},
+      sleepDelete(id){calls.delete.push(id)},
+      sleepExport(id){calls.exported??=[];calls.exported.push(id)},
+      sleepSetStartTime(...args){calls.dateUpdates??=[];calls.dateUpdates.push(args)},
+      sleepStatus(){}
+    }
+  };
+  const sleepContext={
+    window:sleepWindow,
+    document:{getElementById:el,createElement:node,querySelector:()=>node(),addEventListener(){}},
+    setInterval(){},
+    toast(){}
+  };
+  vm.runInNewContext(sleepJS,sleepContext);
+  const input={id:"imported_doc",status:"completed",external_file:true,
+    source:"saf-document",duration_ms:28800000,bytes:419430400,
+    original_name:"8h.m4a",levels_cached:false,started_ms:1795090000000};
+  sleepWindow.bodyTraceReceive({type:"sleep_imported",id:input.id,bytes:input.bytes});
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:false,sessions:[input]});
+  assert.equal(calls.decode.length,1,"Import should start first analysis automatically");
+  assert.equal(el("sleepAnalyze").disabled,true);
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:false,sessions:[input]});
+  assert.equal(calls.decode.length,1,"Queued status must not restart analysis");
+  assert.equal(el("sleepAnalyze").disabled,true,"Stale status must not unlock button");
+  sleepWindow.bodyTraceReceive({type:"sleep_analysis_progress",
+    id:input.id,percent:7,updated_ms:1795090000000});
+  assert.equal(el("sleepAnalysisTrack").value,7);
+  assert.equal(el("sleepAnalysisProgress").hidden,false);
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:true,analysis_id:input.id,analysis_percent:9,sessions:[input]});
+  assert.equal(el("sleepAnalyze").disabled,true);
+  // The service finished while the UI missed its tiny completion broadcast;
+  // status + saved envelope must recover the chart without re-decoding M4A.
+  const cached={...input,levels_cached:true};
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:false,sessions:[cached]});
+  assert.equal(calls.cached.length,1,"Completed envelope should load from local cache");
+  assert.equal(calls.decode.length,1,"Do not re-decode after completed work");
+  assert.equal(el("sleepAnalyze").disabled,true,"Cache read should lock the button");
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:false,sessions:[cached]});
+  assert.equal(calls.cached.length,1,"Concurrent status must not duplicate cache fetch");
+  assert.equal(el("sleepAnalyze").disabled,true);
+  const results={type:"sleep_analysis",id:input.id,started_ms:1795090000000,
+    total_seconds:2,threshold_dbfs:-40,minimum_seconds:5,
+    events:[],levels_dbfs:[-50,-20],peak_levels_dbfs:[-43,-10],
+    short_levels_dbfs:[-49,-19],ai_snore_scores:[0.02,0.88],
+    ai_model:"yamnet-classification-v1"};
+  sleepWindow.bodyTraceReceive(results);
+  assert.equal(el("sleepThreshold").value,"-48.0",
+   "P20(-50 dBFS)+2 dB should be the adaptive default");
+  assert.equal(sleepWindow.BodyTraceAudioFilter.estimateNoiseFloor([-45,-45,-45,-20,-5]),-45);
+  assert.match(el("sleepBaselineLabel").textContent,/背景 -50.0 dBFS/);
+  el("sleepThresholdUp").onclick();
+  assert.equal(el("sleepThreshold").value,"-47.9");
+  el("sleepThresholdDown").onclick();
+  assert.equal(el("sleepThreshold").value,"-48.0");
+  el("sleepThreshold").value="-15.5";
+  el("sleepThreshold").handlers.input();
+  assert.equal(el("sleepThreshold").value,"-15.5");
+  el("sleepThresholdReset").onclick();
+  assert.equal(el("sleepThreshold").value,"-48.0");
+  assert.equal(el("sleepAnalysisProgress").hidden,true);
+  assert.equal(el("sleepAnalyze").hidden,true);
+  assert.equal(el("sleepAnalyzeHint").hidden,true,
+   "No duplicate help text when cached results are available");
+  assert.equal(el("sleepEditStartRow").hidden,false);
+  assert.match(el("sleepTimeSourceHint").textContent,/没有可信的起始时间/);
+  el("sleepEditStart").value="2026-11-21T23:00";
+  el("sleepSaveStart").onclick();
+  assert.deepEqual(calls.dateUpdates,[["imported_doc","2026-11-21T23:00"]]);
+  sleepWindow.bodyTraceReceive({type:"sleep_start_updated",id:"imported_doc",
+    started_ms:Date.UTC(2026,10,21,15,0,0)});
+  assert.match(el("sleepSelectedFile").textContent,/手动确认时间/);
+  assert.equal(calls.decode.length,1,"Changing time origin must NOT rerun AI");
+  assert.equal(el("sleepDetectionMode").value,"ai",
+   "AI scores should switch to the actual sound model by default");
+  el("sleepAiHighRecall").onclick();
+  assert.equal(el("sleepSnoreThreshold").value,"0.05");
+  assert.equal(el("sleepMinSeconds").value,"1");
+  assert.equal(el("sleepGapSeconds").value,"3");
+  assert.equal(calls.decode.length,1,"Changing AI sensitivity must not re-decode M4A");
+  assert.match(el("sleepSelectedFile").textContent,/400.00 MB/);
+  el("sleepAiStandard").onclick();
+  assert.equal(el("sleepSnoreThreshold").value,"0.15");
+  assert.equal(el("sleepMinSeconds").value,"2");
+  assert.equal(calls.decode.length,1);
+  el("sleepMinSeconds").value="1";
+  el("sleepMinSeconds").handlers.input();
+  assert.equal(sleepWindow.BodyTraceAudioFilter.detectSnoreEvents(
+   [0.02,0.88],0.15,1,3).length,1);
+  el("sleepMinSeconds").value="5";
+  el("sleepAnalyze").onclick();
+  assert.equal(calls.cached.length,2,"Refilter must reuse the local envelope");
+  assert.equal(calls.decode.length,1);
+  assert.equal(el("sleepAnalyze").disabled,true);
+  sleepWindow.bodyTraceReceive(results);
+  // External removal is a two-tap confirmation and never a content-URI delete.
+  function deleteControl(){
+    const card=el("sleepHistory").children[0];
+    return card.children.at(-1).children[1];
+  }
+  assert.match(deleteControl().textContent,/保留原文件/);
+  deleteControl().onclick();
+  assert.match(deleteControl().textContent,/确认移出/);
+  deleteControl().onclick();
+  assert.deepEqual(calls.delete,["imported_doc"]);
+  // Distinguish an App-owned M4A from an externally referenced audio file:
+  // show saved bytes at the top and offer an explicit SAF export action.
+  const owned={id:"recorded_doc",status:"completed",source:"local-microphone",
+   started_ms:1795090000000,ended_ms:1795090010000,duration_ms:10000,
+   bytes:30240,levels_cached:true};
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,
+    analysis_running:false,sessions:[owned]});
+  // A newly selected cache is read without decoding. It already has a local file.
+  el("sleepSessionSelect").value=owned.id;
+  el("sleepSessionSelect").handlers.change();
+  assert.equal(calls.decode.length,1,
+   "Selecting a cached local recording must not trigger second model inference");
+  assert.equal(calls.cached.length,3);
+  assert.match(el("sleepSelectedFile").textContent,/0.03 MB/);
+  const ownedActions=el("sleepHistory").children[0].children.at(-1).children;
+  const exportButton=ownedActions.find(button=>button.textContent==="导出 M4A 到手机");
+  assert.ok(exportButton,"App-owned recordings must support explicit file export");
+  exportButton.onclick();
+  assert.deepEqual(calls.exported,["recorded_doc"]);
+  sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:owned.id,
+    saved:true,bytes:30240,duration_ms:10000});
+  assert.match(el("sleepRecordingResult").textContent,/已保存在 APP 本机存储/);
+  sleepWindow.bodyTraceReceive({...results,id:owned.id});
+  const recovered={...owned,id:"live_recovered",levels_cached:false,live_cache_available:true};
+  sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:recovered.id,saved:true});
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[recovered]});
+  assert.equal(calls.cached.at(-1)[0],recovered.id,"Finalized partial live trace is used immediately");
+  sleepWindow.bodyTraceReceive({...results,id:recovered.id,analysis_source:"live_pcm",
+   ai_snore_scores:[null,.88],ai_speech_scores:[null,.1],
+   live_analysis_v1:{missing_seconds:1,feedback_masked_seconds:1}});
+  assert.match(el("sleepAnalyzeHint").textContent,/1 秒反馈已排除/);
+  assert.equal(el("sleepAnalyze").hidden,true,"Expected feedback masking needs no repair");
+  assert.equal(calls.decode.length,1,"Feedback-masked score must never restart overnight decoding");
+  sleepWindow.bodyTraceReceive({...results,id:recovered.id,analysis_source:"live_pcm",
+   ai_snore_scores:[null,.88],live_analysis_v1:{missing_seconds:1,feedback_masked_seconds:0}});
+  assert.match(el("sleepAnalyzeHint").textContent,/1 秒无 AI 数据/);
+  assert.equal(calls.decode.length,1,"Unexpected score gaps are reported without automatic decoding");
+  el("sleepAnalyze").onclick();
+  assert.equal(calls.decode.length,2,"Explicit repair of an unexpected gap can decode");
+  sleepWindow.bodyTraceReceive({...results,id:recovered.id,analysis_source:"offline_decoded"});
+  const noCache={...owned,id:"uncached_native",levels_cached:false};
+  sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:noCache.id,saved:true});
+  sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[noCache]});
+  assert.equal(calls.decode.length,2,"Local recording without a usable trace is also manual-only");
+  assert.match(el("sleepAnalyzeHint").textContent,/无预存分析结果/);
+  console.log("Sleep UX tests passed: live cache, manual recovery, and automatic import analysis.");
+}

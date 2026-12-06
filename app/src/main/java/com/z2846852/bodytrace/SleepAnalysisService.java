@@ -178,7 +178,12 @@ public final class SleepAnalysisService extends Service {
             JSONArray shortLevels=session.optJSONArray("short_levels_dbfs");
             JSONArray aiScores=session.optJSONArray("ai_snore_scores");
             JSONArray speechScores=session.optJSONArray("ai_speech_scores");
-            if(levels==null||peaks==null||peaks.length()!=levels.length()||
+            // Calling this service explicitly on an incomplete live trace is
+            // manual recovery. Ordinary recording completion only reads cache.
+            JSONObject live=session.optJSONObject("live_analysis_v1");
+            boolean repairLive="live_pcm".equals(session.optString("analysis_source"))&&
+                live!=null&&live.optInt("missing_seconds")>live.optInt("feedback_masked_seconds");
+            if(repairLive||levels==null||peaks==null||peaks.length()!=levels.length()||
                     shortLevels==null||shortLevels.length()!=levels.length()||
                     aiScores==null||aiScores.length()!=levels.length()||
                     (refreshSpeech&&(speechScores==null||speechScores.length()!=levels.length()))||

@@ -108,12 +108,12 @@
   const found=[];
   let start=-1,lastHigh=-1,active=0,maxScore=0;
   for(let t=0;t<=scores.length;t++){
-   const score=t<scores.length?Number(scores[t]):0;
-   const loud=t<scores.length&&Number.isFinite(score)&&score>=threshold;
+   const score=scores[t];
+   const loud=Number.isFinite(score)&&score>=threshold;
    if(loud){
     if(start<0)start=t;
     lastHigh=t;active++;maxScore=Math.max(maxScore,score);
-   }else if(start>=0&&(t===scores.length||t-lastHigh>maxGap)){
+   }else if(start>=0&&(!Number.isFinite(score)||t-lastHigh>maxGap)){
     if(active>=minimum)found.push({
      start_sec:start,end_sec:lastHigh+1,active_sec:active,
      ai_score:Math.round(maxScore*1000)/1000
@@ -225,9 +225,16 @@
  function current(){
   return sessions.find(s=>s.id===selectedId)||null;
  }
+ const hasCache=target=>!!(target?.levels_cached||target?.live_cache_available);
+ const isImported=target=>!!(target?.external_file||target?.source==="imported-audio");
+ function missingLiveScores(){
+  const info=analysis?.analysis_source==="live_pcm"?analysis.live_analysis_v1:null;
+  const missed=Number(info?.missing_seconds)||0,masked=Number(info?.feedback_masked_seconds)||0;
+  return {missed,masked,unknown:Math.max(0,missed-masked)};
+ }
  function readCachedIfAvailable(id){
   const target=sessions.find(s=>s.id===id);
-  if(busy||loadingCachedId||analysis?.id===id||!target?.levels_cached||!bridge()?.sleepReadCached)return;
+  if(busy||loadingCachedId||analysis?.id===id||!hasCache(target)||!bridge()?.sleepReadCached)return;
   loadingCachedId=id;
   busy=true;
   render();
@@ -242,13 +249,13 @@
   selectedId=id;
   eventLimit=80;feedbackEventLimit=40;
   render();
-  // First manual selection: analyze uncached audio exactly once.
-  // Cached files load the saved model scores without decoding.
+  // A local recording is never decoded just because it was opened.
+  // Imported audio cannot have a live trace, so keep import analysis.
   const target=current();
   if(!target||recording||
     !(target.status==="completed"||target.status==="interrupted"))return;
-  if(target.levels_cached)readCachedIfAvailable(id);
-  else if(!autoAnalysisAttemptedIds.has(id)){
+  if(hasCache(target))readCachedIfAvailable(id);
+  else if(isImported(target)&&!autoAnalysisAttemptedIds.has(id)){
    autoAnalysisAttemptedIds.add(id);
    analyze();
   }
@@ -454,13 +461,15 @@
   $("sleepAnalyze").disabled=!chosen||recording||busy||!!loadingCachedId||
    !(chosen.status==="completed"||chosen.status==="interrupted");
   const ready=analysis?.id===selectedId&&aiAvailable();
-  $("sleepAnalyze").textContent=loadingCachedId?"读取缓存…":
-   busy?"AI 分析中":ready?"已缓存":
-   chosen?.levels_cached?"补充 AI":"重试 AI";
-  $("sleepAnalyze").hidden=!chosen||ready&&!busy&&!loadingCachedId;
-  $("sleepAnalyzeHint").textContent=chosen?.levels_cached?
-   "AI 缓存待升级":"AI 待分析";
-  $("sleepAnalyzeHint").hidden=!chosen||ready||busy||!!loadingCachedId;
+  const {missed,masked,unknown}=missingLiveScores();
+  $("sleepAnalyze").textContent=loadingCachedId?"读取结果…":
+   busy?"AI 分析中":missed?"手动补算":"分析录音";
+  $("sleepAnalyze").hidden=!chosen||ready&&!unknown&&!busy&&!loadingCachedId;
+  $("sleepAnalyzeHint").textContent=ready?(missed?
+   ["录音时已分析",masked?masked+" 秒反馈已排除":"",unknown?unknown+" 秒无 AI 数据":""].filter(Boolean).join(" · "):
+   (analysis.analysis_source==="live_pcm"?"录音时已分析":"")):
+   hasCache(chosen)?"已有声音数据":"无预存分析结果，可手动分析此录音";
+  $("sleepAnalyzeHint").hidden=!chosen||busy||!!loadingCachedId||!$("sleepAnalyzeHint").textContent;
   const select=$("sleepSessionSelect");
   select.replaceChildren();
   const empty=document.createElement("option");empty.value="";empty.textContent="选择录音";
@@ -496,7 +505,7 @@
   $("sleepSelectedFile").textContent=chosen?
    (chosenBytes>0?(chosenBytes/1048576).toFixed(2)+" MB":"大小未知")+
    " · "+duration(chosenDuration/1000)+" · "+timeSource+
-   (chosen.levels_cached?" · ✓ 已缓存":" · 未分析"):
+   (hasCache(chosen)?" · 有分析结果":" · 无分析结果"):
    "";
   $("sleepEditStartRow").hidden=!chosen?.external_file;
   if(chosen?.external_file){
@@ -869,7 +878,7 @@
  $("sleepWearableSave")?.addEventListener("click",()=>saveWearable());
  $("sleepWearableClear")?.addEventListener("click",()=>saveWearable(true));
  $("sleepNightHistoryMetric")?.addEventListener("change",renderNightHistory);
- $("sleepAnalyze").onclick=analyze;
+ $("sleepAnalyze").onclick=()=>analyze(missingLiveScores().unknown>0);
  $("sleepSaveStart").onclick=()=>{
   const value=$("sleepEditStart").value;
   if(!current()?.external_file||!value){
@@ -1182,7 +1191,7 @@
      // The process may have finished while the Activity was not listening.
      // If its cache exists, load that result rather than restarting decode.
      const finished=sessions.find(x=>x.id===runningAnalysisId);
-     if(!finished?.levels_cached)
+     if(!hasCache(finished))
       toast("音频分析已中断，未产生缓存；可以重新尝试",true);
     }
     busy=false;
@@ -1223,8 +1232,8 @@
    analysis.background_dbfs=noiseFloor()??-40;
    applyLiveFilters(false);
    render();
-   // Upgrade old 1-second RMS caches that are missing YAMNet scores once.
-   if(!hasAi&&!recording&&!autoAnalysisAttemptedIds.has(selectedId)){
+   // Only imports may upgrade a legacy RMS-only cache automatically.
+   if(!hasAi&&isImported(current())&&!recording&&!autoAnalysisAttemptedIds.has(selectedId)){
     autoAnalysisAttemptedIds.add(selectedId);
     analyze();
    }

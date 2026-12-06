@@ -766,8 +766,7 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
     <p class="sub" id="sleepReplaySummary"></p>
-    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示三条调参曲线</label>
-    <label class="sleep-replay-toggle">显示模式 <select id="sleepReplayView"><option value="all">全部</option><option value="trend">仅趋势</option><option value="trigger">仅换算与刺激</option></select></label>
+    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示模拟对照</label>
    </details>
    <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
     <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
@@ -777,34 +776,34 @@ body.overview-muscle-open{overflow:hidden}
     <button type="button" class="mini secondary" id="sleepPreviousWindow" aria-label="向前移动">◀</button>
     <button type="button" class="mini secondary" id="sleepNextWindow" aria-label="向后移动">▶</button>
    </div>
+   <div class="sleep-chart-heading">
+    <strong>整晚声音</strong>
+    <label id="sleepReplayViewWrap" hidden>视图 <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
+   </div>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
    </div>
    <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
     <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
-     <strong style="color:inherit">上图 · 触发模拟</strong>
-     <span style="color:#72b9ff">━ AI 得分（左轴）</span>
-     <span style="color:#efb36d">━ 相对响度（右轴）</span>
-     <span style="color:#42d9ad">━ AI 与响度综合分</span>
-     <span style="color:#42d9ad">▮ 模拟触发（未播放）</span>
-     <span class="cue">▮ 实际声音</span>
-     <span class="vibrate">▮ 实际振动</span>
-     <span>柱高＝触发前一秒相对响度（两行同为 0–40 dB；空心＝缺测）</span>
-     <span>┄ AI／响度门槛</span>
+     <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
     </div>
     <div class="sleep-feedback-timeline-legend">
-     <strong style="color:inherit">下图 · 录音</strong>
-     <span style="color:#e8b66f">━ 短时响度</span>
-     <span style="color:#658f9b">━ 平均响度</span>
-     <span id="sleepReplayThresholdLegend" hidden style="color:#efb36d">┄ 模拟响度门槛</span>
-     <span>● AI 候选（点越高越响）</span>
-     <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音提示</span> · <span class="vibrate">● 实际振动</span></span>
-     <span class="switch">○ 反馈开关</span>
-     <span class="manual">● 手动标记</span>
-     <span style="color:#ffe7b2">│ 选中位置</span>
-     <span style="color:#ff6e81">│ 播放位置</span>
+     <span class="level">━ 短时响度</span><span class="candidate">● AI 候选</span>
+     <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
     </div>
+    <details class="sleep-chart-legend-details">
+     <summary>图例说明</summary>
+     <p>两排柱共用 0–40 dB 刻度，柱高是刺激前一秒的相对响度；空心代表缺测。红点越高，候选声音越响。</p>
+     <div class="sleep-feedback-timeline-legend">
+      <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
+      <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
+     </div>
+     <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
+      <span class="ai">━ AI 得分（左轴）</span><span class="level">━ 相对响度（右轴）</span>
+      <span class="sim">━ 综合分</span><span>┄ 触发门槛</span>
+     </div>
+    </details>
    </div>
    <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">

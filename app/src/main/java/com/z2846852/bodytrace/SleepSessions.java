@@ -56,9 +56,11 @@ final class SleepSessions {
         return trace;
     }
     static JSONObject liveTraceInfo(JSONObject trace)throws Exception{
-        return new JSONObject().put("source","live_pcm").put("sample_count",trace.optInt("sample_count"))
+        JSONObject info=new JSONObject().put("source","live_pcm").put("sample_count",trace.optInt("sample_count"))
             .put("missing_seconds",trace.optInt("missing_seconds"))
             .put("complete",trace.optBoolean("complete")).put("finalized",trace.optBoolean("finalized"));
+        if(trace.has("feedback_masked_seconds"))info.put("feedback_masked_seconds",trace.optInt("feedback_masked_seconds"));
+        return info;
     }
 
     /** Session-scoped append journal: never overwritten by offline analysis/cache updates. */
@@ -573,7 +575,19 @@ final class SleepSessions {
                 doc.remove("levels_cached");
             }
         }
+        if(!doc.has("levels_dbfs")&&hasLiveTrace(context,doc)){
+            // Older releases retained this sidecar but rejected any gap.
+            JSONObject trace=readLiveCheckpoint(context,id);
+            if(trace!=null&&LiveSleepTrace.applyTo(doc,trace))
+                doc.put("live_analysis_v1",liveTraceInfo(trace));
+        }
         return doc;
+    }
+
+    private static boolean hasLiveTrace(Context context,JSONObject meta){
+        return !isExternal(meta)&&!"imported-audio".equals(meta.optString("source"))&&
+            ("completed".equals(meta.optString("status"))||"interrupted".equals(meta.optString("status")))&&
+            DurableJsonFiles.hasCommittedFile(liveCheckpointFile(context,meta.optString("id")));
     }
 
     private static void writeJson(File file,JSONObject data) throws Exception {
@@ -692,6 +706,7 @@ final class SleepSessions {
                     summary.put("levels_cached",s.has("levels_dbfs")||
                         (s.optBoolean("levels_cached",false)&&
                         envelopeFile(context,s.getString("id")).isFile()));
+                    summary.put("live_cache_available",!summary.optBoolean("levels_cached")&&hasLiveTrace(context,s));
                     entries.add(summary);
                 } catch (Exception ignored) { /* a corrupt file must not erase other nights */ }
             }

@@ -23,8 +23,8 @@
 | MW-TC-017 | MW-AR-018 | [#31](https://github.com/z2846852/mywork/issues/31) | 覆盖升级后实际 PAT 同步，确认本地待同步记录保留 | 真机 |
 | MW-TC-018 | MW-AR-016 | [#33](https://github.com/z2846852/mywork/issues/33) | 旧肱二头肌、内置动作改分类、未知旧分类、四分类入口 | test_workout_date_heat.js |
 | MW-TC-019 | MW-AR-017 | [#33](https://github.com/z2846852/mywork/issues/33) | 真机编辑、同步、重启及历史曲线连续；320–390px 编辑区无重叠、可点击、刷新不丢草稿（Chromium smoke 提供辅助证据） | 真机 |
-| MW-TC-022 | MW-AR-022 | 既有 | 无反馈整夜结束直接读取缓存；掉帧和停止时尾部处理；异常退出与私有归档 | 真机 |
+| MW-TC-022 | MW-AR-022 | 既有 | 无反馈结束直接读取缓存；反馈屏蔽与掉帧保留空白，停录和历史打开不自动重算；手动补算及异常退出 | LiveSleepTraceTest.java + test_sleep_recording.js + 真机 |
 | MW-TC-023 | MW-AR-023 | My Dev 反馈 | 从声音页开始，静音不推进，发声绘图，再静音、再发声继续；报错保持提示且可重新开始。 | test_browser_smoke.cjs |
 | MW-TC-024 | MW-AR-023 | My Dev 反馈 | 真机前台超过系统自动息屏时长，停声再发声，声音仍在采集并更新；结束或切后台确认麦克风释放；如遇原生输入中断，检查恢复或错误提示。 | 真机 |
-| MW-TC-025 | MW-AR-024 | My Dev 反馈 | 八小时合成追踪数据：全程范围、保留峰值、AI 空缺不伪造、跟随和固定一分钟。历史图缩小时仍保留响度高低点和 AI 峰值，缺测不连线，实际及模拟标记不变。 | LiveSleepTraceTest.java + test_ui.js |
+| MW-TC-025 | MW-AR-024 | My Dev 反馈 | 八小时合成追踪数据：全程范围、保留峰值、AI 空缺不伪造、跟随和固定一分钟。历史图缩小时仍保留响度高低点和 AI 峰值，缺测不连线，实际及模拟标记不变。 | LiveSleepTraceTest.java + test_sleep_recording.js |
 | MW-TC-026 | MW-AR-024 | My Dev 反馈 | 从录音切全图、尾部一分钟、早先一分钟和趋势，反馈设置保留，录音状态不变。锁屏后重新打开看历史累计；结束后旧图标记和回听照常。 | test_browser_smoke.cjs（模拟桥接）+ 真机 |
