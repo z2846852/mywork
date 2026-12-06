@@ -159,9 +159,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bodytrace-phone-sleep"
           javac -d "$RUNNER_TEMP/bodytrace-phone-sleep" \
             app/src/main/java/com/z2846852/bodytrace/PhoneSleepInference.java \
-            scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java
+            scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java \
+            app/src/main/java/com/z2846852/bodytrace/PhoneUsageTotals.java \
+            scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java
           java -cp "$RUNNER_TEMP/bodytrace-phone-sleep" \
             com.z2846852.bodytrace.PhoneSleepInferenceTest
+          java -cp "$RUNNER_TEMP/bodytrace-phone-sleep" com.z2846852.bodytrace.PhoneUsageTotalsTest
       - name: Validate live pitch and phonetic acoustic probes (plain Java)
         id: voice_dsp
         if: ${{ !cancelled() }}

@@ -1016,6 +1016,19 @@
   }
   bridge().requestPhoneUsageAccess();
  };
+ if($("phoneUsageDailySync")){
+  $("phoneUsageDailyCutoff").onchange=e=>bridge()?.phoneUsageCutoff?.(Number(e.target.value));
+  $("phoneUsageDailyEnabled").onchange=e=>bridge()?.phoneUsageEnabled?.(!!e.target.checked);
+  $("phoneUsageDailyGrant").onclick=()=>bridge()?.requestPhoneUsageAccess?.();
+  $("phoneUsageDailySync").onclick=()=>{
+   if(!bridge()?.phoneUsageSync)return;
+   $("phoneUsageDailySync").disabled=true;
+   $("phoneUsageDailyStatus").textContent="正在同步…";
+   bridge().phoneUsageSync();
+  };
+  $("phoneUsageDailyPanel").addEventListener("toggle",()=>bridge()?.phoneUsageStatus?.());
+  document.querySelector('.tabs button[data-page="voice"]')?.addEventListener("click",()=>bridge()?.phoneUsageStatus?.());
+ }
  document.querySelector('.tabs button[data-page="sleep"]')?.addEventListener("click",()=>{
   bridge()?.sleepStatus?.();
   if(bridge()?.phoneSleepReports)$("phoneSleepRefresh").onclick();
@@ -1166,6 +1179,17 @@
  window.bodyTraceReceive=function(evt){
   if(typeof receiver==="function")receiver(evt);
   if(!evt||!evt.type)return;
+  if(evt.type==="phone_usage_status"){
+   const enabled=$("phoneUsageDailyEnabled"); if(!enabled)return;
+   enabled.checked=!!evt.enabled;
+   $("phoneUsageDailyCutoff").value=String(evt.cutoff??5);
+   $("phoneUsageDailyGrant").hidden=!!evt.permission;
+   $("phoneUsageDailySync").disabled=!evt.enabled||!evt.permission;
+   $("phoneUsageDailyDate").textContent=evt.last_date||"";
+   $("phoneUsageDailyStatus").textContent=evt.last_date?"最近已同步的日报："+evt.last_date:
+    (evt.permission?"暂无已同步日报":"需要使用情况访问权限");
+   return;
+  }
   if(evt.type==="phone_sleep"){renderPhoneSleep(evt);return;}
   if(evt.type==="vivo_sleep"){renderVivoSleep(evt);return;}
   if(evt.type==="sleep_live_overview"){acceptNightFrame(evt);return;}

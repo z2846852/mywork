@@ -1019,6 +1019,14 @@ body.overview-muscle-open{overflow:hidden}
     <h2>声音实验室</h2>
     <p class="sub">原始声音分析，不将语音识别文字转换成音标。</p>
   </div>
+  <details class="panel" id="phoneUsageDailyPanel"><summary>手机用量日报 <span id="phoneUsageDailyDate" class="sub"></span></summary>
+    <p class="sub">独立于录音。按天汇总亮屏和各 App 前台时长，同步到私有 MyHealthData；只记录系统仍保留的事件。</p>
+    <label><input id="phoneUsageDailyEnabled" type="checkbox" checked> 每日自动同步</label>
+    <label>日报分界 <select id="phoneUsageDailyCutoff"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5" selected>05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option></select></label>
+    <button id="phoneUsageDailySync" type="button" class="secondary mini">现在同步</button>
+    <button id="phoneUsageDailyGrant" type="button" class="secondary mini" hidden>开启使用情况访问权限</button>
+    <p id="phoneUsageDailyStatus" class="sub" role="status">等待读取同步状态</p>
+  </details>
   <div class="voice-switch" role="tablist" aria-label="声音实验功能">
     <button type="button" id="voicePitchTab" class="active" data-voice-view="pitch" role="tab" aria-selected="true">音高 / 唱歌</button>
     <button type="button" id="voicePhonemeTab" data-voice-view="phoneme" role="tab" aria-selected="false">音素 / 口音</button>

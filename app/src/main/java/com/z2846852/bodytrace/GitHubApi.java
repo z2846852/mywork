@@ -502,6 +502,31 @@ final class GitHubApi {
         return path;
     }
 
+    String uploadPhoneUsage(String token,JSONObject report)throws Exception{
+        String day=report.getString("date"),device=report.getString("device");
+        if(!day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")||!device.matches("[a-z0-9]{32}"))
+            throw new IllegalArgumentException("手机报告日期或标识无效");
+        int cutoff=report.getInt("day_cutoff_hour");
+        if(cutoff<0||cutoff>8)throw new IllegalArgumentException("手机报告分界无效");
+        byte[] bytes=(report.toString()+"\n").getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>131072)throw new IllegalArgumentException("手机报告超过128KB，已保留本机");
+        JSONObject repo=new JSONObject(request("GET",REPO,token,null));
+        if(!expectedPrivateRepo(repo))
+            throw new SecurityException("手机用量仅允许写入已验证的私有数据仓库");
+        String path="data/phone-usage/"+day+"/"+device+"-"+cutoff+".json";
+        String url=REPO+"/contents/"+path;
+        JSONObject body=new JSONObject().put("message","phone: archive daily usage totals")
+            .put("branch","main").put("content",Base64.encodeToString(bytes,Base64.NO_WRAP));
+        try{request("PUT",url,token,body.toString());}
+        catch(ApiStatusException e){
+            if(e.status!=409&&e.status!=422)throw e;
+            JSONObject saved=new JSONObject(request("GET",url+"?ref=main",token,null));
+            if(!"base64".equals(saved.optString("encoding"))||
+                !java.util.Arrays.equals(bytes,Base64.decode(saved.getString("content"),Base64.DEFAULT)))throw e;
+        }
+        return path;
+    }
+
     /** Manual backups of individual custom cues only, never full-night audio. */
     String uploadFeedbackMaterial(String token,String kind,String id,byte[] bytes)throws Exception{
         boolean sound="sound".equals(kind)&&CueLibrary.validId(id);

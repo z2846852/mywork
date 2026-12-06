@@ -125,6 +125,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.rgb(13, 17, 23));
         getWindow().setNavigationBarColor(Color.rgb(13, 17, 23));
         vault = new SecureStore(getApplicationContext());
+        PhoneUsageJob.schedule(this);
         plain = new JsonStore(getApplicationContext());
         apkUpdates=new ApkUpdateManager(this);
         phoneModels=new PhoneModelPacks(this);
@@ -798,7 +799,16 @@ public final class MainActivity extends Activity {
         }catch(Exception e){error("睡眠录音分析结果读取失败："+safeMessage(e));}
     }
 
+    private void sendPhoneUsageStatus(){
+        try{
+            PhoneUsageDaily usage=new PhoneUsageDaily(this);
+            reply(message("phone_usage_status").put("enabled",usage.enabled())
+                .put("permission",usage.ready()).put("cutoff",usage.cutoff()).put("last_date",usage.lastDate()));
+        }catch(Exception ignored){}
+    }
+
     private void sendPhoneSleepReports(){
+        sendPhoneUsageStatus();
         try{reply(new PhoneSleepHistory(this).scanAllRetainedEvents());}
         catch(Exception failure){
             try{reply(message("phone_sleep").put("state","error")
@@ -1401,6 +1411,12 @@ public final class MainActivity extends Activity {
                 complete=false;
                 error("健身数据拉取失败，本地保留："+safeMessage(pullError));
             }
+            try { new PhoneUsageDaily(this).sync(github,token); }
+            catch (Exception usageError) {
+                complete=false;
+                error("手机用量汇总未同步，已保留本机，可重试："+safeMessage(usageError));
+            }
+            sendPhoneUsageStatus();
             try { syncSleepExperiments(token); }
             catch (Exception sleepError) {
                 complete=false;
@@ -2471,6 +2487,37 @@ public final class MainActivity extends Activity {
                     choose.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivityForResult(choose,PICK_SLEEP_AUDIO_REQUEST);
                 }catch(Exception ex){error("无法打开录音选择器："+safeMessage(ex));}
+            });
+        }
+
+        @JavascriptInterface public void phoneUsageSync(){
+            worker.execute(()->{
+                try{
+                    PhoneUsageDaily usage=new PhoneUsageDaily(MainActivity.this);
+                    if(!usage.enabled())throw new IllegalStateException("请先启用每日同步");
+                    if(!usage.ready())throw new IllegalStateException("请先授予使用情况访问权限");
+                    String token=vault.read("token");
+                    if(token==null||token.isEmpty())throw new IllegalStateException("请先连接私有数据仓库");
+                    usage.sync(github,token);
+                }catch(Exception e){error("手机用量同步失败："+safeMessage(e));}
+                finally{sendPhoneUsageStatus();}
+            });
+        }
+        @JavascriptInterface public void phoneUsageStatus(){
+            worker.execute(MainActivity.this::sendPhoneUsageStatus);
+        }
+        @JavascriptInterface public void phoneUsageCutoff(int hour){
+            worker.execute(()->{
+                try{new PhoneUsageDaily(MainActivity.this).setCutoff(hour);}
+                catch(Exception e){error(safeMessage(e));}
+                sendPhoneUsageStatus();
+            });
+        }
+        @JavascriptInterface public void phoneUsageEnabled(boolean enabled){
+            worker.execute(()->{
+                new PhoneUsageDaily(MainActivity.this).setEnabled(enabled);
+                PhoneUsageJob.schedule(MainActivity.this);
+                sendPhoneUsageStatus();
             });
         }
 
