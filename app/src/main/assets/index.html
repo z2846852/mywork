@@ -436,14 +436,14 @@ body.overview-muscle-open{overflow:hidden}
  <div id="sleepBrowserPanel">
  <div class="panel sleep-workbench">
   <div class="sleep-workbench-head">
-   <div><div class="eyebrow">LOCAL AUDIO / WORKBENCH</div><h2>录音</h2></div>
+   <div><h2>录音</h2></div>
    <div class="sleep-head-actions">
-     <span class="sleep-workbench-badge">仅在本机</span>
+
      <details class="sleep-help" id="sleepHelp">
       <summary aria-label="睡眠页使用说明" title="查看说明">!</summary>
       <div class="sleep-help-content">
        <strong>录音和缓存</strong>
-       <p>首次选择后在手机本地自动运行 AI；之后直接读取缓存，不重复解码。APP 自录音可导出 M4A，导入的原文件不复制。</p>
+       <p>本机录音边录边分析，结束后直接读结果；只有导入或手动补算才扫描原音频。</p>
        <strong>识别和筛选</strong>
        <p>标准：模型得分 ≥0.15、累计命中 2 秒；高召回：≥0.05、累计 1 秒。模型分数未经校准，不是概率或医学诊断，降低阈值可能增加误报。</p>
        <strong>波形手势</strong>
@@ -476,13 +476,11 @@ body.overview-muscle-open{overflow:hidden}
     </div>
    </details>
   </div>
-  <div id="sleepStatus" class="sleep-status sleep-top-status" role="status"></div>
-   <p class="sub sleep-recording-feedback" id="sleepRecordingFeedback" hidden></p>
   <section class="sleep-overnight" id="sleepOvernight" hidden aria-label="本晚实时声音图">
-   <header class="sleep-overnight-head"><strong>本晚实时声音图</strong><span>● 录音中</span></header>
+   <header class="sleep-overnight-head"><strong>实时声音</strong><span>● 录音中</span></header>
    <div class="sleep-overnight-actions" role="group" aria-label="实时图时间范围">
-    <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="true">全图</button>
-    <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="false">最近 1 分钟</button>
+    <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="false">全图</button>
+    <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="true">最近 1 分钟</button>
     <button type="button" class="secondary mini" id="sleepOvernightMark" disabled>标记鼾声</button>
    </div>
    <p class="sub" id="sleepOvernightStatus">等待读取声音数据…</p>
@@ -492,8 +490,10 @@ body.overview-muscle-open{overflow:hidden}
     <button type="button" class="secondary mini" id="sleepOvernightPrev">前 1 分钟</button>
     <button type="button" class="secondary mini" id="sleepOvernightNext">后 1 分钟</button>
    </div>
-   <p class="sub">绿：声音电平 · 淡绿：峰值 · 紫：AI 鼾声得分，空白表示未获得结果。全图点某处可看该分钟。</p>
+
   </section>
+  <div id="sleepStatus" class="sleep-status sleep-top-status" role="status"></div>
+   <p class="sub sleep-recording-feedback" id="sleepRecordingFeedback" hidden></p>
   <details class="sleep-live-help" id="sleepFeedbackControls">
    <summary>鼾声反馈与设置</summary>
  <section class="sleep-feedback-panel sleep-feedback-v2" id="sleepFeedbackPanel" aria-label="录音反馈设置">
@@ -633,7 +633,7 @@ body.overview-muscle-open{overflow:hidden}
   <div id="sleepConsoleSettings" hidden>
    <div class="sleep-io-card"><div class="sleep-io-heading"><strong>反馈设置</strong></div>
      <select id="sleepFeedbackMode" hidden><option value="direct" selected>直接反馈</option></select><input id="sleepFeedbackDelayMinutes" type="hidden" value="0"><input id="sleepFeedbackPauseOnScreen" type="checkbox" hidden>
-     <label>整晚次数上限（0=不设总次数上限） <input type="number" id="sleepFeedbackMaxCues" min="0" max="100" value="0"></label><label>首次反馈档位（占设定上限的百分比） <input type="number" id="sleepFeedbackStartGain" min="1" max="100" value="30"></label><label><input type="checkbox" id="sleepFeedbackSpeechBoost" checked>校正自录声音的过低幅度（已有人工音量限制时自动停用）</label><p class="sub">达到本轮强度上限仍有鼾声时不再加大或重复播放，记录未解决；连续60秒有效未检出鼾声后才允许下一轮。先清醒试听，确认系统媒体音量和实际响度。</p>
+     <label>整晚次数上限（0=不设总次数上限） <input type="number" id="sleepFeedbackMaxCues" min="0" max="100" value="0"></label><label>首次反馈档位（占设定上限的百分比） <input type="number" id="sleepFeedbackStartGain" min="1" max="100" value="30"></label><label><input type="checkbox" id="sleepFeedbackSpeechBoost" checked>校正自录声音的过低幅度（已有人工音量限制时自动停用）</label><p class="sub">到满档仍符合持续鼾声条件时，下一次才增加连播遍数，受素材时长上限约束。</p>
      <p class="sub">录音开始即自动开启，不延时，不因亮屏暂停。</p>
    <details class="sleep-live-help" open><summary>检测参数 · 触发条件</summary><div class="sleep-live-options-row"><label for="sleepLiveSensitivity">灵敏度</label><select id="sleepLiveSensitivity" aria-label="灵敏度预设"><option value="high">高</option><option value="normal" selected>标准</option><option value="low">低</option><option value="custom">自定义</option></select></div><div class="sleep-live-control-grid"><div><div class="sleep-feedback-label"><label for="sleepFeedbackThreshold">AI 得分阈值</label><strong id="sleepFeedbackThresholdText">0.50</strong></div><input id="sleepFeedbackThreshold" type="range" min="0.01" max="0.80" step="0.01" value="0.50"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackMinimum">有效鼾声次数</label><strong id="sleepFeedbackMinimumText">4 次</strong></div><input id="sleepFeedbackMinimum" type="range" min="1" max="30" value="4"><label for="sleepFeedbackTriggerWindow">检测窗口（秒）</label><input id="sleepFeedbackTriggerWindow" type="number" min="5" max="120" value="20"><label for="sleepFeedbackTriggerRise">高于背景（dB）</label><input id="sleepFeedbackTriggerRise" type="number" min="0" max="30" step="1" value="6"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackRepeat">最短反馈间隔</label><strong id="sleepFeedbackRepeatText">60 秒</strong></div><input id="sleepFeedbackRepeat" type="number" min="15" max="300" value="60"></div><div><div class="sleep-feedback-label"><label for="sleepFeedbackDecaySeconds">结束本轮</label><strong id="sleepFeedbackDecaySecondsText">60 秒有效未检出</strong></div><input id="sleepFeedbackDecaySeconds" type="hidden" value="20"></div></div></details>
 
@@ -712,6 +712,45 @@ body.overview-muscle-open{overflow:hidden}
   </div>
   <div class="sleep-visualization" id="sleepVisualization" hidden>
    <div class="sleep-visual-head"><h3>声音时间线</h3></div>
+   <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
+    <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
+    <button type="button" class="mini secondary" data-sleep-zoom="3600">1小时</button>
+    <button type="button" class="mini secondary" data-sleep-zoom="600">10分钟</button>
+    <button type="button" class="mini secondary" data-sleep-zoom="60">1分钟</button>
+    <button type="button" class="mini secondary" id="sleepPreviousWindow" aria-label="向前移动">◀</button>
+    <button type="button" class="mini secondary" id="sleepNextWindow" aria-label="向后移动">▶</button>
+   </div>
+   <div class="sleep-chart-heading">
+    <button type="button" id="sleepReplayLoad" class="secondary mini" hidden>用当前设置重算模拟</button>
+    <label id="sleepReplayViewWrap" hidden>视图 <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
+   </div>
+   <div class="sleep-wave-frame">
+    <canvas id="sleepWaveCanvas" height="208" role="img"
+     aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
+   </div>
+   <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
+    <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
+     <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
+    </div>
+    <div class="sleep-feedback-timeline-legend">
+     <span class="level">━ 短时响度</span><span class="candidate">● AI 候选</span>
+     <span id="sleepGapLegend" hidden style="color:#e3cb8b">┄ 缺口参考均线</span>
+     <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
+    </div>
+    <details class="sleep-chart-legend-details">
+     <summary>图例说明</summary>
+     <p>两排柱共用 0–40 dB 刻度；× 是计划或实播遍数，? 是实播未确认。模拟沿用历史声音，不预测你会不会醒。放大可看挤在一起的标记。红点越高，候选声音越响。淡黄虚线用附近有效录音的平均响度标出缺口，不是实测数据。</p>
+     <div class="sleep-feedback-timeline-legend">
+      <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
+      <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
+     </div>
+     <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
+      <span class="ai">━ AI 得分（左轴）</span><span class="level">━ 相对响度（右轴）</span>
+      <span class="sim">━ 综合分</span><span>┄ 触发门槛</span>
+     </div>
+    </details>
+   </div>
+   <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-view-modes">
     <label for="sleepDetectionMode">识别
      <select id="sleepDetectionMode" aria-label="筛选模式">
@@ -755,8 +794,8 @@ body.overview-muscle-open{overflow:hidden}
    <p id="sleepDetectorNote" class="sub" hidden></p>
    <button type="button" class="secondary mini" id="sleepSpeechUpgrade" hidden>补充疑似梦话标签（旧录音需重新分析一次）</button>
    <span id="sleepTimeModeHint" class="sub sleep-time-warning" hidden></span>
-   <details id="sleepReplayControls" class="sleep-recorded-feedback sleep-replay-controls" hidden open>
-    <summary>触发模拟 · 历史录音</summary>
+   <details id="sleepReplayControls" class="sleep-recorded-feedback sleep-replay-controls" hidden>
+    <summary>模拟参数</summary>
     <div class="sleep-live-control-grid">
      <label>窗口（秒）<input id="sleepReplayWindow" type="number" min="5" max="120" value="20"></label>
      <label>次数<input id="sleepReplayCount" type="number" min="1" max="30" value="4"></label>
@@ -764,48 +803,10 @@ body.overview-muscle-open{overflow:hidden}
      <label>高于背景（dB）<input id="sleepReplayRise" type="number" min="0" max="30" step="1" value="6"></label>
      <label>提醒间隔（秒）<input id="sleepReplayRepeat" type="number" min="15" max="300" value="60"></label>
     </div>
-    <div class="actions"><button type="button" id="sleepReplayLoad" class="secondary mini">读取当前设置</button><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
+    <div class="actions"><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
     <p class="sub" id="sleepReplaySummary"></p>
     <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示模拟对照</label>
    </details>
-   <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
-    <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
-    <button type="button" class="mini secondary" data-sleep-zoom="3600">1小时</button>
-    <button type="button" class="mini secondary" data-sleep-zoom="600">10分钟</button>
-    <button type="button" class="mini secondary" data-sleep-zoom="60">1分钟</button>
-    <button type="button" class="mini secondary" id="sleepPreviousWindow" aria-label="向前移动">◀</button>
-    <button type="button" class="mini secondary" id="sleepNextWindow" aria-label="向后移动">▶</button>
-   </div>
-   <div class="sleep-chart-heading">
-    <strong>整晚声音</strong>
-    <label id="sleepReplayViewWrap" hidden>视图 <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
-   </div>
-   <div class="sleep-wave-frame">
-    <canvas id="sleepWaveCanvas" height="208" role="img"
-     aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
-   </div>
-   <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
-    <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
-     <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
-    </div>
-    <div class="sleep-feedback-timeline-legend">
-     <span class="level">━ 短时响度</span><span class="candidate">● AI 候选</span>
-     <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
-    </div>
-    <details class="sleep-chart-legend-details">
-     <summary>图例说明</summary>
-     <p>两排柱共用 0–40 dB 刻度，柱高是刺激前一秒的相对响度；空心代表缺测。红点越高，候选声音越响。</p>
-     <div class="sleep-feedback-timeline-legend">
-      <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
-      <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
-     </div>
-     <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
-      <span class="ai">━ AI 得分（左轴）</span><span class="level">━ 相对响度（右轴）</span>
-      <span class="sim">━ 综合分</span><span>┄ 触发门槛</span>
-     </div>
-    </details>
-   </div>
-   <p id="sleepWaveSelection" class="sub"></p>
    <div class="sleep-transport">
     <div class="sleep-playbar">
      <button type="button" class="secondary mini" id="sleepPreviousEvent" aria-label="上一候选片段">◀ 上段</button>

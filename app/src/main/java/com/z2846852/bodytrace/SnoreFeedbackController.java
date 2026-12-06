@@ -29,7 +29,7 @@ final class SnoreFeedbackController {
         boolean vibrate = false, soundEnabled = true, vibrationCompatibility=false;
         int vibrationAmplitude=30, vibrationMs=500, soundMs=0;
         int soundMax=40, vibrationMax=40, soundMin=5, vibrationMin=5, soundMsMax=15000, vibrationMsMax=1000, maxCues=0, delayMinutes=0;
-        int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1;
+        int startGain=30,systemMediaVolume=-1,systemMediaMax=-1,pcmPeak=0,playedFrames=-1,completedSoundCopies=-1;
         boolean speechBoost=true;
         String appVersion="",triggerPath="";
         int triggerSustainedSeconds=0,triggerPeakCount=0,triggerQualifiedSeconds=0;
@@ -118,7 +118,7 @@ final class SnoreFeedbackController {
                 .put("trial_id",trialId).put("direct_profile",directProfile).put("direct_gain_percent",directGainPercent).put("direct_repeats",directRepeats).put("actualSoundMs",actualSoundMs).put("actualVibrationMs",actualVibrationMs)
                 .put("sound_completed",soundCompleted).put("vibration_dispatched",vibrationDispatched).put("sound_error",soundError).put("vibration_error",vibrationError)
                 .put("soundMin",soundMin).put("vibrationMin",vibrationMin).put("soundMsMax",soundMsMax).put("vibrationMsMax",vibrationMsMax).put("pauseOnScreen",pauseOnScreen).put("soundRhythmPool",soundRhythmPool)
-                .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues).put("feedback_policy_version",4).put("startGain",startGain).put("speechBoost",speechBoost).put("systemMediaVolume",systemMediaVolume).put("systemMediaMax",systemMediaMax).put("pcmPeak",pcmPeak).put("playedFrames",playedFrames).put("appVersion",appVersion)
+                .put("soundMax",soundMax).put("vibrationMax",vibrationMax).put("maxCues",maxCues).put("feedback_policy_version",4).put("startGain",startGain).put("speechBoost",speechBoost).put("systemMediaVolume",systemMediaVolume).put("systemMediaMax",systemMediaMax).put("pcmPeak",pcmPeak).put("playedFrames",playedFrames).put("completed_sound_copies",completedSoundCopies).put("appVersion",appVersion)
                 .put("delayMinutes",delayMinutes).put("mode",mode).put("directGain",directGain).put("directExtend",directExtend).put("soundPool",soundPool).put("vibrationPool",vibrationPool);
         }
 
@@ -218,50 +218,61 @@ final class SnoreFeedbackController {
     }
     // Foreground feedback is interactive media, not a notification.
     // Overnight cues retain notification usage and respect system policy.
+    // Common one-copy render: replay uses it to respect the same material length and cap.
+    static short[] renderSingleSound(Context context,Settings s)throws Exception{
+        int rate=DreamCueSynth.RATE;
+        boolean dream=DreamCueSynth.supports(s.sound);
+        int duration=dream?DreamCueSynth.durationMs(s.sound):"double".equals(s.sound)?470:
+            "bell".equals(s.sound)?510:
+            "low".equals(s.sound)?330:270;
+        short[] samples;
+        boolean clip=CueLibrary.validId(s.sound);
+        if(clip){samples=CueLibrary.loadPcm(context,s.sound);if(s.speechBoost)samples=CuePcm.prepareSpoken(samples);}
+        else if(dream){samples=DreamCueSynth.synthesize(s.sound,100);}
+        else {
+            int length=duration*rate/1000;
+            samples=new short[length];
+            double gain=0.20;
+            for(int i=0;i<length;i++){
+                double ms=i*1000.0/rate;
+                double freq= "low".equals(s.sound)?320:
+                    "bell".equals(s.sound)?780:
+                    "double".equals(s.sound)?560:480;
+                double envelope;
+                if("double".equals(s.sound)){
+                    double segment=ms<180?ms:(ms>=245?ms-245:-1);
+                    envelope=segment<0||segment>175?0:
+                        Math.min(1.0,segment/25.0)*Math.min(1.0,(175-segment)/65.0);
+                }else{
+                    envelope=Math.min(1.0,ms/35.0)*
+                        Math.min(1.0,Math.max(0,(duration-ms)/130.0));
+                }
+                double sample=Math.sin(2*Math.PI*freq*i/rate);
+                if("bell".equals(s.sound))
+                    sample=0.75*sample+0.25*Math.sin(2*Math.PI*freq*2*i/rate);
+                samples[i]=(short)(sample*envelope*gain*32767);
+            }
+        }
+        int limit=s.soundMs>0?Math.min(s.soundMs,s.soundMsMax):s.soundMsMax;
+        // Preserve a complete spoken clip. For original synthesized motifs, zero means native length.
+        int requested=s.soundMs==0&&"single".equals(s.soundRhythm)&&samples.length*1000L/rate<=limit?0:limit;
+        samples=CuePcm.render(samples,requested,s.soundRhythm,clip,s.volume);
+        return samples;
+    }
+
     static boolean playCue(Context context,Settings s,CueListener listener,boolean foregroundPreview,boolean defaultMotorTest) {
         if(!SOUND_PLAYING.compareAndSet(false,true))return false;
         AudioTrack track=null;
         Vibrator vibrator=null;
         short[] samples=new short[0];
-        s.actualSoundMs=s.actualVibrationMs=0;s.soundCompleted=s.vibrationDispatched=false;s.soundError=s.vibrationError="";s.playedFrames=-1;
+        int singleFrames=0;
+        s.actualSoundMs=s.actualVibrationMs=0;s.soundCompleted=s.vibrationDispatched=false;s.soundError=s.vibrationError="";s.playedFrames=-1;s.completedSoundCopies=-1;
         try{
             int rate=DreamCueSynth.RATE;
-            boolean dream=DreamCueSynth.supports(s.sound);
-            int duration=dream?DreamCueSynth.durationMs(s.sound):"double".equals(s.sound)?470:
-                "bell".equals(s.sound)?510:
-                "low".equals(s.sound)?330:270;
+            int duration=0;
             if(s.soundEnabled) try {
-                boolean clip=CueLibrary.validId(s.sound);
-                if(clip){samples=CueLibrary.loadPcm(context,s.sound);if(s.speechBoost)samples=CuePcm.prepareSpoken(samples);}
-                else if(dream){samples=DreamCueSynth.synthesize(s.sound,100);}
-                else {
-                int length=duration*rate/1000;
-                samples=new short[length];
-                double gain=0.20;
-                for(int i=0;i<length;i++){
-                    double ms=i*1000.0/rate;
-                    double freq= "low".equals(s.sound)?320:
-                        "bell".equals(s.sound)?780:
-                        "double".equals(s.sound)?560:480;
-                    double envelope;
-                    if("double".equals(s.sound)){
-                        double segment=ms<180?ms:(ms>=245?ms-245:-1);
-                        envelope=segment<0||segment>175?0:
-                            Math.min(1.0,segment/25.0)*Math.min(1.0,(175-segment)/65.0);
-                    }else{
-                        envelope=Math.min(1.0,ms/35.0)*
-                            Math.min(1.0,Math.max(0,(duration-ms)/130.0));
-                    }
-                    double sample=Math.sin(2*Math.PI*freq*i/rate);
-                    if("bell".equals(s.sound))
-                        sample=0.75*sample+0.25*Math.sin(2*Math.PI*freq*2*i/rate);
-                    samples[i]=(short)(sample*envelope*gain*32767);
-                }
-                }
-                int limit=s.soundMs>0?Math.min(s.soundMs,s.soundMsMax):s.soundMsMax;
-                // Preserve a complete spoken clip. For original synthesized motifs, zero means native length.
-                int requested=s.soundMs==0&&"single".equals(s.soundRhythm)&&samples.length*1000L/rate<=limit?0:limit;
-                samples=CuePcm.render(samples,requested,s.soundRhythm,clip,s.volume);
+                samples=renderSingleSound(context,s);
+                singleFrames=samples.length;
                 if("direct".equals(s.mode)&&s.directRepeats>1){
                     s.directRepeats=CuePcm.boundedRepeats(samples.length,s.directRepeats,s.soundMsMax);
                     samples=CuePcm.repeatBounded(samples,s.directRepeats);
@@ -336,6 +347,7 @@ final class SnoreFeedbackController {
                 try{
                     s.playedFrames=track.getPlaybackHeadPosition();
                     s.soundCompleted=FeedbackPolicy.soundFramesComplete(s.playedFrames,samples.length);
+                    s.completedSoundCopies=CuePcm.completedCopies(s.playedFrames,singleFrames,"direct".equals(s.mode)?s.directRepeats:1);
                     if(!s.soundCompleted)s.soundError="播放帧数不足："+s.playedFrames+"/"+samples.length;
                 }catch(Exception failure){s.soundError="读取播放进度失败："+failure.getMessage();}
             }
@@ -348,7 +360,13 @@ final class SnoreFeedbackController {
             throw new IllegalStateException("提示音/震动失败："+failure.getClass().getSimpleName()+" "+failure.getMessage(),failure);
         }finally{
             if(vibrator!=null)try{vibrator.cancel();}catch(Exception ignored){}
-            if(track!=null){try{track.stop();}catch(Exception ignored){}try{track.release();}catch(Exception ignored){}}
+            if(track!=null){
+                if(s.actualSoundMs>0&&s.completedSoundCopies<0)try{
+                    s.playedFrames=track.getPlaybackHeadPosition();
+                    s.completedSoundCopies=CuePcm.completedCopies(s.playedFrames,singleFrames,"direct".equals(s.mode)?s.directRepeats:1);
+                }catch(Exception ignored){}
+                try{track.stop();}catch(Exception ignored){}try{track.release();}catch(Exception ignored){}
+            }
             muteTailUntil=android.os.SystemClock.elapsedRealtime()+500L;
             SOUND_PLAYING.set(false);
         }

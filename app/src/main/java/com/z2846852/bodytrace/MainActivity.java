@@ -775,6 +775,7 @@ public final class MainActivity extends Activity {
                 SleepSessions.isExternal(session)?"imported_at":"recorded_at"));
             answer.put("original_name",session.optString("original_name",""));
             answer.put("analysis_source",session.optString("analysis_source"));
+            answer.put("captured_in_app",!SleepSessions.isExternal(session)&&!"imported-audio".equals(session.optString("source")));
             if(session.has("live_analysis_v1"))answer.put("live_analysis_v1",session.get("live_analysis_v1"));
             answer.put("total_seconds",levels.length());
             answer.put("levels_dbfs",levels);
@@ -2717,6 +2718,13 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"mywork-feedback-experiments.jsonl"),7214);}
                 catch(Exception e){error("反馈实验导出失败："+safeMessage(e));}});
         }
+        @JavascriptInterface public String sleepReplaySettingsForPreview(){
+            try{
+                SnoreFeedbackController.Settings s=SnoreFeedbackController.Settings.load(MainActivity.this);
+                return new JSONObject().put("window",s.triggerWindow).put("count",s.minimum)
+                    .put("ai",s.threshold).put("rise",s.triggerRise).put("repeat",s.repeat).toString();
+            }catch(Exception ignored){return "{}";}
+        }
         @JavascriptInterface public String sleepReplayPreview(String raw) {
             try{
                 JSONObject input=new JSONObject(raw);
@@ -2727,14 +2735,53 @@ public final class MainActivity extends Activity {
                 int repeat=FeedbackPolicy.replayRepeat(Math.min(300,input.getInt("repeat")));
                 FeedbackPolicy.ReplayGate gate=new FeedbackPolicy.ReplayGate(window,required,input.getDouble("ai"),input.getDouble("rise"));
                 JSONArray markers=new JSONArray(), hits=new JSONArray(), limits=new JSONArray(), floors=new JSONArray();
-                long last=-repeat;boolean previous=false;
+                SnoreFeedbackController.Settings s=SnoreFeedbackController.Settings.load(MainActivity.this);
+                s.threshold=input.getDouble("ai");
+                String profile="v6:"+FeedbackExperiment.directProfile(s);
+                android.content.SharedPreferences profilePrefs=FeedbackExperiment.prefs(MainActivity.this);
+                int seed=profilePrefs.getInt("direct_seed_"+profile,s.startGain),cap=profilePrefs.getInt("direct_cap_"+profile,100);
+                boolean outputAllowed=new FeedbackExperiment(MainActivity.this).enforceLimits(s)
+                    &&(!s.soundEnabled||FeedbackPolicy.directSoundCap(s.volume,profilePrefs.getInt("soundLimit",100))>0)
+                    &&(!s.vibrate||Math.min(s.vibrationAmplitude,s.vibrationMax)>0);
+                int singleFrames=outputAllowed&&s.soundEnabled?SnoreFeedbackController.renderSingleSound(MainActivity.this,s).length:0;
+                FeedbackPolicy.DirectGainState gain=new FeedbackPolicy.DirectGainState();
+                gain.ensure(1,true,profile,seed,cap);
+                FeedbackPolicy.ResponseObservation response=new FeedbackPolicy.ResponseObservation();
+                response.configure(window,required);
+                long last=-repeat,outputUntil=0,observeAt=0;
+                String pending=null;
+                boolean previous=false;
                 for(int i=0;i<size;i++){
-                    boolean hit=gate.update(i,!scores.isNull(i)&&!rms.isNull(i)&&!peaks.isNull(i),scores.optDouble(i,Double.NaN),rms.optDouble(i,Double.NaN),peaks.optDouble(i,Double.NaN));
+                    long now=i*1000L;
+                    boolean valid=now>=outputUntil&&!scores.isNull(i)&&!rms.isNull(i)&&!peaks.isNull(i)
+                        &&!(rms.optDouble(i,Double.NaN)==-96&&peaks.optDouble(i,Double.NaN)==-96);
+                    boolean hit=gate.update(i,valid,scores.optDouble(i,Double.NaN),rms.optDouble(i,Double.NaN),peaks.optDouble(i,Double.NaN));
                     if(hit&&!previous)hits.put(i);
                     previous=hit;
                     limits.put(Double.isFinite(gate.decisionLimit())?gate.decisionLimit():JSONObject.NULL);
                     floors.put(Double.isFinite(gate.decisionFloor())?gate.decisionFloor():JSONObject.NULL);
-                    if(gate.ready()&&i-last>=repeat){markers.put(new JSONObject().put("second",i).put("count",gate.hits()));last=i;gate.consume();}
+                    if(gain.observeQuiet(i,valid,hit))gate.reset();
+                    if(pending!=null){
+                        String outcome=response.accept(i,valid,hit,now,observeAt);
+                        if(outcome!=null){
+                            boolean stopped="stopped".equals(outcome);
+                            gain.outcome(1,pending,outcome,stopped?response.quiet():response.samples(),stopped?0:response.hits(),true);
+                            pending=null;
+                            if(!gain.followup())gate.reset();
+                        }
+                    }
+                    if(FeedbackPolicy.canPlanV5(true,outputAllowed,valid,pending!=null,gate.ready(),gain.ready(),
+                            FeedbackPolicy.directNightAllowed(markers.length(),s.maxCues),i-last<repeat,now<outputUntil)){
+                        int plays=singleFrames>0?CuePcm.boundedRepeats(singleFrames,gain.repeats(),s.soundMsMax):0;
+                        long frames=(long)singleFrames*plays+(long)(CuePcm.RATE/10)*Math.max(0,plays-1);
+                        long duration=Math.max(frames*1000/CuePcm.RATE,s.vibrate?s.vibrationMs:0);
+                        markers.put(new JSONObject().put("second",i).put("count",gate.hits())
+                            .put("planned_sound_copies",plays).put("gain",gain.next()));
+                        pending="replay-"+i;
+                        gain.started(1,pending,gain.next(),Math.max(1,plays));gain.completed(1,pending,true);
+                        outputUntil=now+duration+560;observeAt=now+duration+1560;
+                        last=i;gate.reset();response.configure(window,required);
+                    }
                 }
                 return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).put("floors",floors).toString();
             }catch(Exception e){return "{\"error\":\"模拟失败，请重新分析录音\"}";}

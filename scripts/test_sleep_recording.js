@@ -6,7 +6,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
 // Verify the same canvas renderer in compact and detailed modes.
 {
- const paths=[],dots=[],bars=[],nodes=new Map();
+ const paths=[],dots=[],bars=[],labels=[],nodes=new Map();
  const noop=()=>{};
  let pathPoints=[];
  const ctx={
@@ -16,7 +16,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   arc(x,y){dots.push({color:this.fillStyle,x,y});},
   measureText(){return {width:35};},
   setTransform:noop,fillRect(x,y,w,h){bars.push({color:this.fillStyle,x,y,w,h});},
-  strokeRect:noop,fillText:noop,setLineDash:noop,
+  strokeRect:noop,fillText(label,x,y){labels.push({label,x,y});},setLineDash:noop,
   save:noop,restore:noop,rect:noop,clip:noop,fill:noop
  };
  const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
@@ -35,14 +35,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  window.bodyTraceReceive({type:"sleep_analysis",id:"synthetic",background_dbfs:-44,
   threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
   levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[],
-  feedback_events:[{kind:"cue",offset_ms:3596000,vibration:true}]});
+  feedback_events:[{kind:"cue",offset_ms:3596000,vibration:true,parameters:{trial_id:"test"}},{kind:"execution_failed",parameters:{trial_id:"test",completed_sound_copies:2}}]});
  doc.getElementById("sleepShowReplayMarkers").checked=true;
  window.BodyTraceSleepVisual.setReplayPreview("synthetic",
-  {ai:.60,rise:5,limits,markers:[{second:3596}]});
- const render=()=>{paths.length=0;dots.length=0;while(frames.length)frames.shift()();};
+  {ai:.60,rise:5,limits,markers:[{second:3596,planned_sound_copies:4}]});
+ const render=()=>{paths.length=0;dots.length=0;labels.length=0;while(frames.length)frames.shift()();};
  const points=color=>paths.find(p=>p.color===color).points;
 
  render();
+ const plan=labels.find(l=>l.label==="×4"),actual=labels.find(l=>l.label==="×2");
+ assert.ok(plan&&actual&&plan.y<actual.y,"Simulated planned and confirmed actual repeats occupy separate lanes");
  const overview=points("#e8b66f");
  assert.ok(overview.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
  assert.ok(overview.length<400,"Whole-night drawing must still downsample");
@@ -68,6 +70,25 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(highY,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
  assert.equal(lowY,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
  assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
+ const gapRms=Array(120).fill(-42),gapPeak=Array(120).fill(-34);
+ const gapShort=Array(120).fill(-36);
+ for(let i=30;i<70;i++)gapRms[i]=gapPeak[i]=gapShort[i]=-96;
+ gapRms[76]=-90;gapShort[76]=-90;gapPeak[76]=-83;
+ window.bodyTraceReceive({type:"sleep_analysis",id:"call-gap",captured_in_app:true,background_dbfs:-42,
+  threshold_dbfs:-37,detection_mode:"level",levels_dbfs:gapRms,peak_levels_dbfs:gapPeak,short_levels_dbfs:gapShort,events:[]});
+ render();
+ const guide=points("#e3cb8b");
+ assert.equal(guide[0][2],guide[1][2],"Gap guide is one flat averaged line");
+ assert.equal(guide.length,2,"Do not mistake real quiet or AI-only gaps for a capture gap");
+ assert.equal(gapRms[30],-96,"Display substitution must not write back to recorded levels");
+ window.BodyTraceSleepVisual.focusFeedback(50);render();
+ assert.match(doc.getElementById("sleepWaveSelection").textContent,/无有效录音/);
+ window.bodyTraceReceive({type:"sleep_analysis",id:"entire-gap",captured_in_app:true,background_dbfs:-42,
+  threshold_dbfs:-37,detection_mode:"level",levels_dbfs:Array(20).fill(-96),
+  peak_levels_dbfs:Array(20).fill(-96),short_levels_dbfs:Array(20).fill(-96),events:[]});
+ render();
+ assert.equal(doc.getElementById("sleepGapLegend").hidden,true,"Don't invent an average if all audio is missing");
+ assert.ok(!paths.some(p=>p.color==="#e3cb8b"),"No faux line when there is no valid audio");
 }
 
 // Sleep UX regression: an imported document is analyzed once, stale status
@@ -250,5 +271,17 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[noCache]});
   assert.equal(calls.decode.length,2,"Local recording without a usable trace is also manual-only");
   assert.match(el("sleepAnalyzeHint").textContent,/无预存分析结果/);
+  const simulation=[];
+  let currentThreshold=.27;
+  sleepWindow.BodyTraceNative.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:currentThreshold,rise:6,repeat:60});
+  sleepWindow.BodyTraceNative.sleepReplayPreview=raw=>{
+   simulation.push(JSON.parse(raw));return JSON.stringify({markers:[],hits:[],limits:[],floors:[]});
+  };
+  sleepWindow.bodyTraceReceive({...results,id:noCache.id,analysis_source:"offline_decoded"});
+  currentThreshold=.42;
+  el("sleepReplayLoad").onclick();
+  assert.equal(simulation.at(-1).ai,.42,"One-tap refresh reads saved current settings");
+  assert.deepEqual(simulation.at(-1).scores,[.02,.88],"Refresh reuses saved scores rather than opening audio");
+  assert.equal(calls.decode.length,2,"Refreshing replay never schedules an audio decode");
   console.log("Sleep UX tests passed: live cache, manual recovery, and automatic import analysis.");
 }

@@ -14,6 +14,11 @@ public final class CuePcmTest {
         check(CuePcm.boundedRepeats(2205,10,500)==3);
         short[] repeated=CuePcm.repeatBounded(a,3);check(repeated.length==a.length*3+gap*2);
         check(repeated[0]==a[0]&&repeated[a.length]==0&&repeated[a.length+gap]==a[0]);
+        check(CuePcm.completedCopies(2204,2205,3)==0);
+        check(CuePcm.completedCopies(2205,2205,3)==1);
+        check(CuePcm.completedCopies(2205+gap+2204,2205,3)==1);
+        check(CuePcm.completedCopies(repeated.length,2205,3)==3);
+        check(CuePcm.completedCopies(-1,2205,3)==-1);
         System.out.println("CuePcm checks passed");
     }
 }

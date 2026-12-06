@@ -157,10 +157,71 @@
   }
   ctx.stroke();
  }
- function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai}){
+ // Display-only overlay. Long runs at the recorder's digital floor may be
+ // microphone contention; don't infer an interruption from ordinary quiet.
+ let gapCache=null;
+ function gapsFor(levels,pks,shortLevels,local){
+  if(gapCache?.levels===levels&&gapCache.pks===pks&&gapCache.shortLevels===shortLevels&&gapCache.local===local)return gapCache;
+  const mask=new Uint8Array(levels.length),ranges=[];
+  const floor=i=>local&&levels[i]===-96&&pks[i]===-96&&shortLevels[i]===-96;
+  for(let i=0;i<levels.length;){
+   if(floor(i)){
+    let end=i+1;while(end<levels.length&&floor(end))end++;
+    if(end-i>=5)mask.fill(1,i,end);
+    i=end;
+   }else{if(!Number.isFinite(levels[i])&&!Number.isFinite(shortLevels[i]))mask[i]=1;i++;}
+  }
+  const sums=new Float64Array(levels.length+1),counts=new Uint32Array(levels.length+1);
+  for(let i=0;i<levels.length;i++){
+   const valid=!mask[i]&&Number.isFinite(levels[i]);
+   sums[i+1]=sums[i]+(valid?levels[i]:0);counts[i+1]=counts[i]+(valid?1:0);
+  }
+  for(let i=0;i<mask.length;){
+   if(!mask[i]){i++;continue;}
+   let end=i+1;while(end<mask.length&&mask[end])end++;
+   const a=Math.max(0,i-30),b=Math.min(mask.length,end+30),n=counts[b]-counts[a];
+   const count=counts[mask.length];
+   ranges.push({start:i,end,average:n?(sums[b]-sums[a])/n:count?sums[mask.length]/count:null});
+   i=end;
+  }
+  return gapCache={levels,pks,shortLevels,local,mask,ranges};
+ }
+ const recordingGaps=()=>gapsFor(rms(),peaks(),shortRms(),result?.captured_in_app===true);
+ let terminalEvents=null,finishedCopies=new Map();
+ function actualCopies(event){
+  const events=result?.feedback_events;
+  if(terminalEvents!==events){
+   terminalEvents=events;finishedCopies=new Map();
+   for(const e of events||[]){
+    if(e.kind!=="execution_completed"&&e.kind!=="execution_failed")continue;
+    const p=e.parameters,id=p?.trial_id;
+    if(!id)continue;
+    const n=p.completed_sound_copies;
+    const legacy=p.direct_repeats;
+    if(Number.isInteger(n)&&n>=0)finishedCopies.set(id,n);
+    else if(p.sound_completed===true&&Number.isInteger(legacy)&&legacy>0)finishedCopies.set(id,legacy);
+   }
+  }
+  if(event.sound_enabled===false)return null;
+  return finishedCopies.get(event.parameters?.trial_id)??"?";
+ }
+ function drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd,xAt,yAt}){
+  ctx.save();ctx.strokeStyle="#e3cb8b";ctx.fillStyle="#e3cb8b";ctx.lineWidth=1.15;
+  ctx.setLineDash([4,3]);
+  for(const gap of gaps.ranges){
+   if(gap.end<=windowStart||gap.start>=windowEnd||gap.average===null)continue;
+   const x1=clamp(xAt(gap.start),left,right),x2=clamp(xAt(gap.end),left,right),y=yAt(gap.average);
+   ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.stroke();
+   if(x2-x1>=70){
+    ctx.textAlign="center";ctx.fillText("无有效录音", (x1+x2)/2,clamp(y-9,top+7,bottom-6));ctx.textAlign="left";
+   }
+  }
+  ctx.restore();
+ }
+ function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai,gaps}){
   const args={left,plotWidth,yAt,start,span,length:levels.length};
-  drawTrend(ctx,{...args,value:i=>levels[i],color:"#658f9b",width:.8});
-  drawTrend(ctx,{...args,value:i=>shortLevels[i],color:"#e8b66f",width:1.15});
+  drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:levels[i],color:"#658f9b",width:.8});
+  drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:shortLevels[i],color:"#e8b66f",width:1.15});
  }
  window.BodyTraceLiveEnvelope=function(canvas,rows,threshold,seconds=60){
   const ctx=canvas.getContext("2d");if(!ctx)return;
@@ -234,7 +295,7 @@
   }
   context.setTransform(dpr,0,0,dpr,0,0);
   const ctx=context,{left,right,top,bottom,plotWidth}=plotSize();
-  const plotHeight=bottom-top,levels=rms(),pks=peaks(),shortLevels=shortRms();
+  const plotHeight=bottom-top,levels=rms(),pks=peaks(),shortLevels=shortRms(),gaps=recordingGaps();
   ctx.fillStyle=COLORS.background;ctx.fillRect(0,0,width,height);
   const yAt=db=>clamp(top+
    (axisMax-(Number(db)-backgroundDb))/(axisMax-axisMin)*plotHeight,top,bottom);
@@ -262,13 +323,26 @@
       if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
       // Read only the full second before the trigger, not the cue itself.
       const raw=shortLevels[Math.floor(t)-1];
-      const db=typeof raw==="number"&&Number.isFinite(raw)?raw-backgroundDb:null;
+      const db=!gaps.mask[Math.floor(t)-1]&&Number.isFinite(raw)?raw-backgroundDb:null;
       const key=Math.round((xAt(t)-left)/5);
       const old=bars.get(key);
       if(!old||(db??-Infinity)>(old.db??-Infinity))bars.set(key,{db,event});
      }
-     for(const [key,{db,event}] of bars){
+     let labelRight=left;
+     for(const [key,{db,event}] of [...bars].sort(([a],[b])=>a-b)){
       const x=clamp(left+key*5,left+3,right-3);
+      const count=index===0?event.planned_sound_copies:actualCopies(event);
+      if(count!==null&&count!==undefined){
+       const label=count==="?"?"?":"×"+count;
+       ctx.font="bold 9px system-ui,sans-serif";
+       const w=ctx.measureText(label).width,tx=clamp(x-w/2,left,right-w);
+       // At full-night zoom stay readable; zooming in reveals adjacent labels.
+       if(tx>=labelRight&&tx+w<=right){
+        ctx.fillStyle=index===0?"#78e6c5":"#ffe0a0";
+        ctx.fillText(label,tx,lane.bottom-30);
+        labelRight=tx+w+3;
+       }
+      }
       const colors=index===0?["#42d9ad"]:[
        ...((event.sound_enabled??event.sound??true)?["#f9c768"]:[]),...(event.vibration?["#c6a0ff"]:[])];
       for(let i=0;i<colors.length;i++){
@@ -313,7 +387,9 @@
    ctx.fillText((delta>0?"+":"")+delta,4,y);
   }
   const threshold=Number(result.threshold_dbfs);
-  drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode()});
+  const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.some(g=>g.average!==null);
+  drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode(),gaps});
+  drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
   for(const event of events()){
@@ -322,7 +398,7 @@
    const x=xAt((a+b)/2),key=Math.round(x/5);
    let level=-96;
    for(let i=Math.max(0,Math.floor(a));i<Math.min(total(),Math.ceil(b));i++){
-    const v=shortLevels[i];if(v!=null&&Number.isFinite(Number(v)))level=Math.max(level,Number(v));
+    const v=shortLevels[i];if(!gaps.mask[i]&&v!=null&&Number.isFinite(Number(v)))level=Math.max(level,Number(v));
    }
    const old=candidates.get(key);if(!old||level>old.level)candidates.set(key,{x,level});
   }
@@ -465,6 +541,7 @@
    const v=replayValues(replay,cursor);
    $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+(v?" · AI "+v.ai.toFixed(3)+" / "+Number(replay.ai).toFixed(2)+" · 相对 "+v.db.toFixed(1)+" dB · 换算 "+v.combined.toFixed(3)+(v.qualified?" · 达标":" · 未达标"):" · 数据缺失");
   }
+  if(recordingGaps().mask[cursor])$("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · 无有效录音（均线仅作参考）";
   $("sleepPlaySelection").disabled=false;
   $("sleepFocusSelection").disabled=false;
   schedule();
@@ -778,7 +855,7 @@
    0,Math.max(0,total()-span));
   windowSpan=span;schedule();
  },{passive:false});
- window.BodyTraceSleepVisual={
+ window.BodyTraceSleepVisual={cueSoundCopies:actualCopies,
   focus(start,end){
    if(!result)return;
    const mid=(Number(start)+Number(end))/2;

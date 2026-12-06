@@ -44,6 +44,10 @@ final class CuePcm {
         for(int i=0;i<copies;i++)System.arraycopy(source,0,out,i*(source.length+gap),source.length);
         return out;
     }
+    static int completedCopies(int playedFrames,int singleFrames,int planned){
+        if(playedFrames<0||singleFrames<=0||planned<=0)return -1;
+        return Math.min(planned,(playedFrames+RATE/10)/(singleFrames+RATE/10));
+    }
     static short[] render(short[] source,int ms,String rhythm,boolean spoken,int volume){
         if(source.length==0)throw new IllegalArgumentException("empty cue");
         int max=ms==0?MAX:Math.max(1,Math.min(MAX,ms*RATE/1000));
