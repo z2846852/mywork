@@ -17,6 +17,8 @@ import org.json.JSONObject;
 final class PhoneUsageDaily {
     private static final ZoneId TZ=ZoneId.of("Asia/Shanghai");
     private static final int LOOKBACK=7, MAX_EVENTS=160000;
+    private static final long PADDING_MS=6*3600000L, EVENT_GRACE_MS=10*60000L;
+    private static final class DeferredBoundary extends Exception {}
     private final Context context;
     private final SharedPreferences prefs;
 
@@ -42,8 +44,9 @@ final class PhoneUsageDaily {
         long lateStart=day.plusDays(1).atStartOfDay(TZ).toInstant().toEpochMilli();
         PhoneUsageTotals total=new PhoneUsageTotals(start,end,lateStart);
         // Boundary context lets the same observed interval split cleanly at midnight.
-        long padding=6*3600000L;
-        UsageEvents records=manager.queryEvents(start-padding,Math.min(System.currentTimeMillis(),end+padding));
+        long now=System.currentTimeMillis();
+        if(now<end+EVENT_GRACE_MS)throw new DeferredBoundary();
+        UsageEvents records=manager.queryEvents(start-PADDING_MS,Math.min(now,end+PADDING_MS+1));
         if(records==null)return null;
         UsageEvents.Event event=new UsageEvents.Event();
         int read=0;
@@ -53,7 +56,8 @@ final class PhoneUsageDaily {
             if(t==1||t==2||t==15||t==16||t==17||t==18||t==26||t==27)
                 total.accept(event.getTimeStamp(),t,event.getPackageName());
         }
-        if(total.first<0)return null;
+        if(read<=MAX_EVENTS&&total.awaitsBoundary(now,PADDING_MS))throw new DeferredBoundary();
+        if(total.first<0&&total.screen==0)return null;
         ArrayList<Map.Entry<String,Long>> sorted=new ArrayList<>(total.apps.entrySet());
         sorted.sort((a,b)->{int n=Long.compare(b.getValue(),a.getValue());return n!=0?n:a.getKey().compareTo(b.getKey());});
         JSONArray apps=new JSONArray();
@@ -65,6 +69,7 @@ final class PhoneUsageDaily {
         }
         return new JSONObject().put("schema_version",1).put("date",day.toString()).put("timezone",TZ.getId())
             .put("day_cutoff_hour",cutoff).put("device",device).put("coverage","observed_events_only").put("truncated",read>MAX_EVENTS)
+            .put("boundary_unresolved",total.hasUnclosedBoundary())
             .put("screen_seconds",total.screen/1000).put("screen_after_midnight_seconds",total.lateScreen/1000)
             .put("app_columns",new JSONArray().put("package").put("foreground_seconds").put("foreground_after_midnight_seconds"))
             .put("apps",apps);
@@ -87,6 +92,7 @@ final class PhoneUsageDaily {
         }
         int cutoff=cutoff();
         LocalDate today=java.time.ZonedDateTime.now(TZ).minusHours(cutoff).toLocalDate();
+        boolean deferred=false;
         String scanKey="scan_date_"+cutoff;
         String lastChecked=prefs.getString(scanKey,"");
         if(!today.toString().equals(lastChecked)){
@@ -96,10 +102,13 @@ final class PhoneUsageDaily {
                 LocalDate day=today.minusDays(i);
                 String d=cutoff+"_"+day;
                 if(prefs.getBoolean("sent_"+d,false)||prefs.contains("pending_"+d))continue;
-                JSONObject report=scan(day,device,cutoff);
-                if(report!=null)pending.putString("pending_"+d,report.toString());
+                try{
+                    JSONObject report=scan(day,device,cutoff);
+                    if(report!=null)pending.putString("pending_"+d,report.toString());
+                }catch(DeferredBoundary e){deferred=true;}
             }
-            if(!pending.putString(scanKey,today.toString()).commit())throw new IllegalStateException("手机报告保存失败");
+            if(!deferred)pending.putString(scanKey,today.toString());
+            if(!pending.commit())throw new IllegalStateException("手机报告保存失败");
         }
         ArrayList<String> keys=new ArrayList<>();
         for(String key:prefs.getAll().keySet())if(key.startsWith("pending_"))keys.add(key);

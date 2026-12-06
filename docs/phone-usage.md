@@ -6,3 +6,5 @@ My Work 的手机用量日报独立于录音；需要 Android「使用情况访�
 - `data/phone-usage/YYYY-MM-DD/<device>-<hour>.json`：一机一日一口径一份。改分界后会重新汇总近期系统可读日期；画趋势图时只取一个设备和一个分界，不把不同口径叠加。
 - `screen_seconds` 独立统计亮屏；`apps` 是观察到的主要前台 App 时长，列为 `[package, foreground_seconds, foreground_after_midnight_seconds]`。例如抖音 `com.ss.android.ugc.aweme`，小红书 `com.xingin.xhs`。次日午夜到分界的时长是总时长的子集，不另相加；00:00 分界时这一子集为空。
 - 锁屏不算进 App，后台播放不当作前台使用；分屏采用最近进入前台的 App，和系统「数字健康」不保证完全一致。缺失日期不是零，已观察日期也可能仅部分覆盖；`truncated` 表示触及扫描上限。不上报事件明细、内容或音频；上传前校验目标仓库 ID 和私有属性。
+
+- 到分界后至少等十分钟再封存。若仍只看到亮屏而没看到分界后的事件，先等下一次扫描；最多读取分界后六小时的事件。超过范围仍缺少结束证据则不猜测，标记 `boundary_unresolved`。已上传的旧日报不自动改写。

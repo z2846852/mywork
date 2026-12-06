@@ -14,6 +14,10 @@ final class PhoneUsageTotals {
     private boolean interactive, locked;
     private String app;
     PhoneUsageTotals(long start,long end,long lateStart){this.start=start;this.end=end;this.lateStart=lateStart;}
+    boolean awaitsBoundary(long now,long maxWaitMs){
+        return interactive && previous>=0 && previous<end && now<end+maxWaitMs;
+    }
+    boolean hasUnclosedBoundary(){return interactive && previous>=0 && previous<end;}
     void accept(long ts,int type,String pkg){
         if(previous>ts)return;
         if(ts>=start&&ts<end){if(first<0)first=ts;last=ts;}

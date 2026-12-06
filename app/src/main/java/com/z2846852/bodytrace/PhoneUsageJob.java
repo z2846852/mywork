@@ -16,9 +16,10 @@ public final class PhoneUsageJob extends JobService {
         JobScheduler scheduler=context.getSystemService(JobScheduler.class);
         if(scheduler==null)return;
         if(!new PhoneUsageDaily(context).enabled()){scheduler.cancel(ID);return;}
-        if(scheduler.getPendingJob(ID)!=null)return;
+        JobInfo existing=scheduler.getPendingJob(ID);
+        if(existing!=null&&existing.getIntervalMillis()==6*HOUR)return;
         scheduler.schedule(new JobInfo.Builder(ID,new ComponentName(context,PhoneUsageJob.class))
-            .setPeriodic(24*HOUR,4*HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPeriodic(6*HOUR,HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true).build());
     }
     @Override public boolean onStartJob(JobParameters job){
