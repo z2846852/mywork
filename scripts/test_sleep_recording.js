@@ -39,29 +39,31 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  doc.getElementById("sleepShowReplayMarkers").checked=true;
  window.BodyTraceSleepVisual.setReplayPreview("synthetic",
   {ai:.60,rise:5,limits,markers:[{second:3596,planned_sound_copies:4}]});
- const render=()=>{paths.length=0;dots.length=0;labels.length=0;while(frames.length)frames.shift()();};
+ const render=()=>{paths.length=0;dots.length=0;labels.length=0;bars.length=0;while(frames.length)frames.shift()();};
  const points=color=>paths.find(p=>p.color===color).points;
 
  render();
  const plan=labels.find(l=>l.label==="×4"),actual=labels.find(l=>l.label==="×2");
  assert.ok(plan&&actual&&plan.y<actual.y,"Simulated planned and confirmed actual repeats occupy separate lanes");
  const overview=points("#e8b66f");
- assert.ok(overview.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
+ const center=paths.filter(p=>p.color==="#e8b66f")[1].points;
+ assert.ok(center.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
  assert.ok(overview.length<400,"Whole-night drawing must still downsample");
 
- assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"284px");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"308px");
  assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
  doc.getElementById("sleepReplayView").value="all";
  window.BodyTraceSleepVisual.refreshFilters();render();
- assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"380px");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"404px");
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
  const fullWave=points("#e8b66f");
  const lowY=Math.max(...fullWave.map(p=>p[2])),highY=Math.min(...fullWave.map(p=>p[2]));
  const [previewBar,soundBar,vibrationBar]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>bars.find(p=>p.color===c));
  assert.equal(previewBar.x+previewBar.w/2,soundBar.x+soundBar.w,"Simulated and actual bars must align");
  assert.equal(soundBar.x+soundBar.w,vibrationBar.x,"The two real channels share one trigger position");
- assert.equal(previewBar.h,soundBar.h,"Both rows share the same loudness scale");
- assert.ok(Math.abs(previewBar.h-8.4)<.0001,"Height uses the pre-trigger second: 12 dB above background");
+ assert.equal(previewBar.h,2*soundBar.h,"Both rows share the same playback-count scale");
+ assert.equal(previewBar.h,23,"Four planned copies fill the common count scale");
+ assert.match(doc.getElementById("sleepReplaySummary").textContent,/模拟 1次\/4遍 · 实际 1次\/2遍/);
  assert.ok(previewBar.y+previewBar.h<soundBar.y,"Simulation occupies a separate row above actual");
  window.BodyTraceSleepVisual.focusFeedback(3596);render();
  const detail=points("#e8b66f");
@@ -81,13 +83,14 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(guide[0][2],guide[1][2],"Gap guide is one flat averaged line");
  assert.equal(guide.length,2,"Do not mistake real quiet or AI-only gaps for a capture gap");
  assert.equal(gapRms[30],-96,"Display substitution must not write back to recorded levels");
+ assert.ok(bars.some(b=>b.color==="rgba(155,170,180,.20)"),"Gap has a distinct shaded background");
  window.BodyTraceSleepVisual.focusFeedback(50);render();
  assert.match(doc.getElementById("sleepWaveSelection").textContent,/无有效录音/);
  window.bodyTraceReceive({type:"sleep_analysis",id:"entire-gap",captured_in_app:true,background_dbfs:-42,
   threshold_dbfs:-37,detection_mode:"level",levels_dbfs:Array(20).fill(-96),
   peak_levels_dbfs:Array(20).fill(-96),short_levels_dbfs:Array(20).fill(-96),events:[]});
  render();
- assert.equal(doc.getElementById("sleepGapLegend").hidden,true,"Don't invent an average if all audio is missing");
+ assert.equal(doc.getElementById("sleepGapLegend").hidden,false,"Missing audio must remain explicitly visible");
  assert.ok(!paths.some(p=>p.color==="#e3cb8b"),"No faux line when there is no valid audio");
 }
 
@@ -284,4 +287,17 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   assert.deepEqual(simulation.at(-1).scores,[.02,.88],"Refresh reuses saved scores rather than opening audio");
   assert.equal(calls.decode.length,2,"Refreshing replay never schedules an audio decode");
   console.log("Sleep UX tests passed: live cache, manual recovery, and automatic import analysis.");
+}
+
+// Background estimator is tested directly from the production function.
+{
+ const source=sleepJS.slice(sleepJS.indexOf("function estimateNoiseFloor("),sleepJS.indexOf("function noiseFloor()"));
+ const estimate=vm.runInNewContext(source+"\n estimateNoiseFloor");
+ const levels=[...Array(100).fill(-96),null,-46,-44,-42,-40,-38];
+ const peaks=levels.map(v=>v===-96?-96:v===null?null:v+4);
+ assert.equal(estimate(levels,peaks,levels,true),-46);
+ assert.equal(estimate([null,null]),null);
+ assert.equal(estimate([-90,-89,-88]),-90);
+ assert.equal(estimate(Array(10).fill(-96),Array(10).fill(-96),Array(10).fill(-96),true),null);
+ assert.equal(estimate(Array(10).fill(-96),Array(10).fill(-96),Array(10).fill(-96),false),-96);
 }

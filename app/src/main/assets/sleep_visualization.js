@@ -19,7 +19,7 @@
  let replayPreview=null;
  const activeReplay=()=>replayPreview&&result?.id===replayPreview.id&&$("sleepShowReplayMarkers")?.checked?replayPreview:null;
  const replayView=()=>$("sleepReplayView")?.value||"compare";
- const replayExtra=()=>!activeReplay()?0:replayView()==="compare"?76:replayView()==="trend"?94:172;
+ const replayExtra=()=>!activeReplay()?0:replayView()==="compare"?100:replayView()==="trend"?94:196;
  function setReplayPreview(id,data){
   replayPreview=data?{id,...data}:null;
   if(cursor>=0&&result?.id===id)showCursor(cursor);
@@ -31,23 +31,24 @@
  const axisById=new Map();
  let axisMin=-10,axisMax=25,backgroundDb=-40;
  function quantile(values,p){
-  const list=values.map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
+  const list=values.filter(Number.isFinite).sort((a,b)=>a-b);
   return list.length?list[Math.floor((list.length-1)*p)]:null;
  }
  function initializeAxis(evt){
   const saved=axisById.get(evt.id);
-  backgroundDb=Number.isFinite(Number(evt.background_dbfs))?
-   Number(evt.background_dbfs):-40;
+  backgroundDb=Number.isFinite(evt.background_dbfs)?evt.background_dbfs:0;
   if(saved){axisMin=saved.low;axisMax=saved.high;return;}
   // Keep the default lower edge at -5 dB relative to background.
   // Long near-silent stretches (e.g. a microphone unavailable while a novel
   // is playing) must not make the whole-night waveform waste half its height.
   // The upper edge stays adaptive; two-finger vertical gestures can override.
   // Short RMS, not raw PCM peaks, avoids inflation by transient outliers.
-  const p995=quantile(evt.short_levels_dbfs||evt.levels_dbfs,.995);
+  const levels=evt.levels_dbfs,short=Array.isArray(evt.short_levels_dbfs)&&evt.short_levels_dbfs.length===levels.length?evt.short_levels_dbfs:levels;
+  const gaps=gapsFor(levels,evt.peak_levels_dbfs||[],short,evt.captured_in_app===true);
+  const p995=quantile(short.filter((n,i)=>!gaps.mask[i]),.995);
   const upper=Math.max(8,(p995??backgroundDb+12)-backgroundDb);
-  axisMin=-5;
-  axisMax=Math.ceil((upper+2)/5)*5;
+  axisMin=Number.isFinite(evt.background_dbfs)?-5:-100;
+  axisMax=Number.isFinite(evt.background_dbfs)?Math.ceil((upper+2)/5)*5:0;
   if(axisMax-axisMin<12)axisMax=axisMin+12;
   axisById.set(evt.id,{low:axisMin,high:axisMax});
  }
@@ -206,19 +207,46 @@
   return finishedCopies.get(event.parameters?.trial_id)??"?";
  }
  function drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd,xAt,yAt}){
-  ctx.save();ctx.strokeStyle="#e3cb8b";ctx.fillStyle="#e3cb8b";ctx.lineWidth=1.15;
-  ctx.setLineDash([4,3]);
+  ctx.save();
   for(const gap of gaps.ranges){
-   if(gap.end<=windowStart||gap.start>=windowEnd||gap.average===null)continue;
-   const x1=clamp(xAt(gap.start),left,right),x2=clamp(xAt(gap.end),left,right),y=yAt(gap.average);
-   ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.stroke();
-   if(x2-x1>=70){
-    ctx.textAlign="center";ctx.fillText("无有效录音", (x1+x2)/2,clamp(y-9,top+7,bottom-6));ctx.textAlign="left";
+   if(gap.end<=windowStart||gap.start>=windowEnd)continue;
+   const x1=clamp(xAt(gap.start),left,right),x2=clamp(xAt(gap.end),left,right);
+   ctx.fillStyle="rgba(155,170,180,.20)";ctx.fillRect(x1,top,Math.max(1,x2-x1),bottom-top);
+   if(gap.average!==null){
+    const y=yAt(gap.average);
+    ctx.strokeStyle="#e3cb8b";ctx.lineWidth=1.15;ctx.setLineDash([4,3]);
+    ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.stroke();ctx.setLineDash([]);
+   }
+   if(x2-x1>=48){
+    ctx.fillStyle=COLORS.text;ctx.textAlign="center";ctx.textBaseline="top";
+    ctx.fillText("无有效录音",(x1+x2)/2,top+5);
    }
   }
   ctx.restore();
  }
+ function drawOverview(ctx,{left,plotWidth,yAt,start,span,levels,shortLevels,gaps}){
+  const from=Math.max(0,Math.floor(start)),to=Math.min(levels.length,Math.ceil(start+span));
+  const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/3))));
+  const segments=[];let segment=[];
+  for(let a=from;a<to;a+=stride){
+   let lo=Infinity,hi=-Infinity,sum=0,n=0,first=0,last=0;
+   const flush=()=>{if(n){segment.push({x:left+((first+last+1)/2-start)/span*plotWidth,lo,hi,mean:sum/n});}lo=Infinity;hi=-Infinity;sum=0;n=0;};
+   for(let i=a;i<Math.min(to,a+stride);i++){
+    const r=levels[i],s=shortLevels[i];
+    if(gaps?.mask[i]||!Number.isFinite(r)||!Number.isFinite(s)){flush();if(segment.length)segments.push(segment);segment=[];continue;}
+    if(!n)first=i;last=i;n++;sum+=r;lo=Math.min(lo,r,s);hi=Math.max(hi,r,s);
+   }
+   flush();
+  }
+  if(segment.length)segments.push(segment);
+  ctx.save();ctx.strokeStyle="#e8b66f";ctx.globalAlpha=.35;ctx.lineWidth=2;ctx.beginPath();
+  for(const group of segments)for(const p of group){ctx.moveTo(p.x,yAt(p.lo));ctx.lineTo(p.x,yAt(p.hi));}
+  ctx.stroke();ctx.globalAlpha=1;ctx.strokeStyle="#e8b66f";ctx.lineWidth=1.2;ctx.beginPath();
+  for(const group of segments){group.forEach((p,i)=>{if(i)ctx.lineTo(p.x,yAt(p.mean));else ctx.moveTo(p.x,yAt(p.mean));});}
+  ctx.stroke();ctx.restore();
+ }
  function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai,gaps}){
+  if(span>=1800){drawOverview(ctx,{left,plotWidth,yAt,start,span,levels,shortLevels,gaps});return;}
   const args={left,plotWidth,yAt,start,span,length:levels.length};
   drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:levels[i],color:"#658f9b",width:.8});
   drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:shortLevels[i],color:"#e8b66f",width:1.15});
@@ -286,6 +314,7 @@
   canvas.style.height=(208+extra)+"px";
   if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=!replay;
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay||mode==="trend";
+  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!replay||mode==="trend";
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay&&mode!=="trend";
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
@@ -303,7 +332,7 @@
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
   if(replay){
-   const aiTop=mode==="trend"?9:80,aiBottom=mode==="trend"?83:164,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
+   const aiTop=mode==="trend"?9:104,aiBottom=mode==="trend"?83:188,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
    const scores=result.ai_snore_scores||[];
    const get=(i)=>replayValues(replay,i);
@@ -311,51 +340,54 @@
    ctx.font="10px system-ui,sans-serif";
    if(mode!=="trend"){
     const lanes=[{label:"模拟",bottom:34,events:replay.markers||[]},
-     {label:"实际",bottom:70,events:$("sleepShowFeedbackMarkers")?.checked?
-      (result.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({...e,second:Number(e.offset_ms)/1000})):[]}];
-    for(const [index,lane] of lanes.entries()){
-     ctx.fillStyle=COLORS.text;ctx.fillText(lane.label,4,lane.bottom-14);
-     ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;ctx.beginPath();
-     ctx.moveTo(left,lane.bottom);ctx.lineTo(right,lane.bottom);ctx.stroke();
-     const bars=new Map();
-     for(const event of lane.events){
-      const t=Number(event.second);
-      if(!Number.isFinite(t)||t<windowStart||t>windowStart+windowSpan)continue;
-      // Read only the full second before the trigger, not the cue itself.
-      const raw=shortLevels[Math.floor(t)-1];
-      const db=!gaps.mask[Math.floor(t)-1]&&Number.isFinite(raw)?raw-backgroundDb:null;
-      const key=Math.round((xAt(t)-left)/5);
-      const old=bars.get(key);
-      if(!old||(db??-Infinity)>(old.db??-Infinity))bars.set(key,{db,event});
-     }
-     let labelRight=left;
-     for(const [key,{db,event}] of [...bars].sort(([a],[b])=>a-b)){
-      const x=clamp(left+key*5,left+3,right-3);
-      const count=index===0?event.planned_sound_copies:actualCopies(event);
-      if(count!==null&&count!==undefined){
-       const label=count==="?"?"?":"×"+count;
+      {label:"实际",bottom:70,events:$("sleepShowFeedbackMarkers")?.checked?
+       (result.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({...e,second:Number(e.offset_ms)/1000})):[]}];
+     const grouped=lanes.map((lane,index)=>{
+      const bins=new Map();let triggers=0,copies=0,unknown=0;
+      for(const event of lane.events){
+       const t=Number(event.second);
+       if(!Number.isFinite(t)||t<windowStart||t>=windowStart+windowSpan)continue;
+       const key=Math.round((xAt(t)-left)/5);
+       const bin=bins.get(key)||{copies:0,triggers:0,unknown:0,vibration:0,sound:false};
+       const count=index===0?event.planned_sound_copies:actualCopies(event);
+       bin.triggers++;triggers++;
+       if(Number.isInteger(count)&&count>=0){bin.copies+=count;copies+=count;bin.sound=true;}
+       else if(count!==null){bin.unknown++;unknown++;bin.sound=true;}
+       if(event.vibration===true)bin.vibration++;
+       bins.set(key,bin);
+      }
+      return {bins,triggers,copies,unknown};
+     });
+     let maxCopies=1;
+     for(const g of grouped)for(const b of g.bins.values())maxCopies=Math.max(maxCopies,b.copies);
+     for(const [index,lane] of lanes.entries()){
+      const g=grouped[index];
+      ctx.font="10px system-ui,sans-serif";ctx.fillStyle=COLORS.text;ctx.fillText(lane.label,4,lane.bottom-14);
+      ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;ctx.beginPath();
+      ctx.moveTo(left,lane.bottom);ctx.lineTo(right,lane.bottom);ctx.stroke();
+      let labelRight=left;
+      for(const [key,bin] of [...g.bins].sort(([a],[b])=>a-b)){
+       const x=clamp(left+key*5,left+3,right-3),height=bin.copies/maxCopies*23;
+       const color=index===0?"#42d9ad":"#f9c768";
+       ctx.fillStyle=color;ctx.strokeStyle=color;
+       if(bin.sound){
+        if(bin.copies>0)ctx.fillRect(x-2,lane.bottom-height,bin.vibration?2:4,height);
+        else ctx.strokeRect(x-2,lane.bottom-3,bin.vibration?2:4,3);
+       }
+       if(bin.vibration){ctx.fillStyle="#c6a0ff";ctx.fillRect(bin.sound?x:x-1,lane.bottom-4,2,4);}
+       const label=(bin.sound?"×"+bin.copies:"")+(bin.unknown?"?":"")||"振";
        ctx.font="bold 9px system-ui,sans-serif";
        const w=ctx.measureText(label).width,tx=clamp(x-w/2,left,right-w);
-       // At full-night zoom stay readable; zooming in reveals adjacent labels.
-       if(tx>=labelRight&&tx+w<=right){
-        ctx.fillStyle=index===0?"#78e6c5":"#ffe0a0";
-        ctx.fillText(label,tx,lane.bottom-30);
-        labelRight=tx+w+3;
-       }
-      }
-      const colors=index===0?["#42d9ad"]:[
-       ...((event.sound_enabled??event.sound??true)?["#f9c768"]:[]),...(event.vibration?["#c6a0ff"]:[])];
-      for(let i=0;i<colors.length;i++){
-       const w=4/colors.length,bx=x-2+i*w;
-       ctx.fillStyle=colors[i];ctx.strokeStyle=colors[i];ctx.lineWidth=.8;
-       if(db===null){ctx.strokeRect(bx,lane.bottom-3,w,3);continue;}
-       const height=Math.max(1,clamp(db,0,40)*.7);
-       ctx.fillRect(bx,lane.bottom-height,w,height);
+       if(tx>=labelRight&&tx+w<=right){ctx.fillStyle=index===0?"#78e6c5":"#ffe0a0";ctx.fillText(label,tx,lane.bottom-28);labelRight=tx+w+3;}
       }
      }
-    }
-   }
-   if(mode!=="compare"){
+     ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
+     ctx.fillText("本视窗 · 柱高共用 0–"+maxCopies+" 遍",left,79);
+     const summary=grouped.map((g,i)=>(i?"实际 ":"模拟 ")+g.triggers+"次/"+g.copies+"遍"+(g.unknown?"+"+g.unknown+"未确认":"")).join(" · ");
+     const summaryNode=$("sleepReplaySummary");
+     if(summaryNode){summaryNode.hidden=false;summaryNode.textContent=summary;}
+    }else if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=true;
+    if(mode!=="compare"){
    for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
@@ -377,6 +409,9 @@
    }
    ctx.restore();
   }
+  ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
+  ctx.fillText(Number.isFinite(result.background_dbfs)?"相对背景 dB":"原始 dBFS · 背景未知",left,top-7);
+  ctx.font="10px system-ui,sans-serif";
   const axisRange=axisMax-axisMin;
   const step=axisRange>70?20:axisRange>32?10:axisRange>16?5:2;
   for(let delta=Math.ceil(axisMin/step)*step;delta<=axisMax;delta+=step){
@@ -387,7 +422,7 @@
    ctx.fillText((delta>0?"+":"")+delta,4,y);
   }
   const threshold=Number(result.threshold_dbfs);
-  const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.some(g=>g.average!==null);
+  const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.length;
   drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode(),gaps});
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
   // Events are point markers, not filled columns; group only screen collisions.
@@ -396,11 +431,12 @@
    const a=Math.max(windowStart,Number(event.start_sec)),b=Math.min(windowStart+windowSpan,Number(event.end_sec));
    if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;
    const x=xAt((a+b)/2),key=Math.round(x/5);
-   let level=-96;
+   let level=null;
    for(let i=Math.max(0,Math.floor(a));i<Math.min(total(),Math.ceil(b));i++){
-    const v=shortLevels[i];if(!gaps.mask[i]&&v!=null&&Number.isFinite(Number(v)))level=Math.max(level,Number(v));
+    const v=shortLevels[i];if(!gaps.mask[i]&&v!=null&&Number.isFinite(Number(v)))level=level===null?Number(v):Math.max(level,Number(v));
    }
-   const old=candidates.get(key);if(!old||level>old.level)candidates.set(key,{x,level});
+   if(level===null)continue;
+    const old=candidates.get(key);if(!old||level>old.level)candidates.set(key,{x,level});
   }
   ctx.fillStyle=result.detection_mode==="speech"?"#b9a9dd":"#ff6e81";
   for(const {x,level} of candidates.values()){

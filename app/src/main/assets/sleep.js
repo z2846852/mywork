@@ -42,14 +42,22 @@
  function selectedAiActive(){return aiActive()||speechActive();}
  const DEFAULT_ABOVE_BACKGROUND=2.0;
  const clampDb=value=>Math.max(-90,Math.min(-5,Math.round(value*10)/10));
- function estimateNoiseFloor(levels){
+ function estimateNoiseFloor(levels,peaks,shortLevels,local=false){
   if(!Array.isArray(levels))return null;
-  const sorted=levels.map(Number).filter(v=>Number.isFinite(v)&&v<=0&&v>=-96)
-   .sort((a,b)=>a-b);
-  if(!sorted.length)return null;
-  // A robust quiet-background estimate: P20 of measured RMS values.
-  // A simple mean is distorted by alarms and other loud transients.
-  return Math.round(sorted[Math.floor((sorted.length-1)*.20)]*10)/10;
+  const valid=[];
+  const hasChannels=Array.isArray(peaks)&&Array.isArray(shortLevels)&&peaks.length===levels.length&&shortLevels.length===levels.length;
+  const floor=i=>local&&hasChannels&&levels[i]===-96&&peaks[i]===-96&&shortLevels[i]===-96;
+  for(let i=0;i<levels.length;){
+   if(floor(i)){
+    let end=i+1;while(end<levels.length&&floor(end))end++;
+    if(end-i>=5){i=end;continue;}
+   }
+   const value=levels[i++];
+   if(typeof value==="number"&&Number.isFinite(value)&&value>=-96&&value<=0)valid.push(value);
+  }
+  valid.sort((a,b)=>a-b);
+  if(!valid.length)return null;
+  return Math.round(valid[Math.floor((valid.length-1)*.20)]*10)/10;
  }
  function noiseFloor(){
   return noiseBySession.get(selectedId)??null;
@@ -1251,12 +1259,12 @@
    $("sleepSnoreThreshold").value=knownScore.toFixed(2);
    $("sleepSnoreThresholdText").textContent=knownScore.toFixed(2);
    if(!noiseBySession.has(selectedId)){
-    const floor=estimateNoiseFloor(evt.levels_dbfs);
+    const floor=estimateNoiseFloor(evt.levels_dbfs,evt.peak_levels_dbfs,evt.short_levels_dbfs,evt.captured_in_app===true);
     if(floor!==null)noiseBySession.set(selectedId,floor);
    }
    const known=thresholdBySession.get(selectedId);
    setThreshold(known??((noiseFloor()??-42)+DEFAULT_ABOVE_BACKGROUND),false);
-   analysis.background_dbfs=noiseFloor()??-40;
+   analysis.background_dbfs=noiseFloor();
    applyLiveFilters(false);
    render();
    // Only imports may upgrade a legacy RMS-only cache automatically.

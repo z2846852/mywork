@@ -722,8 +722,9 @@ body.overview-muscle-open{overflow:hidden}
    </div>
    <div class="sleep-chart-heading">
     <button type="button" id="sleepReplayLoad" class="secondary mini" hidden>用当前设置重算模拟</button>
-    <label id="sleepReplayViewWrap" hidden>视图 <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
+    <label id="sleepReplayViewWrap" hidden><span>视图</span> <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
    </div>
+   <p id="sleepReplaySummary" class="sub sleep-replay-summary" hidden></p>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
@@ -734,12 +735,12 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <div class="sleep-feedback-timeline-legend">
      <span class="level">━ 短时响度</span><span class="candidate">● AI 候选</span>
-     <span id="sleepGapLegend" hidden style="color:#e3cb8b">┄ 缺口参考均线</span>
+     <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
      <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>两排柱共用 0–40 dB 刻度；× 是计划或实播遍数，? 是实播未确认。模拟沿用历史声音，不预测你会不会醒。放大可看挤在一起的标记。红点越高，候选声音越响。淡黄虚线用附近有效录音的平均响度标出缺口，不是实测数据。</p>
+     <p>两排柱共用播放遍数刻度，邻近事件按时间槽合计，不丢弃触发；? 是遍数未确认，紫色短标表示振动而非播放遍数。模拟沿用历史声音，不预测反馈效果。整晚范围带保留响度极值，中心线为有效 RMS 的分桶平均；放大查看原始秒级曲线。红点为声音候选。灰色为无有效录音或疑似数字静音缺口，淡黄虚线仅是附近有效数据的参考平均，并非实测。纵轴相对有效 RMS 的 P20 背景，背景未知时显示原始 dBFS。</p>
      <div class="sleep-feedback-timeline-legend">
       <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
