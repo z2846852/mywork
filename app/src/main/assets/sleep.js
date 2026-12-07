@@ -612,7 +612,9 @@
  let replayResult=null,replaySession="",replayTimer=0,replayLimit=60;
  const replayIds=["sleepReplayWindow","sleepReplayCount","sleepReplayAI","sleepReplayRise","sleepReplayRepeat"];
  function replayParams(){
-  const n=replayIds.map(id=>Number($(id).value));
+  const raw=replayIds.map(id=>String($(id).value).trim());
+  if(raw.some(v=>!v))return null;
+  const n=raw.map(Number);
   if(n.some(v=>!Number.isFinite(v))||n[0]<5||n[0]>120||n[1]<1||n[1]>Math.min(30,n[0])||n[2]<.01||n[2]>.8||n[3]<0||n[3]>30||n[4]<15||n[4]>300)return null;
   return {window:n[0],count:n[1],ai:n[2],rise:n[3],repeat:n[4]};
  }
@@ -627,23 +629,29 @@
    ["window","count","ai","rise","repeat"].forEach((k,i)=>{if(Number.isFinite(saved[k]))$(replayIds[i]).value=String(saved[k]);});
   }catch(_){}
  }
+ function setReplayIssue(message){
+  const summary=$("sleepReplayStatus");
+  summary.hidden=false;summary.textContent="模拟："+message;
+  $("sleepReplayList").replaceChildren();
+  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{status:"unavailable",message});
+ }
  function renderReplay(){
   const panel=$("sleepReplayPanel"),valid=analysis?.id===selectedId&&aiAvailable()&&Array.isArray(analysis.short_levels_dbfs)&&analysis.short_levels_dbfs.length===analysis.levels_dbfs.length;
   panel.hidden=!valid;$("sleepReplayControls").hidden=!valid;$("sleepReplayLoad").hidden=!valid;
   if(!valid){window.BodyTraceSleepVisual?.setReplayPreview?.("",null);return;}
   if(replaySession!==selectedId){replaySession=selectedId;replayResult=null;replayLimit=60;loadReplaySettings();}
   const p=replayParams();
-  if(!p){$("sleepReplaySummary").textContent="参数超出范围";window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,null);return;}
-  if(!bridge()?.sleepReplayPreview){$("sleepReplaySummary").textContent="请更新完整 APK";return;}
+  if(!p){setReplayIssue("参数超出范围");return;}
+  if(!bridge()?.sleepReplayPreview){setReplayIssue("需更新 APK");return;}
   const key=selectedId+JSON.stringify(p);
   if(replayResult?.key!==key||replayResult.source!==analysis.ai_snore_scores){
    try{const result=JSON.parse(bridge().sleepReplayPreview(JSON.stringify({...p,scores:analysis.ai_snore_scores,rms:analysis.levels_dbfs,shortRms:analysis.short_levels_dbfs})));
-    if(result.error)throw Error(result.error);replayResult={...result,key,source:analysis.ai_snore_scores};replayLimit=60;
-   }catch(e){$("sleepReplaySummary").textContent=e.message;window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:[],ai:p.ai,rise:p.rise});return;}
+    if(result.error||!Array.isArray(result.markers)||!Array.isArray(result.hits))throw Error("模拟结果不完整");replayResult={...result,key,source:analysis.ai_snore_scores};replayLimit=60;
+   }catch(e){setReplayIssue("重算失败，请重试");return;}
   }
   const actual=(analysis.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({second:Number(e.offset_ms)/1000,actual:true,event:e})).filter(e=>Number.isFinite(e.second));
   const simulated=replayResult.markers.map(e=>({...e,actual:false}));
-  $("sleepReplaySummary").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次";
+  $("sleepReplayStatus").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次";
   const list=$("sleepReplayList");list.replaceChildren();
   const items=[...actual,...simulated].sort((x,y)=>x.second-y.second);
   for(const m of items.slice(0,replayLimit)){
@@ -666,7 +674,7 @@
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;
   renderReplay();
-  panel.hidden=!valid;$("sleepFeedbackTimelineLegend").hidden=!valid||!analysis?.feedback_events?.length;
+  panel.hidden=!valid;$("sleepFeedbackTimelineLegend").hidden=!valid;
   root.replaceChildren();if(!valid)return;
   const items=Array.isArray(analysis.feedback_events)?analysis.feedback_events:[];
   const cues=items.filter(e=>e.kind==="cue"),sounds=cues.filter(e=>e.sound_enabled??!e.vibration),vibrations=cues.filter(e=>e.vibration);

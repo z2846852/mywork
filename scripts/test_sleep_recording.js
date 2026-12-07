@@ -6,7 +6,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
 // Verify the same canvas renderer in compact and detailed modes.
 {
- const paths=[],dots=[],bars=[],labels=[],nodes=new Map();
+ const paths=[],dots=[],bars=[],labels=[],nodes=new Map(),handlers=new Map();
  const noop=()=>{};
  let pathPoints=[];
  const ctx={
@@ -20,8 +20,8 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   save:noop,restore:noop,rect:noop,clip:noop,fill:noop
  };
  const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
-  getBoundingClientRect:()=>({width:320}),append:noop,replaceChildren:noop,
-  setAttribute:noop,addEventListener:noop});
+  getBoundingClientRect:()=>({width:320,left:0,top:0}),append:noop,replaceChildren:noop,
+  setAttribute:noop,addEventListener:(name,fn)=>handlers.set(name,fn)});
  const doc={createElement:node,querySelectorAll:()=>[],getElementById(id){
   if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);
  }};
@@ -50,11 +50,11 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.ok(center.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
  assert.ok(overview.length<400,"Whole-night drawing must still downsample");
 
- assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"308px");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"354px");
  assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
  doc.getElementById("sleepReplayView").value="all";
  window.BodyTraceSleepVisual.refreshFilters();render();
- assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"404px");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"450px");
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
  const fullWave=points("#e8b66f");
  const lowY=Math.max(...fullWave.map(p=>p[2])),highY=Math.min(...fullWave.map(p=>p[2]));
@@ -65,12 +65,25 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(previewBar.h,23,"Four planned copies fill the common count scale");
  assert.match(doc.getElementById("sleepReplaySummary").textContent,/模拟 1次\/4遍 · 实际 1次\/2遍/);
  assert.ok(previewBar.y+previewBar.h<soundBar.y,"Simulation occupies a separate row above actual");
+ assert.ok(bars.some(b=>b.color.startsWith("rgba(247,130,157,")),"Whole-night density highlights detected snore seconds");
+ const densityBefore=bars.filter(b=>b.color.startsWith("rgba(247,130,157,")).map(b=>[b.x,b.w,b.color]);
+ window.BodyTraceSleepVisual.setReplayPreview("synthetic",{status:"unavailable",message:"参数超出范围"});render();
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"450px","Editing an invalid value never collapses the comparison view");
+ assert.equal(doc.getElementById("sleepReplayViewWrap").hidden,false);
+ assert.equal(doc.getElementById("sleepReplayView").value,"all");
+ assert.match(doc.getElementById("sleepReplaySummary").textContent,/模拟 参数超出范围 · 实际 1次\/2遍/);
+ assert.deepEqual(bars.filter(b=>b.color.startsWith("rgba(247,130,157,")).map(b=>[b.x,b.w,b.color]),densityBefore,"Invalid simulation does not change recorded density");
+ window.BodyTraceSleepVisual.setReplayPreview("synthetic",{ai:.72,rise:5,limits,markers:[]});render();
+ assert.match(doc.getElementById("sleepReplaySummary").textContent,/模拟 0次\/0遍 · 实际 1次\/2遍/,"A valid zero-trigger result isn't an error");
+ assert.deepEqual(bars.filter(b=>b.color.startsWith("rgba(247,130,157,")).map(b=>[b.x,b.w,b.color]),densityBefore,"Changing simulation threshold does not change recorded density");
+ window.BodyTraceSleepVisual.setReplayPreview("synthetic",{ai:.60,rise:5,limits,markers:[{second:3596,planned_sound_copies:4}]});render();
  window.BodyTraceSleepVisual.focusFeedback(3596);render();
  const detail=points("#e8b66f");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
+ assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
  assert.equal(detail.length,59,"One-minute zoom draws every valid second");
- assert.equal(highY,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
- assert.equal(lowY,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
+ assert.equal(highY-46,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
+ assert.equal(lowY-46,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
  assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
  const gapRms=Array(120).fill(-42),gapPeak=Array(120).fill(-34);
  const gapShort=Array(120).fill(-36);
@@ -92,6 +105,18 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  render();
  assert.equal(doc.getElementById("sleepGapLegend").hidden,false,"Missing audio must remain explicitly visible");
  assert.ok(!paths.some(p=>p.color==="#e3cb8b"),"No faux line when there is no valid audio");
+ window.bodyTraceReceive({type:"sleep_analysis",id:"density-click",background_dbfs:-44,
+  threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
+  levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[]});
+ render();
+ const densityLabel=labels.find(l=>l.label.startsWith("鼾声密度"));
+ assert.ok(densityLabel);
+ const mouse={clientX:175,clientY:densityLabel.y+13,pointerId:1,pointerType:"mouse"};
+ handlers.get("pointerdown")(mouse);handlers.get("pointerup")(mouse);render();
+ assert.equal(window.BodyTraceSleepVisual.state().span,600,"Touching the density lane opens ten-minute detail");
+ assert.equal(window.BodyTraceSleepVisual.state().cursor,3600);
+ assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
+
 }
 
 // Sleep UX regression: an imported document is analyzed once, stale status

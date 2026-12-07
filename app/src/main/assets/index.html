@@ -734,13 +734,14 @@ body.overview-muscle-open{overflow:hidden}
      <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
     </div>
     <div class="sleep-feedback-timeline-legend">
-     <span class="level">━ 短时响度</span><span class="candidate">● AI 候选</span>
+     <span class="level">━ 短时响度</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
+     <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度 · 灰色为缺测</span>
      <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
      <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>两排柱共用播放遍数刻度，邻近事件按时间槽合计，不丢弃触发；? 是遍数未确认，紫色短标表示振动而非播放遍数。模拟沿用历史声音，不预测反馈效果。整晚范围带保留响度极值，中心线为有效 RMS 的分桶平均；放大查看原始秒级曲线。红点为声音候选。灰色为无有效录音或疑似数字静音缺口，淡黄虚线仅是附近有效数据的参考平均，并非实测。纵轴相对有效 RMS 的 P20 背景，背景未知时显示原始 dBFS。</p>
+     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。灰色是缺测，黄虚线仅为参考均线。</p>
      <div class="sleep-feedback-timeline-legend">
       <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
@@ -805,7 +806,7 @@ body.overview-muscle-open{overflow:hidden}
      <label>提醒间隔（秒）<input id="sleepReplayRepeat" type="number" min="15" max="300" value="60"></label>
     </div>
     <div class="actions"><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
-    <p class="sub" id="sleepReplaySummary"></p>
+    <p class="sub" id="sleepReplayStatus" role="status"></p>
     <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示模拟对照</label>
    </details>
    <div class="sleep-transport">

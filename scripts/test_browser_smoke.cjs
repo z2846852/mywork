@@ -166,6 +166,38 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
    assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
   });
+  await run("sleep-replay-keeps-chart",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const native=window.BodyTraceNative;
+    native.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:.60,rise:6,repeat:60});
+    native.sleepReplayPreview=raw=>JSON.stringify(JSON.parse(raw).ai>.70?{error:"fixture failure"}:
+      {markers:[],hits:[],limits:[],floors:[]});
+    const n=7200,levels=Array(n).fill(-45),scores=Array(n).fill(.02);
+    scores.fill(.83,3560,3580);
+    window.bodyTraceReceive({type:"sleep_analysis",id:"replay-fixture",date_basis:"imported_at",
+     levels_dbfs:levels,peak_levels_dbfs:levels,short_levels_dbfs:levels,ai_snore_scores:scores,
+     feedback_events:[{kind:"cue",offset_ms:3560000,parameters:{trial_id:"replay-test"}},
+      {kind:"execution_completed",parameters:{trial_id:"replay-test",completed_sound_copies:2}}]});
+   });
+   assert.equal(await page.locator("#sleepReplaySummary").count(),1);
+   await page.locator("#sleepReplayView").selectOption("compare");
+   const summary=page.locator("#sleepReplaySummary"),canvas=page.locator("#sleepWaveCanvas");
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("实际 1次/2遍"));
+   const height=await canvas.evaluate(n=>n.style.height);
+   await page.locator("#sleepReplayControls summary").click();
+   const input=page.locator("#sleepReplayAI");
+   await input.fill("");
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("参数超出范围"));
+   assert.match(await summary.innerText(),/实际 1次\/2遍/);
+   assert.equal(await page.locator("#sleepReplayView").isVisible(),true);
+   assert.equal(await canvas.evaluate(n=>n.style.height),height);
+   await input.fill("0.77");
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("重算失败"));
+   await page.locator("#sleepReplayLoad").click();
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("模拟 0次/0遍"));
+   assert.equal(await canvas.evaluate(n=>n.style.height),height);
+  });
   await run("sleep-chart-scroll",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
    await page.evaluate(()=>{

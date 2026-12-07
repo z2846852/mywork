@@ -17,11 +17,16 @@
  };
  let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false;
  let replayPreview=null;
- const activeReplay=()=>replayPreview&&result?.id===replayPreview.id&&$("sleepShowReplayMarkers")?.checked?replayPreview:null;
+ const sessionReplay=()=>replayPreview&&result?.id===replayPreview.id?replayPreview:null;
+ const replayEnabled=()=>$("sleepShowReplayMarkers")?.checked!==false;
+ const activeReplay=()=>replayEnabled()&&sessionReplay()?.status==="ready"?sessionReplay():null;
+ const comparisonAvailable=()=>!!sessionReplay()||(result?.feedback_events||[]).some(e=>e.kind==="cue");
+ const densityVisible=()=>result?.detection_mode==="ai"&&aiMode()&&windowSpan>=3600;
  const replayView=()=>$("sleepReplayView")?.value||"compare";
- const replayExtra=()=>!activeReplay()?0:replayView()==="compare"?100:replayView()==="trend"?94:196;
+ const replayExtra=()=>!comparisonAvailable()?0:replayView()==="compare"?100:replayView()==="trend"?94:196;
+ const chartExtra=()=>replayExtra()+(densityVisible()?46:0);
  function setReplayPreview(id,data){
-  replayPreview=data?{id,...data}:null;
+  replayPreview=data?{id,status:"ready",...data}:null;
   if(cursor>=0&&result?.id===id)showCursor(cursor);
   schedule();
  }
@@ -109,7 +114,7 @@
  }
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
-  const extra=replayExtra();
+  const extra=chartExtra();
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -306,17 +311,42 @@
   const dbNorm=clamp((Number(d)-Number(limit))/12,0,1);
   return {ai,db,combined:Math.min(aiNorm,dbNorm),qualified:ai>=replay.ai&&Number(d)>=Number(limit)};
  }
+ // Density is derived from recorded AI scores and the recognition filter,
+ // not from the feedback simulator. A dim cell with no hits is valid silence
+ // for this filter; a grey strip means some seconds have no usable score.
+ function drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt}){
+  const from=Math.max(0,Math.floor(windowStart)),end=Math.min(total(),Math.ceil(windowStart+windowSpan));
+  const step=60*Math.max(1,Math.ceil(windowSpan/60/Math.max(1,Math.floor(plotWidth/1.7))));
+  const threshold=Number(result.ai_score_threshold),scores=aiScores(),y=top-39;
+  ctx.fillStyle=COLORS.text;ctx.font="10px system-ui,sans-serif";
+  ctx.fillText("鼾声密度 · 颜色越亮越密 · 点击放大",left,y-6);
+  for(let t=Math.floor(from/step)*step;t<end;t+=step){
+   const start=Math.max(from,t),stop=Math.min(end,t+step);
+   let hits=0,seen=0;
+   for(let i=start;i<stop;i++){
+    if(gaps.mask[i]||!Number.isFinite(scores[i]))continue;
+    seen++;if(scores[i]>=threshold)hits++;
+   }
+   const x=Math.max(left,xAt(start)),w=Math.min(right,xAt(stop))-x;
+   if(w<=0)continue;
+   ctx.fillStyle=!seen?"#56636c":hits?"rgba(247,130,157,"+(.36+.64*Math.sqrt(hits/seen))+")":"#1b3039";
+   ctx.fillRect(x,y,Math.max(1,w-.5),18);
+   if(seen&&seen<stop-start){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,Math.max(1,w-.5),3);}
+  }
+ }
  function draw(){
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const replay=activeReplay(),extra=replayExtra(),mode=replayView();
+  const replay=activeReplay(),compare=comparisonAvailable(),extra=chartExtra(),mode=replayView(),density=densityVisible();
   canvas.style.height=(208+extra)+"px";
-  if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=!replay;
-  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!replay||mode==="trend";
-  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!replay||mode==="trend";
-  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!!replay&&mode!=="trend";
+  if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=!compare;
+  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!compare||mode==="trend";
+  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!compare||mode==="trend";
+  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compare&&mode!=="trend";
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
+  if($("sleepDensityLegend"))$("sleepDensityLegend").hidden=!density;
+  if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=density;
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
@@ -331,7 +361,7 @@
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
-  if(replay){
+  if(compare){
    const aiTop=mode==="trend"?9:104,aiBottom=mode==="trend"?83:188,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
    const scores=result.ai_snore_scores||[];
@@ -339,7 +369,7 @@
    ctx.save();
    ctx.font="10px system-ui,sans-serif";
    if(mode!=="trend"){
-    const lanes=[{label:"模拟",bottom:34,events:replay.markers||[]},
+    const lanes=[{label:"模拟",bottom:34,events:replay?.markers||[]},
       {label:"实际",bottom:70,events:$("sleepShowFeedbackMarkers")?.checked?
        (result.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({...e,second:Number(e.offset_ms)/1000})):[]}];
      const grouped=lanes.map((lane,index)=>{
@@ -383,11 +413,15 @@
      }
      ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
      ctx.fillText("本视窗 · 柱高共用 0–"+maxCopies+" 遍",left,79);
-     const summary=grouped.map((g,i)=>(i?"实际 ":"模拟 ")+g.triggers+"次/"+g.copies+"遍"+(g.unknown?"+"+g.unknown+"未确认":"")).join(" · ");
+     const summarise=(g)=>(g.triggers+"次/"+g.copies+"遍"+(g.unknown?"+"+g.unknown+"未确认":""));
+     const pending=!replayEnabled()?"已隐藏":sessionReplay()?.message||"暂无模拟";
+     if(!replay){ctx.font="10px system-ui,sans-serif";ctx.fillStyle=COLORS.text;ctx.fillText(pending,left,18);}
+     const summary="模拟 "+(replay?summarise(grouped[0]):pending)+" · 实际 "+
+      ($("sleepShowFeedbackMarkers")?.checked?summarise(grouped[1]):"已隐藏");
      const summaryNode=$("sleepReplaySummary");
      if(summaryNode){summaryNode.hidden=false;summaryNode.textContent=summary;}
     }else if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=true;
-    if(mode!=="compare"){
+    if(replay&&mode!=="compare"){
    for(const score of [0,.25,.5,.75,1]){
     const y=ay(score);ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
@@ -409,6 +443,7 @@
    }
    ctx.restore();
   }
+  if(density)drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt});
   ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
   ctx.fillText(Number.isFinite(result.background_dbfs)?"相对背景 dB":"原始 dBFS · 背景未知",left,top-7);
   ctx.font="10px system-ui,sans-serif";
@@ -423,11 +458,13 @@
   }
   const threshold=Number(result.threshold_dbfs);
   const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.length;
+  ctx.save();if(density)ctx.globalAlpha=.38;
   drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode(),gaps});
+  ctx.restore();
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
-  for(const event of events()){
+  for(const event of density?[]:events()){
    const a=Math.max(windowStart,Number(event.start_sec)),b=Math.min(windowStart+windowSpan,Number(event.end_sec));
    if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;
    const x=xAt((a+b)/2),key=Math.round(x/5);
@@ -487,10 +524,10 @@
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
-  if($("sleepShowFeedbackMarkers")?.checked&&(!replay||mode==="trend")&&Array.isArray(result.feedback_events)){
+  if($("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
-    if(event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
+    if((compare&&mode!=="trend"&&event.kind==="cue")||event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
     const sec=Number(event.offset_ms)/1000;
     if(!Number.isFinite(sec)||sec<windowStart||sec>windowStart+windowSpan)continue;
     const kinds=event.kind==="cue"||event.kind==="preview"?
@@ -513,7 +550,7 @@
   if(cursor>=windowStart&&cursor<=windowStart+windowSpan){
    const x=xAt(cursor);
    ctx.strokeStyle="#ffe7b2";ctx.lineWidth=1.4;
-   ctx.beginPath();ctx.moveTo(x,replay?5:top);ctx.lineTo(x,bottom);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(x,compare?5:top);ctx.lineTo(x,bottom);ctx.stroke();
    ctx.fillStyle="#ffe7b2";ctx.beginPath();ctx.arc(x,top+4,3.5,0,Math.PI*2);ctx.fill();
   }
   // Playback playhead has its own vivid red vertical cursor. Never move
@@ -841,7 +878,11 @@
   pointers.delete(evt.pointerId);
   if(tapped){
    const sec=secAt(localX(evt)),now=Date.now(),x=localX(evt);
-   if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
+   const y=evt.clientY-canvas.getBoundingClientRect().top,top=plotSize().top;
+   if(densityVisible()&&x>=plotSize().left&&x<=plotSize().right&&y>=top-42&&y<=top-19){
+    if(playheadActive)followPlayback=false;
+    setSpan(Math.min(600,total()),sec);showCursor(sec);lastTap.at=0;
+   }else if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
     setSpan(Math.max(30,windowSpan/2),sec);
     lastTap.at=0;
    }else{showCursor(sec);lastTap={at:now,x};}

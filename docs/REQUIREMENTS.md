@@ -70,7 +70,7 @@
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
 | MW-AR-022 | 录音实时保存逐秒声学及 AI 得分。 | 反馈关闭仍保存；每30秒落盘；正常停录直接读实时结果。缺测为 null，反馈屏蔽与意外缺测分开，只有手动操作才重算本机录音。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), 真机 |
-| MW-AR-024 | 单一夜间录音入口，实时浏览全程与一分钟。 | 录音期间显示从开录到当前的声音和已取得的 AI 评分，可跟随近一分钟或点进早些时候。切视图不结束录音；反馈设置收进录音，多晚比较在趋势页。录完保留历史声音图与标记；远景范围带保留极值并显示有效 RMS 趋势；默认显示共用播放遍数刻度的模拟/实际柱与录音波形，诊断曲线可切换。录音页顶部默认实时跟随最近一分钟；灰色录音缺口与参考均线区分，背景估计排除明确缺测及长数字静音缺口；刺激双排按时间槽合计，区分计划、已证实实播遍数、未确认及振动，且保留逐条记录。刷新只读缓存。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
+| MW-AR-024 | 单一夜间录音入口，实时浏览全程与一分钟。 整晚先显示独立鼾声密度，点击进入十分钟波形；无效参数、重算失败和零模拟触发均不应切换视图或改变实际提醒。 | 录音期间显示从开录到当前的声音和已取得的 AI 评分，可跟随近一分钟或点进早些时候。切视图不结束录音；反馈设置收进录音，多晚比较在趋势页。录完保留历史声音图与标记；远景范围带保留极值并显示有效 RMS 趋势；默认显示共用播放遍数刻度的模拟/实际柱与录音波形，诊断曲线可切换。录音页顶部默认实时跟随最近一分钟；灰色录音缺口与参考均线区分，背景估计排除明确缺测及长数字静音缺口；刺激双排按时间槽合计，区分计划、已证实实播遍数、未确认及振动，且保留逐条记录。刷新只读缓存。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 手机用量日报
 
