@@ -670,6 +670,47 @@
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
  $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
  $("sleepReplayView").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
+ let interventionSession=null,interventionLimit=40;
+ function renderInterventionTimes(){
+  const panel=$("sleepInterventionTimes"),root=$("sleepInterventionList"),note=$("sleepInterventionNote");
+  if(interventionSession!==selectedId){interventionSession=selectedId;interventionLimit=40;panel.open=false;}
+  const current=analysis?.id===selectedId?analysis:null;
+  panel.hidden=!current;root.replaceChildren();if(!current)return;
+  const entries=(Array.isArray(current.feedback_events)?current.feedback_events:[])
+   .filter(e=>e?.kind==="cue"&&(e.sound_enabled!==false||e.vibration!==false))
+   // Monotonic recording offsets preserve order even if the phone's wall clock changes.
+   .sort((a,b)=>(a.offset_ms??Infinity)-(b.offset_ms??Infinity));
+  const known=!!current.feedback_journal_version||entries.length>0;
+  $("sleepInterventionCount").textContent=known?entries.length+" 次":"无日志";
+  note.textContent=current.feedback_journal_error?"反馈日志读取失败，列表可能不完整。":
+   !known?"这段录音没有保存干预日志，无法回溯。":
+   entries.length?"手机本地时间 · 以系统开始输出为准":"本段没有实际干预记录。";
+  const pad=n=>String(n).padStart(2,"0");
+  const format=date=>date.getFullYear()+"/"+pad(date.getMonth()+1)+"/"+pad(date.getDate())+" "+
+   [date.getHours(),date.getMinutes(),date.getSeconds()].map(pad).join(":");
+  for(const e of entries.slice(0,interventionLimit)){
+   const row=document.createElement("div");row.className="sleep-recorded-feedback-row";
+   const info=document.createElement("div"),time=document.createElement("time"),type=document.createElement("small");
+   const date=new Date(e.time_ms);
+   if(Number.isFinite(e.time_ms)&&e.time_ms>0&&Number.isFinite(date.getTime())){
+    time.textContent=format(date);time.dateTime=date.toISOString();
+   }else time.textContent="未记录钟表时间";
+   const sound=e.sound_enabled===true||e.sound_enabled==null&&e.vibration===false;
+   type.textContent=[sound?"提示音":"",e.vibration===true?"振动":""].filter(Boolean).join("＋")||"输出方式未记录";
+   info.append(time,type);row.append(info);
+   if(Number.isFinite(e.offset_ms)&&e.offset_ms>=0){
+    const locate=document.createElement("button");locate.type="button";locate.className="secondary mini";
+    locate.textContent="定位";locate.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(e.offset_ms/1000);
+    row.append(locate);
+   }
+   root.append(row);
+  }
+  if(entries.length>interventionLimit){
+   const more=document.createElement("button");more.type="button";more.className="secondary mini";
+   more.textContent="更多（已显示 "+interventionLimit+"/"+entries.length+"）";
+   more.onclick=()=>{interventionLimit+=40;renderInterventionTimes();};root.append(more);
+  }
+ }
  function renderRecordedFeedback(){
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;
@@ -702,6 +743,7 @@
  $("sleepShowFeedbackMarkers").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
  $("sleepFeedbackSessionExport").onclick=()=>{if(analysis?.id===selectedId)bridge()?.sleepFeedbackExportSession?.(selectedId);};
  function renderEvents(){
+  renderInterventionTimes();
   renderRecordedFeedback();
   const root=$("sleepAnalysis");root.replaceChildren();
   if(!analysis||analysis.id!==selectedId){

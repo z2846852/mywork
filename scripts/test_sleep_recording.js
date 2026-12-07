@@ -244,6 +244,8 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   assert.equal(calls.decode.length,1);
   assert.equal(el("sleepAnalyze").disabled,true);
   sleepWindow.bodyTraceReceive(results);
+  assert.match(el("sleepInterventionNote").textContent,/无法回溯/);
+  assert.equal(el("sleepInterventionCount").textContent,"无日志");
   // External removal is a two-tap confirmation and never a content-URI delete.
   function deleteControl(){
     const card=el("sleepHistory").children[0];
@@ -276,7 +278,32 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:owned.id,
     saved:true,bytes:30240,duration_ms:10000});
   assert.match(el("sleepRecordingResult").textContent,/已保存在 APP 本机存储/);
-  sleepWindow.bodyTraceReceive({...results,id:owned.id});
+  const stamp=(day,h,m,s)=>new Date(2026,11,day,h,m,s).getTime();
+  calls.located=[];
+  sleepWindow.BodyTraceSleepVisual={focusFeedback:second=>calls.located.push(second)};
+  const actualEvents=[
+    {kind:"cue",time_ms:stamp(7,0,0,3),offset_ms:7800,sound_enabled:true,vibration:true},
+    {kind:"planned",time_ms:stamp(7,0,0,1),offset_ms:6000},
+    {kind:"preview",time_ms:stamp(7,0,0,1),offset_ms:6500},
+    {kind:"execution_failed",time_ms:stamp(7,0,0,5),offset_ms:9500},
+    {kind:"cue",time_ms:stamp(6,23,59,58),offset_ms:2300,sound_enabled:false,vibration:true},
+    {kind:"cue",time_ms:stamp(7,0,0,0),offset_ms:5000,sound_enabled:false,vibration:false},
+    {kind:"cue",offset_ms:9100,sound_enabled:true,vibration:false}
+  ];
+  el("sleepTimeMode").value="relative";
+  sleepWindow.bodyTraceReceive({...results,id:owned.id,feedback_journal_version:1,feedback_events:actualEvents});
+  const times=el("sleepInterventionList").children;
+  assert.equal(el("sleepInterventionTimes").hidden,false);
+  assert.equal(el("sleepInterventionCount").textContent,"3 次");
+  assert.deepEqual(times.map(row=>row.children[0].children.map(e=>e.textContent)),[
+   ["2026/12/06 23:59:58","振动"],
+   ["2026/12/07 00:00:03","提示音＋振动"],
+   ["未记录钟表时间","提示音"]
+  ],"Across midnight, use logged wall time, not the graph time mode or revised start");
+  times[1].children[1].onclick();
+  assert.deepEqual(calls.located,[7.8]);
+  assert.equal(calls.decode.length,1,"Listing cues must not re-analyze the recording");
+
   const recovered={...owned,id:"live_recovered",levels_cached:false,live_cache_available:true};
   sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:recovered.id,saved:true});
   sleepWindow.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[recovered]});
