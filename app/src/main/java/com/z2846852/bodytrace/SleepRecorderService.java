@@ -376,6 +376,7 @@ public final class SleepRecorderService extends Service {
         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE))
             .notify(NOTIFICATION_ID,notification());
         sendFeedbackStatus();
+        WorkFeatureUsage.recordingStarted(this);
         return writer;
     }
 

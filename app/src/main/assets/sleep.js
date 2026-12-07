@@ -1043,6 +1043,9 @@
    bridge().phoneUsageSync();
   };
   $("phoneUsageDailyPanel").addEventListener("toggle",()=>bridge()?.phoneUsageStatus?.());
+  $("phoneUsageDailyPanel").querySelector?.("summary")?.addEventListener("click",event=>{
+   if(event.isTrusted&&!$("phoneUsageDailyPanel").open)bridge()?.featureUsageOpened?.("phone_report_open");
+  });
   document.querySelector('.tabs button[data-page="voice"]')?.addEventListener("click",()=>bridge()?.phoneUsageStatus?.());
  }
  document.querySelector('.tabs button[data-page="sleep"]')?.addEventListener("click",()=>{
@@ -1706,7 +1709,10 @@
    $(id).addEventListener("change",save);
   });
   $("sleepBrowserTab").onclick=()=>switchPage("browser");
-  $("sleepMetricsTab").onclick=()=>switchPage("metrics");
+  $("sleepMetricsTab").onclick=()=>{
+   if(sleepView!=="metrics")bridge()?.featureUsageOpened?.("sleep_trends");
+   switchPage("metrics");
+  };
   $("sleepFeedbackControls").addEventListener("toggle",()=>{
    if($("sleepFeedbackControls").open)bridge()?.sleepFeedbackStatus?.();
    else stopPad();

@@ -78,3 +78,9 @@
 |---|---|---|---|
 | MW-AR-025 | 独立汇总并同步手机使用时长。 | 不需要录音；默认北京时 05:00 换天，可选 00:00–08:00。带权限、联网时尝试每日同步到已验证的私有 MyHealthData；可关、可重试。每份只含观察到的亮屏与每 App 前台秒数、次日午夜至分界的子计数，不上传事件流水；空白不是零。 | [PhoneUsageTotalsTest.java](../scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java), 真机 |
 | MW-AR-026 | 新增手机用量日报不得导致启动失败。 | Android 网络任务声明必要权限，非核心调度在界面初始化后执行，系统拒绝调度时仅记录警告；覆盖安装保留数据并可冷启动。 | [test_android_startup_contract.py](../scripts/test_android_startup_contract.py), 真机 |
+
+## 本应用功能使用统计
+
+| ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
+|---|---|---|---|
+| MW-AR-027 | 统计 My Work 主要功能的使用频率，供 My Plan 日历查看。 | 默认关闭；本机计数和私有同步分别可开关。不计恢复页面、重绘、关闭面板或同一页连点；本机仅汇总已知功能键，手动或每日首次打开时同步已结束的天，不涉及录音、训练内容或手机用量的原始数据。 | [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |

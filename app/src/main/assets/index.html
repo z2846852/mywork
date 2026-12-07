@@ -1240,6 +1240,16 @@ body.overview-muscle-open{overflow:hidden}
  <button type="button" id="syncSettings" class="primary settings-sync-button">⇅ 立即同步 GitHub</button>
  <div><span class="sub">每天首次打开自动同步一次；其他时候点此手动同步</span><p class="sub" id="lastSyncSettings" role="status">上次成功同步：读取中…</p></div>
 </div>
+<details class="panel" id="featureUsagePanel" hidden>
+ <summary>功能使用统计</summary>
+ <p class="sub">只记录 My Work 功能的每日操作次数，不记录使用内容、精确时间或其他 App 的用量。启用同步后只将已结束的天上传到私有 My Diary，在 My Plan 查看。</p>
+ <div class="actions">
+  <label><input id="featureUsageCollection" type="checkbox"> 本机统计</label>
+  <label><input id="featureUsageCloud" type="checkbox" disabled> 同步到私有 My Diary</label>
+  <button type="button" id="featureUsageSync" class="secondary mini" disabled>现在同步</button>
+ </div>
+ <p class="sub" id="featureUsageStatus" role="status"></p>
+</details>
 <details class="panel" id="startupDiagnostic" hidden>
  <summary>ⓘ 上次异常退出诊断（仅本机）</summary>
  <p class="sub">更新安装会结束旧进程；只有实际异常记录才能进一步判断原因。日志不会上传。</p>
@@ -1670,6 +1680,8 @@ function navigate(name,fromUser=true){
  if(fromUser){
   navigationTouched=true;
   if(window.BodyTraceNative?.setUiNavigation)BodyTraceNative.setUiNavigation(name);
+  if(changed&&name==="analytics")window.BodyTraceNative?.featureUsageOpened?.("training_trends");
+  if(changed&&name==="voice")window.BodyTraceNative?.featureUsageOpened?.("voice_open");
  }
  if(changed||!fromUser){
   const ticket=++scrollRestoreTicket;
@@ -2422,8 +2434,21 @@ function receiveReleaseHistory(evt){
 }
 
 $("showViewJson").onclick=()=>{if(window.BodyTraceNative)BodyTraceNative.showViewModel();};
+const usageCollection=$("featureUsageCollection"), usageCloud=$("featureUsageCloud"), usageSync=$("featureUsageSync");
+usageCollection.onchange=()=>window.BodyTraceNative?.featureUsageCollection?.(usageCollection.checked);
+usageCloud.onchange=()=>window.BodyTraceNative?.featureUsageCloud?.(usageCloud.checked);
+usageSync.onclick=()=>{usageSync.disabled=true;$("featureUsageStatus").textContent="正在同步…";window.BodyTraceNative?.featureUsageSync?.();};
+let confirmedUsageEnabled=false, confirmedUsageCloud=false;
 window.bodyTraceReceive=function(evt){
  switch(evt.type){
+ case "feature_usage_status":
+  $("featureUsagePanel").hidden=false;
+  if(typeof evt.enabled==="boolean")confirmedUsageEnabled=evt.enabled;
+  if(typeof evt.cloud==="boolean")confirmedUsageCloud=evt.cloud;
+  usageCollection.checked=confirmedUsageEnabled;usageCloud.checked=confirmedUsageCloud;
+  usageCloud.disabled=!confirmedUsageEnabled;usageSync.disabled=!confirmedUsageCloud;
+  $("featureUsageStatus").textContent=evt.message||(evt.last_check?"上次检查："+evt.last_check:"");
+  break;
  case "release_history":
   receiveReleaseHistory(evt);break;
  case "apk_update":{

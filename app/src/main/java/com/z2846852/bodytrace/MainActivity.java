@@ -1004,10 +1004,14 @@ public final class MainActivity extends Activity {
             startSleepCapture();
         else error("麦克风授权被拒绝，未启动录音");
     }
+    private void openFeatureUsage(){
+        try{WorkFeatureUsage.onOpen(this,vault.read("token"));}
+        catch(Exception ignored){WorkFeatureUsage.onOpen(this,"");}
+    }
     @Override protected void onResume(){
         super.onResume();
         applyImmersiveMode();
-        if(uiReady){worker.execute(this::sendSleepStatus);refreshFeedbackVolumeStatus();}
+        if(uiReady){worker.execute(this::sendSleepStatus);worker.execute(this::openFeatureUsage);refreshFeedbackVolumeStatus();}
         if(awaitingPhoneUsagePermission){
             awaitingPhoneUsagePermission=false;
             worker.execute(this::sendPhoneSleepReports);
@@ -1964,6 +1968,8 @@ public final class MainActivity extends Activity {
                     .put("previous_version",apkUpdates.previousVersion()));}
                 catch(Exception ignored){}
                 uiReady = true;
+                WorkFeatureUsage.snapshot(MainActivity.this,MainActivity.this::reply);
+                openFeatureUsage();
                 consumePendingSharedAvatar();
                 sendSleepStatus();
                 try{
@@ -2151,6 +2157,23 @@ public final class MainActivity extends Activity {
                 } catch (Exception e) {
                     error("读取派生 JSON 失败：" + safeMessage(e));
                 }
+            });
+        }
+
+        @JavascriptInterface public void featureUsageOpened(String id){
+            WorkFeatureUsage.openedByUser(MainActivity.this,id);
+        }
+        @JavascriptInterface public void featureUsageCollection(boolean enabled){
+            WorkFeatureUsage.setCollection(MainActivity.this,enabled,MainActivity.this::reply);
+        }
+        @JavascriptInterface public void featureUsageCloud(boolean enabled){
+            WorkFeatureUsage.setCloud(MainActivity.this,enabled,MainActivity.this::reply);
+        }
+        @JavascriptInterface public void featureUsageSync(){
+            worker.execute(()->{
+                String pat="";
+                try{pat=vault.read("token");}catch(Exception ignored){}
+                WorkFeatureUsage.sync(MainActivity.this,pat,MainActivity.this::reply);
             });
         }
 
@@ -2393,6 +2416,7 @@ public final class MainActivity extends Activity {
                     // Persist queue before UI refresh/network to survive interruptions.
                     plain.putPending(pending);
                     plain.putDays(days);
+                    WorkFeatureUsage.trainingSaved(MainActivity.this);
                     JSONObject view = ViewProjector.project(days);
                     plain.putView(view);
                     JSONObject saved = message("local_saved");

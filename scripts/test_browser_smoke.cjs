@@ -274,6 +274,48 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await item.locator(".exercise-edit-form").count(),0);
    await page.setViewportSize({width:390,height:844});
   });
+  await run("feature-usage-explicit-navigation-and-opt-in",async()=>{
+   await page.evaluate(()=>{
+    window.__usageCalls=[];
+    Object.assign(window.BodyTraceNative,{
+     featureUsageOpened: key=>window.__usageCalls.push(key),
+     featureUsageCollection: value=>window.__usageCalls.push(["collection",value]),
+     featureUsageCloud: value=>window.__usageCalls.push(["cloud",value]),
+     featureUsageSync: ()=>window.__usageCalls.push("sync")
+    });
+    window.bodyTraceReceive({type:"feature_usage_status",enabled:false,cloud:false});
+    navigate("analytics",false); // restoring last page isn't a visit
+   });
+   await page.locator('.tabs button[data-page="analytics"]').click(); // same page, no visit
+   await page.locator('.tabs button[data-page="voice"]').click();
+   const phone=page.locator('#phoneUsageDailyPanel');
+   if(await phone.evaluate(el=>el.open))await phone.locator('summary').click();
+   await phone.locator('summary').click();
+   await phone.locator('summary').click(); // closing doesn't count
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.locator('#sleepBrowserTab').click();
+   await page.locator('#sleepMetricsTab').click();
+   await page.locator('#sleepMetricsTab').click();
+   await page.locator('.tabs button[data-page="analytics"]').click();
+   await page.locator('.tabs button[data-page="settings"]').click();
+   const panel=page.locator('#featureUsagePanel');
+   await panel.locator('summary').click();
+   assert.equal(await page.locator('#featureUsageCloud').isDisabled(),true);
+   assert.equal(await page.locator('#featureUsageSync').isDisabled(),true);
+   await page.locator('#featureUsageCollection').check();
+   await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:true,cloud:false}));
+   await page.locator('#featureUsageCloud').check();
+   await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:true,cloud:true}));
+   await page.locator('#featureUsageSync').click();
+   assert.equal(await page.locator('#featureUsageSync').isDisabled(),true);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",message:"同步失败"}));
+   assert.equal(await page.locator('#featureUsageSync').isDisabled(),false);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:false,cloud:false}));
+   assert.equal(await page.locator('#featureUsageCloud').isDisabled(),true);
+   assert.deepEqual(await page.evaluate(()=>window.__usageCalls),[
+    "voice_open","phone_report_open","sleep_trends","training_trends",["collection",true],["cloud",true],"sync"
+   ]);
+  });
  }catch(err){results.push({page:"runner",status:"fail",message:String(err)});}
  finally{
   if(browser)await browser.close();
