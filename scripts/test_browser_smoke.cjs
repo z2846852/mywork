@@ -166,6 +166,33 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
    assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
   });
+  await run("sleep-overview-opens-real-cue",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const n=7200,levels=Array(n).fill(-45),scores=Array(n).fill(.02);
+    levels[3598]=-34;scores.fill(.83,3570,3600);
+    window.bodyTraceReceive({type:"sleep_analysis",id:"overview-fixture",date_basis:"imported_at",
+     detection_mode:"ai",ai_score_threshold:.6,threshold_dbfs:-42,levels_dbfs:levels,
+     short_levels_dbfs:levels,ai_snore_scores:scores,live_loudness_limit_dbfs:Array(n).fill(-50),events:[],
+     feedback_events:[{kind:"cue",offset_ms:3600000,detector_offset_ms:3598000,score:.83,sound_enabled:true,
+      parameters:{threshold:.6,trigger_window_seconds:20,trigger_qualified_seconds:4,trigger_episodes:4}}]});
+    document.getElementById("sleepRecordingPanel")?.setAttribute("open","");
+   });
+   const canvas=page.locator("#sleepWaveCanvas");
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="108px");
+   assert.equal(await page.locator("#sleepReplayView").inputValue(),"overview");
+   assert.equal(await page.locator("#sleepOverviewHint").isVisible(),true);
+   assert.equal(await page.locator("#sleepFeedbackTimelineLegend").isVisible(),false);
+   const {width}=await canvas.boundingBox();
+   await canvas.click({position:{x:42+(width-54)/2,y:70}});
+   await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().span===60);
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor),3598);
+   assert.match(await page.locator("#sleepCueDetails").innerText(),/差 \+16.0 dB/);
+   assert.match(await page.locator("#sleepCueDetails").innerText(),/20 秒内命中 4 次/);
+   await page.locator('[data-sleep-zoom="all"]').click();
+   assert.equal(await page.locator("#sleepReplayView").inputValue(),"overview");
+   assert.equal(await page.locator("#sleepCueDetails").isVisible(),false);
+  });
   await run("sleep-replay-keeps-chart",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
    await page.evaluate(()=>{

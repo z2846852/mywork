@@ -723,19 +723,20 @@ body.overview-muscle-open{overflow:hidden}
    </div>
    <div class="sleep-chart-heading">
     <button type="button" id="sleepReplayLoad" class="secondary mini" hidden>用当前设置重算模拟</button>
-    <label id="sleepReplayViewWrap" hidden><span>视图</span> <select id="sleepReplayView"><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
+    <label id="sleepReplayViewWrap" hidden><span>视图</span> <select id="sleepReplayView"><option value="overview">总览</option><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
    </div>
    <p id="sleepReplaySummary" class="sub sleep-replay-summary" hidden></p>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
-     aria-label="相对录音背景响度，纵轴以dB表示并保持固定；红线为阈值。单指上下滚动页面、左右平移时间轴；双指缩放和调整纵轴"></canvas>
+     aria-label="睡眠时间线，整晚查看疑似鼾声和实际提醒，点提醒定位触发。"></canvas>
    </div>
+   <p class="sub" id="sleepOverviewHint" hidden>粉色越亮，疑似鼾声越密；灰色为缺测。下面也可展开实际干预时间。</p>
    <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
     <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
      <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
     </div>
     <div class="sleep-feedback-timeline-legend">
-     <span id="sleepLoudnessColumnsLegend" style="color:#8bb8ae">▮ 触发用短时响度</span><span class="level">━ 响度（连柱顶）</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
+     <span id="sleepLoudnessColumnsLegend" style="color:#8bb8ae">▮ 触发用短时响度</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
      <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度 · 灰色为缺测</span>
      <span id="sleepRecordedLoudnessLegend" hidden style="color:#70def2"></span>
      <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
@@ -743,7 +744,7 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。每根柱取这一段最高的实测短时响度，黄实线连接柱顶。放大到 1 分钟，每秒一柱。灰色是缺测，黄虚线仅为参考均线。</p>
+     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。每根柱取这一段最高的实测短时响度，不代表整段都达到这个值。放大到 1 分钟，每秒一柱。灰色是缺测，黄虚线仅为参考均线。</p>
      <div class="sleep-feedback-timeline-legend">
       <span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
@@ -754,6 +755,7 @@ body.overview-muscle-open{overflow:hidden}
      </div>
     </details>
    </div>
+   <p id="sleepCueDetails" hidden class="sub" aria-live="polite"></p>
    <p id="sleepWaveSelection" class="sub"></p>
    <details id="sleepInterventionTimes" class="sleep-intervention-times" hidden>
     <summary><strong>实际干预时间</strong><span id="sleepInterventionCount"></span></summary>

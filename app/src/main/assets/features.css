@@ -2396,3 +2396,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepReplayView{width:auto;min-width:0;max-width:100%}
 #sleepReplaySummary{margin:2px 0 5px;font-size:10px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #sleepReplaySummary[hidden]{display:none}
+
+#page-sleep #sleepOverviewHint{margin:6px 2px;font-size:11px;line-height:1.4}
+#page-sleep #sleepCueDetails{margin:7px 0;padding:8px 10px;border:1px solid #385c55;border-radius:9px;background:#19302e;white-space:pre-line;font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums}

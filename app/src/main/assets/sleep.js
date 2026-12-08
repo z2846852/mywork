@@ -659,14 +659,14 @@
    const label=document.createElement("strong");label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+(m.actual?"实际 "+(m.event.sound_enabled===false?"纯振动":"×"+(window.BodyTraceSleepVisual?.cueSoundCopies?.(m.event)??"?")):"模拟 ×"+(m.planned_sound_copies??"?"));
    label.style.color=m.actual?"#9380ce":"#329875";
    const controls=document.createElement("div");controls.className="actions";
-   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
+   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
    const info=document.createElement("div");info.append(label);if(m.actual){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
   }
   if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
   window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
- $("sleepReplayLoad").onclick=()=>{replayResult=null;loadReplaySettings();renderReplay();};
+ $("sleepReplayLoad").onclick=()=>{$("sleepReplayView").value="compare";replayResult=null;loadReplaySettings();renderReplay();};
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
  $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
  $("sleepReplayView").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
@@ -703,7 +703,7 @@
    const focusMs=detectorValid?e.detector_offset_ms:e.offset_ms;
    if(Number.isFinite(focusMs)&&focusMs>=0){
     const locate=document.createElement("button");locate.type="button";locate.className="secondary mini";
-    locate.textContent=detectorValid?"定位触发":"定位播报";locate.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(focusMs/1000);
+    locate.textContent=detectorValid?"定位触发":"定位播报";locate.onclick=()=>window.BodyTraceSleepVisual?.focusActualCue?.(e);
     row.append(locate);
    }
    root.append(row);

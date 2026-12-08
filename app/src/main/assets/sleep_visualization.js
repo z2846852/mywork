@@ -22,12 +22,18 @@
  const activeReplay=()=>replayEnabled()&&sessionReplay()?.status==="ready"?sessionReplay():null;
  const comparisonAvailable=()=>!!sessionReplay()||(result?.feedback_events||[]).some(e=>e.kind==="cue");
  const densityVisible=()=>result?.detection_mode==="ai"&&aiMode()&&windowSpan>=3600;
- const replayView=()=>$("sleepReplayView")?.value||"compare";
+ const replayView=()=>$("sleepReplayView")?.value||"overview";
+ const overview=()=>replayView()==="overview";
+ const compactHeight=108;
+ let selectedCue=null,overviewCues=[];
+ const actualCues=()=>(result?.feedback_events||[]).filter(e=>e?.kind==="cue"&&
+  Number.isFinite(e.offset_ms)&&e.offset_ms>=0&&(e.sound_enabled!==false||e.vibration===true));
+ const canShowActual=()=>$("sleepShowFeedbackMarkers")?.checked!==false;
  const replayExtra=()=>!comparisonAvailable()?0:replayView()==="compare"?100:replayView()==="trend"?94:196;
  const chartExtra=()=>replayExtra()+(densityVisible()?46:0);
  function setReplayPreview(id,data){
   replayPreview=data?{id,status:"ready",...data}:null;
-  if(cursor>=0&&result?.id===id)showCursor(cursor);
+  if(cursor>=0&&result?.id===id)showCursor(cursor,true);
   schedule();
  }
  // Legacy reconstruction: same V6 floor update and recorded input validity.
@@ -147,6 +153,7 @@
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
   const extra=chartExtra();
+  if(overview())return {width,left:42,right:width-12,top:14,bottom:81,plotWidth:width-54};
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -261,20 +268,18 @@
   }
   ctx.restore();
  }
- // One measured short-RMS value per column. The gold line is a guide
- // through those exact column tops, not a different RMS or smoothing series.
+ // One measured short RMS (the maximum of each displayed bucket) per column.
  function drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start,span,shortLevels,gaps}){
   const from=Math.max(0,Math.floor(start)),to=Math.min(shortLevels.length,Math.ceil(start+span));
   const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/3))));
   const xAt=i=>left+clamp((i-start)/span,0,1)*plotWidth;
-  const points=[];let peak=-Infinity,first=from,last=from;
+  let peak=-Infinity,first=from,last=from;
   const emit=()=>{
    if(!Number.isFinite(peak))return;
    const lo=xAt(first),hi=xAt(last+1),y=Math.min(bottom-1,yAt(peak));
    if(hi>lo){
     const margin=Math.min(.6,(hi-lo)*.14);
     ctx.fillRect(lo+margin,y,hi-lo-2*margin,bottom-y);
-    points.push({x:(lo+hi)/2,y});
    }
    peak=-Infinity;
   };
@@ -283,21 +288,13 @@
   for(let a=from;a<to;a+=stride){
    for(let i=a;i<Math.min(to,a+stride);i++){
     const v=shortLevels[i];
-    if(gaps?.mask[i]||!Number.isFinite(v)){emit();if(points.at(-1))points.push(null);continue;}
+    if(gaps?.mask[i]||!Number.isFinite(v)){emit();continue;}
     if(!Number.isFinite(peak))first=i;
     last=i;peak=Math.max(peak,v);
    }
    emit();
   }
-  ctx.strokeStyle="#e8b66f";ctx.lineWidth=1.6;ctx.lineJoin="round";ctx.beginPath();
-  let joined=false;
-  for(const point of points){
-   if(!point){joined=false;continue;}
-   if(joined)ctx.lineTo(point.x,point.y);
-   else{ctx.moveTo(point.x,point.y);ctx.lineTo(point.x+.01,point.y);}
-   joined=true;
-  }
-  ctx.stroke();ctx.restore();
+  ctx.restore();
  }
  window.BodyTraceLiveEnvelope=function(canvas,rows,threshold,seconds=60){
   const ctx=canvas.getContext("2d");if(!ctx)return;
@@ -357,12 +354,12 @@
  // Density is derived from recorded AI scores and the recognition filter,
  // not from the feedback simulator. A dim cell with no hits is valid silence
  // for this filter; a grey strip means some seconds have no usable score.
- function drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt}){
+ function drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt},compact=false){
   const from=Math.max(0,Math.floor(windowStart)),end=Math.min(total(),Math.ceil(windowStart+windowSpan));
   const step=60*Math.max(1,Math.ceil(windowSpan/60/Math.max(1,Math.floor(plotWidth/1.7))));
   const threshold=Number(result.ai_score_threshold),scores=aiScores(),y=top-39;
   ctx.fillStyle=COLORS.text;ctx.font="10px system-ui,sans-serif";
-  ctx.fillText("鼾声密度 · 颜色越亮越密 · 点击放大",left,y-6);
+  ctx.fillText(compact?"疑似鼾声 · 点时间段放大":"鼾声密度 · 颜色越亮越密 · 点击放大",left,y-6);
   for(let t=Math.floor(from/step)*step;t<end;t+=step){
    const start=Math.max(from,t),stop=Math.min(end,t+step);
    let hits=0,seen=0;
@@ -377,15 +374,52 @@
    if(seen&&seen<stop-start){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,Math.max(1,w-.5),3);}
   }
  }
+ function drawOverview(ctx,{left,right,plotWidth,top,bottom},xAt){
+  const from=windowStart,to=Math.min(total(),windowStart+windowSpan);
+  if(densityVisible()||result.detection_mode==="ai"&&aiMode()){
+   drawSnoreDensity(ctx,recordingGaps(),{top:60,left,right,plotWidth,xAt},true);
+  }else{
+   ctx.fillStyle=COLORS.text;ctx.fillText("鼾声密度不可用 · 可切换 AI 鼾声识别",left,14);
+   ctx.fillStyle="#263841";ctx.fillRect(left,21,plotWidth,18);
+  }
+  const recorded=result.feedback_journal_version||actualCues().length;
+  const cues=canShowActual()?actualCues().filter(e=>e.offset_ms/1000>=from&&e.offset_ms/1000<to):[];
+  overviewCues=cues.map(e=>({e,x:clamp(xAt(e.offset_ms/1000),left+1,right-1)}));
+  ctx.fillStyle=COLORS.text;
+  ctx.fillText(!canShowActual()?"实际提醒 · 已隐藏":!recorded?"实际提醒 · 无日志":cues.length?
+   "实际提醒 · "+cues.length+" 次 · 点标记查看":"实际提醒 · 本视窗 0 次",left,54);
+  ctx.fillStyle="#263841";ctx.fillRect(left,63,plotWidth,14);
+  for(const {e,x} of overviewCues){
+   ctx.fillStyle="#ffcc76";ctx.fillRect(x-1,64,2,12);
+   if(e.vibration===true){ctx.fillStyle="#c6a0ff";ctx.fillRect(x-1,72,2,4);}
+  }
+  const pin=(t,color)=>{
+   if(t<windowStart||t>windowStart+windowSpan)return;
+   const x=xAt(t);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();
+   ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+  };
+  pin(cursor,"#ffe7b2");pin(playheadSeconds,"#ff3557");
+  for(let i=0;i<=2;i++){
+   const t=windowStart+windowSpan*i/2;
+   ctx.textAlign=i===0?"left":i===2?"right":"center";ctx.fillStyle=COLORS.text;
+   ctx.fillText(windowSpan>=1800?stamp(t).slice(0,-3):stamp(t),left+plotWidth*i/2,96);
+  }
+  ctx.textAlign="left";
+ }
  function draw(){
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
   const replay=activeReplay(),compare=comparisonAvailable(),extra=chartExtra(),mode=replayView(),density=densityVisible();
-  canvas.style.height=(208+extra)+"px";
-  if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=!compare;
-  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!compare||mode==="trend";
-  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!compare||mode==="trend";
+  const compact=overview();
+  canvas.style.height=(compact?compactHeight:208+extra)+"px";
+  if($("sleepOverviewHint"))$("sleepOverviewHint").hidden=!compact;
+  if($("sleepFeedbackTimelineLegend"))$("sleepFeedbackTimelineLegend").hidden=compact;
+  $("sleepWaveSelection").hidden=compact||!!selectedCue;
+  if($("sleepCueDetails"))$("sleepCueDetails").hidden=compact||!selectedCue;
+  if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=false;
+  if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=compact||!compare||mode==="trend";
+  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=compact||!compare||mode==="trend";
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compare&&mode!=="trend";
   const exactShort=Array.isArray(result.short_levels_dbfs)&&result.short_levels_dbfs.length===total();
   const loudnessLabel=$("sleepLoudnessColumnsLegend");
@@ -398,20 +432,23 @@
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
   if($("sleepDensityLegend"))$("sleepDensityLegend").hidden=!density;
   if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=density;
-  const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
+  const height=compact?compactHeight:208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
    canvas.width=deviceW;canvas.height=deviceH;
   }
   context.setTransform(dpr,0,0,dpr,0,0);
   const ctx=context,{left,right,top,bottom,plotWidth}=plotSize();
-  const plotHeight=bottom-top,shortLevels=shortRms(),gaps=recordingGaps();
+  const plotHeight=bottom-top,shortLevels=shortRms();
   ctx.fillStyle=COLORS.background;ctx.fillRect(0,0,width,height);
   const yAt=db=>clamp(top+
    (axisMax-(Number(db)-backgroundDb))/(axisMax-axisMin)*plotHeight,top,bottom);
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
+  if(compact){drawOverview(ctx,{left,right,plotWidth,top,bottom},xAt);updateZoomButtons();return;}
+  overviewCues=[];
+  const gaps=recordingGaps();
   if(compare){
    const aiTop=mode==="trend"?9:104,aiBottom=mode==="trend"?83:188,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
@@ -456,7 +493,7 @@
         else ctx.strokeRect(x-2,lane.bottom-3,bin.vibration?2:4,3);
        }
        if(bin.vibration){ctx.fillStyle="#c6a0ff";ctx.fillRect(bin.sound?x:x-1,lane.bottom-4,2,4);}
-       const label=(bin.sound?"×"+bin.copies:"")+(bin.unknown?"?":"")||"振";
+       const label=(bin.sound?(bin.triggers>1?"合计":"×")+bin.copies:"")+(bin.unknown?"?":"")||"振";
        ctx.font="bold 9px system-ui,sans-serif";
        const w=ctx.measureText(label).width,tx=clamp(x-w/2,left,right-w);
        if(tx>=labelRight&&tx+w<=right){ctx.fillStyle=index===0?"#78e6c5":"#ffe0a0";ctx.fillText(label,tx,lane.bottom-28);labelRight=tx+w+3;}
@@ -659,7 +696,8 @@
    Math.max(0,total()-windowSpan));
   schedule();
  }
- function showCursor(sec){
+ function showCursor(sec,keepCue=false){
+  if(!keepCue){selectedCue=null;renderCueDetails();}
   if(!result)return;
   cursor=clamp(Math.floor(sec),0,total()-1);
   if(cursor<windowStart||cursor>windowStart+windowSpan){
@@ -763,7 +801,7 @@
  function refreshFilters(){
   if(!result)return;
   metrics();plotHourBars();schedule();
-  if(cursor>=0)showCursor(cursor);
+  if(cursor>=0)showCursor(cursor,true);
   $("sleepPreviousEvent").disabled=!events().length;
   $("sleepNextEvent").disabled=!events().length;
  }
@@ -771,11 +809,13 @@
   if(!evt||!Array.isArray(evt.levels_dbfs)||!evt.levels_dbfs.length){
    panel.hidden=true;result=null;return;
   }
-  const same=result&&result.id===evt.id;
+  const same=result&&result.id===evt.id, wasAi=result?.detection_mode==="ai";
   if(result?.levels_dbfs!==evt.levels_dbfs||result?.live_loudness_limit_dbfs!==evt.live_loudness_limit_dbfs)
    recordingThreshold=recordedLoudness(evt);
   result=evt;panel.hidden=false;
   if(!same){
+   $("sleepReplayView").value=evt.detection_mode==="ai"?"overview":"compare";
+   selectedCue=null;renderCueDetails();
    initializeAxis(evt);
    cursor=-1;playheadSeconds=-1;playheadActive=false;followPlayback=true;
    windowStart=0;windowSpan=total();
@@ -785,6 +825,7 @@
     (timeModeById.get(evt.id)||"clock"):"relative";
   }
   else{
+   if(wasAi&&evt.detection_mode!=="ai"&&overview())$("sleepReplayView").value="compare";
    windowSpan=clamp(windowSpan,5,total());
    windowStart=clamp(windowStart,0,Math.max(0,total()-windowSpan));
   }
@@ -856,6 +897,9 @@
  for(const zoom of document.querySelectorAll("[data-sleep-zoom]")){
   zoom.onclick=()=>{if(!result)return;
    const size=zoom.dataset.sleepZoom==="all"?total():Number(zoom.dataset.sleepZoom);
+   if(result.detection_mode==="ai"&&zoom.dataset.sleepZoom==="all"){
+    $("sleepReplayView").value="overview";selectedCue=null;renderCueDetails();
+   }else if(overview())$("sleepReplayView").value="compare";
    setSpan(size,cursor>=0?cursor:windowStart+windowSpan/2);
   };
  }
@@ -958,7 +1002,15 @@
   if(tapped){
    const sec=secAt(localX(evt)),now=Date.now(),x=localX(evt);
    const y=evt.clientY-canvas.getBoundingClientRect().top,top=plotSize().top;
-   if(densityVisible()&&x>=plotSize().left&&x<=plotSize().right&&y>=top-42&&y<=top-19){
+   if(overview()&&x>=plotSize().left&&x<=plotSize().right){
+    if(y>=46&&y<=82){
+     const near=overviewCues.reduce((best,p)=>Math.abs(x-p.x)<Math.abs(x-(best?.x??Infinity))?p:best,null);
+     if(near&&Math.abs(x-near.x)<=12)focusActualCue(near.e);
+    }else if(y>=8&&y<=44){
+     $("sleepReplayView").value="compare";setSpan(Math.min(600,total()),sec);showCursor(sec);
+    }
+    lastTap.at=0;
+   }else if(densityVisible()&&x>=plotSize().left&&x<=plotSize().right&&y>=top-42&&y<=top-19){
     if(playheadActive)followPlayback=false;
     setSpan(Math.min(600,total()),sec);showCursor(sec);lastTap.at=0;
    }else if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
@@ -1011,14 +1063,43 @@
    0,Math.max(0,total()-span));
   windowSpan=span;schedule();
  },{passive:false});
- window.BodyTraceSleepVisual={cueSoundCopies:actualCopies,
+ function renderCueDetails(){
+  const detail=$("sleepCueDetails");if(!detail)return;
+  detail.hidden=!selectedCue;
+  if(!selectedCue){detail.textContent="";return;}
+  const e=selectedCue,p=e.parameters||{};
+  const valid=Number.isFinite(e.detector_offset_ms)&&e.detector_offset_ms>=0&&e.detector_offset_ms<total()*1000;
+  const i=valid?Math.floor(e.detector_offset_ms/1000):-1;
+  const exact=result.short_levels_dbfs?.length===total(),v=exact&&!recordingGaps().mask[i]?result.short_levels_dbfs[i]:null;
+  const limit=recordingThreshold?.values[i];
+  const db=Number.isFinite(v)&&Number.isFinite(limit)?" · 差 "+(v-limit>=0?"+":"")+(v-limit).toFixed(1)+" dB":"";
+  const count=p.trigger_qualified_seconds,needed=p.trigger_episodes??p.minimum??e.minimum,span=p.trigger_window_seconds;
+  const score=Number.isFinite(e.score)?e.score:result.ai_snore_scores?.[i],aiLimit=p.threshold??e.threshold;
+  const lines=["实际提醒 "+stamp(e.offset_ms/1000)+(valid?" · 触发 "+stamp(i):" · 未记录触发时间"),
+   "触发响度 "+(Number.isFinite(v)?v.toFixed(1)+" dBFS":"未记录")+" / "+
+   (recordingThreshold?.actual?"当晚实记门槛 ":"当晚门槛（回算） ")+(Number.isFinite(limit)?limit.toFixed(1)+" dBFS":"不可用")+db,
+   "AI "+(Number.isFinite(score)?score.toFixed(3):"未记录")+(Number.isFinite(aiLimit)?" / 门槛 "+aiLimit.toFixed(2):"")+
+   " · "+(Number.isFinite(span)?span+" 秒内":"本窗口")+"命中 "+(Number.isFinite(count)?count+" 次":"未记录")+
+   (Number.isFinite(needed)?" / 设定 "+needed+" 次":"")+(p.trigger_path==="window_followup"?" · 续播条件":"")];
+  detail.textContent=lines.join("\n");
+ }
+ function focusActualCue(e){
+  if(!result||!e||!Number.isFinite(e.offset_ms)||e.offset_ms<0||!total())return;
+  const ms=e.detector_offset_ms;
+  const sec=Number.isFinite(ms)&&ms>=0&&ms<total()*1000?ms/1000:e.offset_ms/1000;
+  $("sleepReplayView").value="compare";
+  if(playheadActive)followPlayback=false;
+  selectedCue=e;showCursor(sec,true);setSpan(Math.min(60,total()),sec);renderCueDetails();
+  panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
+ }
+ window.BodyTraceSleepVisual={cueSoundCopies:actualCopies,focusActualCue,
   focus(start,end){
    if(!result)return;
    const mid=(Number(start)+Number(end))/2;
    showCursor(mid);setSpan(Math.min(600,total()),mid);
    panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
   },
-  focusFeedback(sec){if(!result)return;showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
+  focusFeedback(sec){if(!result)return;if(overview())$("sleepReplayView").value="compare";showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
   refreshFilters,
   setReplayPreview,
   setCursor:showCursor,

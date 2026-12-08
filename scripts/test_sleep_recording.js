@@ -43,27 +43,42 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  const points=color=>paths.find(p=>p.color===color).points;
 
  render();
+ assert.equal(doc.getElementById("sleepReplayView").value,"overview");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"108px");
+ assert.equal(doc.getElementById("sleepReplaySummary").hidden,true);
+ assert.equal(doc.getElementById("sleepFeedbackTimelineLegend").hidden,true);
+ const loudnessBars=()=>bars.filter(p=>p.color==="#4d7b73");
+ assert.equal(loudnessBars().length,0);
+ assert.ok(labels.some(l=>l.label.includes("实际提醒 · 1 次")));
+ assert.ok(labels.some(l=>l.label.startsWith("疑似鼾声")));
+ doc.getElementById("sleepReplayView").value="compare";
+ window.BodyTraceSleepVisual.refreshFilters();render();
  const plan=labels.find(l=>l.label==="×4"),actual=labels.find(l=>l.label==="×2");
  assert.ok(plan&&actual&&plan.y<actual.y,"Simulated planned and confirmed actual repeats occupy separate lanes");
- const overview=points("#e8b66f");
- const center=overview;
- assert.ok(center.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
- assert.ok(overview.length<400,"Whole-night drawing must still downsample");
- const loudnessBars=()=>bars.filter(p=>p.color==="#4d7b73");
- function assertJoinedTops(line){
-  assert.ok(loudnessBars().length>0,"Historical loudness uses filled bars");
-  for(const [,x,y] of line)assert.ok(loudnessBars().some(p=>x>=p.x&&x<=p.x+p.w&&y===p.y),
-   "All points on the gold guideline reuse the measured bar top");
- }
- assertJoinedTops(overview);
-
+ assert.ok(loudnessBars().length>0&&loudnessBars().length<400);
+ assert.ok(!paths.some(p=>p.color==="#e8b66f"),"No duplicate line atop the measured bars");
  assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"354px");
  assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
  const eventFrame={type:"sleep_analysis",id:"actual-limit",background_dbfs:-44,threshold_dbfs:-37,
   detection_mode:"ai",ai_score_threshold:.6,levels_dbfs:values,short_levels_dbfs:values,
   ai_snore_scores:scores,events:[],live_loudness_limit_dbfs:values.map((v,i)=>i<3600&&Number.isFinite(v)?-50:null)};
- window.bodyTraceReceive(eventFrame);render();
- assert.ok(paths.some(p=>p.color==="#70def2"),"Actual threshold shown in the default comparison view");
+ const tappedCue={kind:"cue",offset_ms:3610000,detector_offset_ms:3596000,sound_enabled:true,
+  score:.81,parameters:{threshold:.6,trigger_window_seconds:20,trigger_qualified_seconds:4,trigger_episodes:4}};
+ window.bodyTraceReceive({...eventFrame,feedback_events:[tappedCue]});render();
+ const cueMarker=bars.find(b=>b.color==="#ffcc76");
+ assert.ok(cueMarker);
+ const tapCue={clientX:cueMarker.x+1,clientY:69,pointerId:1,pointerType:"mouse"};
+ handlers.get("pointerdown")(tapCue);handlers.get("pointerup")(tapCue);render();
+ assert.equal(window.BodyTraceSleepVisual.state().span,60);
+ assert.equal(window.BodyTraceSleepVisual.state().cursor,3596,"Focus the detector, not the later output timestamp");
+ const cueText=doc.getElementById("sleepCueDetails").textContent;
+ assert.match(cueText,/实际提醒.*触发/);
+ assert.match(cueText,/-34.0 dBFS.*-50.0 dBFS.*\+16.0 dB/);
+ assert.match(cueText,/0.810.*20 秒内命中 4 次/);
+ window.BodyTraceSleepVisual.focusActualCue({kind:"cue",offset_ms:3610000});
+ assert.match(doc.getElementById("sleepCueDetails").textContent,/未记录触发时间.*\n.*触发响度 未记录/);
+ render();
+ assert.ok(paths.some(p=>p.color==="#70def2"),"Actual threshold shown after opening a real cue");
  assert.match(doc.getElementById("sleepRecordedLoudnessLegend").textContent,/当晚实记/);
  assert.ok(labels.some(l=>l.label.includes("dBFS")),"Measured waveform uses the absolute dBFS axis");
  window.bodyTraceReceive({...eventFrame,id:"synthetic",live_loudness_limit_dbfs:undefined,
@@ -73,8 +88,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  window.BodyTraceSleepVisual.refreshFilters();render();
  assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"450px");
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
- const fullWave=points("#e8b66f");
- const lowY=Math.max(...fullWave.map(p=>p[2])),highY=Math.min(...fullWave.map(p=>p[2]));
+ const highY=Math.min(...loudnessBars().map(b=>b.y));
  const [previewBar,soundBar,vibrationBar]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>bars.find(p=>p.color===c));
  assert.equal(previewBar.x+previewBar.w/2,soundBar.x+soundBar.w,"Simulated and actual bars must align");
  assert.equal(soundBar.x+soundBar.w,vibrationBar.x,"The two real channels share one trigger position");
@@ -95,13 +109,10 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.deepEqual(bars.filter(b=>b.color.startsWith("rgba(247,130,157,")).map(b=>[b.x,b.w,b.color]),densityBefore,"Changing simulation threshold does not change recorded density");
  window.BodyTraceSleepVisual.setReplayPreview("synthetic",{ai:.60,rise:5,limits,markers:[{second:3596,planned_sound_copies:4}]});render();
  window.BodyTraceSleepVisual.focusFeedback(3596);render();
- const detail=points("#e8b66f");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
  assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
  assert.equal(loudnessBars().length,59,"One-minute zoom draws one bar for every valid second");
- assertJoinedTops(detail);
- assert.equal(highY-46,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
- assert.ok(lowY-46<=Math.max(...detail.map(p=>p[2])),"An overview bucket uses its strongest short RMS, not its quietest sample");
+ assert.equal(highY-46,Math.min(...loudnessBars().map(b=>b.y)),"Zoom-out must retain the loudest sample");
  assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
  const gapRms=Array(120).fill(-42),gapPeak=Array(120).fill(-34);
  const gapShort=Array(120).fill(-36);
@@ -127,7 +138,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
   levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[]});
  render();
- const densityLabel=labels.find(l=>l.label.startsWith("鼾声密度"));
+ const densityLabel=labels.find(l=>l.label.startsWith("疑似鼾声"));
  assert.ok(densityLabel);
  const mouse={clientX:175,clientY:densityLabel.y+13,pointerId:1,pointerType:"mouse"};
  handlers.get("pointerdown")(mouse);handlers.get("pointerup")(mouse);render();
@@ -316,7 +327,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   assert.match(el("sleepRecordingResult").textContent,/已保存在 APP 本机存储/);
   const stamp=(day,h,m,s)=>new Date(2026,11,day,h,m,s).getTime();
   calls.located=[];
-  sleepWindow.BodyTraceSleepVisual={focusFeedback:second=>calls.located.push(second)};
+  sleepWindow.BodyTraceSleepVisual={focusActualCue:event=>calls.located.push(event)};
   const actualEvents=[
     {kind:"cue",time_ms:stamp(7,0,0,3),offset_ms:7800,detector_offset_ms:6000,sound_enabled:true,vibration:true},
     {kind:"planned",time_ms:stamp(7,0,0,1),offset_ms:6000},
@@ -337,9 +348,9 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
    ["未记录钟表时间","提示音"]
   ],"Across midnight, use logged wall time, not the graph time mode or revised start");
   times[1].children[1].onclick();
-  assert.deepEqual(calls.located,[6],"Use the contributing detector sample, not the later playback clock");
+  assert.equal(calls.located[0].detector_offset_ms,6000,"Forward the full cue including detector timestamp");
   times[0].children[1].onclick();
-  assert.deepEqual(calls.located,[6,2.3],"Old cues without detector offsets can still locate playback");
+  assert.equal(calls.located[1].offset_ms,2300,"Old cues without detector offsets can still locate playback");
   assert.equal(calls.decode.length,1,"Listing cues must not re-analyze the recording");
 
   const recovered={...owned,id:"live_recovered",levels_cached:false,live_cache_available:true};
