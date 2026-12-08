@@ -24,13 +24,13 @@
  const densityVisible=()=>result?.detection_mode==="ai"&&aiMode()&&windowSpan>=3600;
  const replayView=()=>$("sleepReplayView")?.value||"overview";
  const overview=()=>replayView()==="overview";
- const compactHeight=108;
+ const overviewLanesHeight=90;
  let selectedCue=null,overviewCues=[];
  const actualCues=()=>(result?.feedback_events||[]).filter(e=>e?.kind==="cue"&&
   Number.isFinite(e.offset_ms)&&e.offset_ms>=0&&(e.sound_enabled!==false||e.vibration===true));
  const canShowActual=()=>$("sleepShowFeedbackMarkers")?.checked!==false;
  const replayExtra=()=>!comparisonAvailable()?0:replayView()==="compare"?100:replayView()==="trend"?94:196;
- const chartExtra=()=>replayExtra()+(densityVisible()?46:0);
+ const chartExtra=()=>overview()?overviewLanesHeight:replayExtra()+(densityVisible()?46:0);
  function setReplayPreview(id,data){
   replayPreview=data?{id,status:"ready",...data}:null;
   if(cursor>=0&&result?.id===id)showCursor(cursor,true);
@@ -173,7 +173,6 @@
  function plotSize(){
   const width=Math.max(240,Math.round(canvas.getBoundingClientRect().width||320));
   const extra=chartExtra();
-  if(overview())return {width,left:42,right:width-12,top:14,bottom:81,plotWidth:width-54};
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
@@ -397,10 +396,10 @@
    if(seen&&seen<stop-start){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,Math.max(1,w-.5),3);}
   }
  }
- function drawOverview(ctx,{left,right,plotWidth,top,bottom},xAt){
+ function drawOverview(ctx,{left,right,plotWidth},xAt,gaps){
   const from=windowStart,to=Math.min(total(),windowStart+windowSpan);
   if(densityVisible()||result.detection_mode==="ai"&&aiMode()){
-   drawSnoreDensity(ctx,recordingGaps(),{top:60,left,right,plotWidth,xAt},true);
+   drawSnoreDensity(ctx,gaps,{top:60,left,right,plotWidth,xAt},true);
   }else{
    ctx.fillStyle=COLORS.text;ctx.fillText("鼾声密度不可用 · 可切换 AI 鼾声识别",left,14);
    ctx.fillStyle="#263841";ctx.fillRect(left,21,plotWidth,18);
@@ -416,34 +415,24 @@
    ctx.fillStyle="#ffcc76";ctx.fillRect(x-1,64,2,12);
    if(e.vibration===true){ctx.fillStyle="#c6a0ff";ctx.fillRect(x-1,72,2,4);}
   }
-  const pin=(t,color)=>{
-   if(t<windowStart||t>windowStart+windowSpan)return;
-   const x=xAt(t);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();
-   ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-  };
-  pin(cursor,"#ffe7b2");pin(playheadSeconds,"#ff3557");
-  for(let i=0;i<=2;i++){
-   const t=windowStart+windowSpan*i/2;
-   ctx.textAlign=i===0?"left":i===2?"right":"center";ctx.fillStyle=COLORS.text;
-   ctx.fillText(windowSpan>=1800?stamp(t).slice(0,-3):stamp(t),left+plotWidth*i/2,96);
-  }
-  ctx.textAlign="left";
+
  }
  function draw(){
   if(!result||!total())return;
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
-  const replay=activeReplay(),compare=comparisonAvailable(),extra=chartExtra(),mode=replayView(),density=densityVisible();
   const compact=overview();
-  canvas.style.height=(compact?compactHeight:208+extra)+"px";
+  const replay=compact?null:activeReplay(),compare=!compact&&comparisonAvailable(),
+   extra=chartExtra(),mode=replayView(),density=!compact&&densityVisible();
+  canvas.style.height=(208+extra)+"px";
   if($("sleepOverviewHint"))$("sleepOverviewHint").hidden=!compact;
-  if($("sleepFeedbackTimelineLegend"))$("sleepFeedbackTimelineLegend").hidden=compact;
-  $("sleepWaveSelection").hidden=compact||!!selectedCue;
+  if($("sleepFeedbackTimelineLegend"))$("sleepFeedbackTimelineLegend").hidden=false;
+  $("sleepWaveSelection").hidden=!!selectedCue;
   if($("sleepCueDetails"))$("sleepCueDetails").hidden=compact||!selectedCue;
   if($("sleepReplayViewWrap"))$("sleepReplayViewWrap").hidden=false;
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=compact||!compare||mode==="trend";
   if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=compact||!compare||mode==="trend";
-  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compare&&mode!=="trend";
+  if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compact||compare&&mode!=="trend";
   const exactShort=Array.isArray(result.short_levels_dbfs)&&result.short_levels_dbfs.length===total();
   const loudnessLabel=$("sleepLoudnessColumnsLegend");
   if(loudnessLabel)loudnessLabel.textContent=exactShort?"▮ 触发用短时响度":"▮ 平均电平（未保存触发响度）";
@@ -454,8 +443,8 @@
   }
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
   if($("sleepDensityLegend"))$("sleepDensityLegend").hidden=!density;
-  if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=density;
-  const height=compact?compactHeight:208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
+  if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=compact||density;
+  const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
    canvas.width=deviceW;canvas.height=deviceH;
@@ -469,9 +458,9 @@
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
-  if(compact){drawOverview(ctx,{left,right,plotWidth,top,bottom},xAt);updateZoomButtons();return;}
-  overviewCues=[];
   const gaps=recordingGaps();
+  if(compact)drawOverview(ctx,{left,right,plotWidth},xAt,gaps);
+  else overviewCues=[];
   if(compare){
    const aiTop=mode==="trend"?9:104,aiBottom=mode==="trend"?83:188,ay=v=>aiBottom-clamp(v,0,1)*(aiBottom-aiTop);
    const dbMax=40,dy=v=>ay(v/dbMax);
@@ -575,7 +564,7 @@
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
-  for(const event of density?[]:events()){
+  for(const event of compact||density?[]:events()){
    const a=Math.max(windowStart,Number(event.start_sec)),b=Math.min(windowStart+windowSpan,Number(event.end_sec));
    if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;
    const x=xAt((a+b)/2),key=Math.round(x/5);
@@ -652,7 +641,7 @@
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
-  if($("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
+  if(!compact&&$("sleepShowFeedbackMarkers")?.checked&&Array.isArray(result.feedback_events)){
    const buckets=new Map();
    for(const event of result.feedback_events){
     if((compare&&mode!=="trend"&&event.kind==="cue")||event.kind==="snore_detected")continue; // AI curve already shows these; retain exact timestamps in event list.
@@ -1026,7 +1015,7 @@
   if(tapped){
    const sec=secAt(localX(evt)),now=Date.now(),x=localX(evt);
    const y=evt.clientY-canvas.getBoundingClientRect().top,top=plotSize().top;
-   if(overview()&&x>=plotSize().left&&x<=plotSize().right){
+   if(overview()&&y>=8&&y<=82&&x>=plotSize().left&&x<=plotSize().right){
     if(y>=46&&y<=82){
      const near=overviewCues.reduce((best,p)=>Math.abs(x-p.x)<Math.abs(x-(best?.x??Infinity))?p:best,null);
      if(near&&Math.abs(x-near.x)<=12)focusActualCue(near.e);
@@ -1034,7 +1023,7 @@
      $("sleepReplayView").value="compare";setSpan(Math.min(600,total()),sec);showCursor(sec);
     }
     lastTap.at=0;
-   }else if(densityVisible()&&x>=plotSize().left&&x<=plotSize().right&&y>=top-42&&y<=top-19){
+   }else if(!overview()&&densityVisible()&&x>=plotSize().left&&x<=plotSize().right&&y>=top-42&&y<=top-19){
     if(playheadActive)followPlayback=false;
     setSpan(Math.min(600,total()),sec);showCursor(sec);lastTap.at=0;
    }else if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){

@@ -44,11 +44,11 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
  render();
  assert.equal(doc.getElementById("sleepReplayView").value,"overview");
- assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"108px");
+ assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"298px");
  assert.equal(doc.getElementById("sleepReplaySummary").hidden,true);
- assert.equal(doc.getElementById("sleepFeedbackTimelineLegend").hidden,true);
+ assert.equal(doc.getElementById("sleepFeedbackTimelineLegend").hidden,false);
  const loudnessBars=()=>bars.filter(p=>p.color==="#4d7b73");
- assert.equal(loudnessBars().length,0);
+ assert.ok(loudnessBars().length>0,"Whole-night overview includes measured loudness bars");
  assert.ok(labels.some(l=>l.label.includes("实际提醒 · 1 次")));
  assert.ok(labels.some(l=>l.label.startsWith("疑似鼾声")));
  doc.getElementById("sleepReplayView").value="compare";
@@ -68,6 +68,8 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   {kind:"planned",sound_enabled:true,parameters:{trial_id:"tapped",direct_repeats:3}},
   {kind:"execution_completed",parameters:{trial_id:"tapped",completed_sound_copies:2}}
  ]});render();
+ assert.ok(paths.some(p=>p.color==="#70def2"),"Recorded threshold is visible in the default overview");
+ assert.ok(labels.some(l=>l.label.includes("dBFS")),"The overview uses absolute dBFS with recorded threshold");
  const cueMarker=bars.find(b=>b.color==="#ffcc76");
  assert.ok(cueMarker);
  const tapCue={clientX:cueMarker.x+1,clientY:69,pointerId:1,pointerType:"mouse"};

@@ -254,10 +254,10 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     document.getElementById("sleepRecordingPanel")?.setAttribute("open","");
    });
    const canvas=page.locator("#sleepWaveCanvas");
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="108px");
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="298px");
    assert.equal(await page.locator("#sleepReplayView").inputValue(),"overview");
    assert.equal(await page.locator("#sleepOverviewHint").isVisible(),true);
-   assert.equal(await page.locator("#sleepFeedbackTimelineLegend").isVisible(),false);
+   assert.equal(await page.locator("#sleepFeedbackTimelineLegend").isVisible(),true);
    const {width}=await canvas.boundingBox();
    await canvas.click({position:{x:42+(width-54)/2,y:70}});
    await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().span===60);
