@@ -850,7 +850,7 @@
   refreshFilters();
  }
  function playFromCursor(){
-  if(!result||captureActive)return;
+  if(!result||captureActive)return false;
   const now=cursor>=0?cursor:0;
   const skip=$("sleepSkipQuiet").checked;
   let ranges;
@@ -859,13 +859,13 @@
     .map(e=>[Math.floor(Math.max(Number(e.start_sec),now)),Math.ceil(e.end_sec)]);
    if(!ranges.length){
     $("sleepPlaybackStatus").textContent="当前游标之后没有满足筛选条件的片段";
-    return;
+    return false;
    }
    if(ranges.length>3000)ranges=ranges.slice(0,3000);
   }else ranges=[[now,total()]];
   if(!window.BodyTraceNative?.sleepPlaySequence){
    $("sleepPlaybackStatus").textContent="请安装支持连续播放的新版 APK";
-   return;
+   return false;
   }
   $("sleepPlaybackStatus").textContent=skip?"正在准备有效片段连续播放…":
    "正在从 "+stamp(now)+" 播放…";
@@ -873,6 +873,25 @@
   playheadSeconds=now;
   schedule();
   window.BodyTraceNative.sleepPlaySequence(result.id,JSON.stringify(ranges),skip);
+  return true;
+ }
+ // Chart taps pick a playback target, not merely the yellow analysis cursor.
+ // During playback, rebuild the validated range queue from the new target.
+ // While paused, stop the old queue but leave the new target silent until Play.
+ function selectPlaybackPoint(sec){
+  const mode=playbackMode,hadPlayback=playheadSeconds>=0;
+  showCursor(sec);
+  if(captureActive||!hadPlayback&&mode==="idle")return;
+  playheadSeconds=cursor;
+  if((mode==="playing"||mode==="preparing")&&playFromCursor())return;
+  if(mode!=="idle"){
+   window.BodyTraceNative?.sleepStopPlayback?.();
+   playbackMode="idle";
+   renderTransport();
+  }
+  playheadActive=false;
+  if(mode==="paused"||mode==="idle")$("sleepPlaybackStatus").textContent="已定位到 "+stamp(cursor)+" · 按播放继续";
+  schedule();
  }
  function playEvent(index){
   const event=events()[index];
@@ -1029,7 +1048,7 @@
    }else if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
     setSpan(Math.max(30,windowSpan/2),sec);
     lastTap.at=0;
-   }else{showCursor(sec);lastTap={at:now,x};}
+   }else{selectPlaybackPoint(sec);lastTap={at:now,x};}
   }
   resetGesture();
   if(!pointers.size)gestureHadMultiple=false;

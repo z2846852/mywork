@@ -220,6 +220,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     const n=120,levels=Array(n).fill(-42),calls=window.__transportCalls=[];
     window.BodyTraceNative.sleepPlaySequence=(id,ranges)=>calls.push(["play",id,JSON.parse(ranges)]);
     window.BodyTraceNative.sleepTogglePlaybackPause=id=>calls.push(["toggle",id]);
+    window.BodyTraceNative.sleepStopPlayback=()=>calls.push(["stop"]);
     window.bodyTraceReceive({type:"sleep_analysis",id:"transport-fixture",date_basis:"imported_at",
      threshold_dbfs:-35,levels_dbfs:levels,short_levels_dbfs:levels,events:[]});
    });
@@ -240,6 +241,19 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.deepEqual(await page.evaluate(()=>window.__transportCalls.slice(1)),[["toggle","transport-fixture"],["toggle","transport-fixture"]]);
    await emit({playing:false,paused:false});
    assert.match(await bottom.innerText(),/播放/);
+   const chart=page.locator("#sleepWaveCanvas");
+   await emit({playing:true});
+   await chart.click({position:{x:120,y:133}});
+   const playingSeek=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   assert.equal(playingSeek.playheadSeconds,playingSeek.cursor);
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["play","transport-fixture",[[playingSeek.cursor,120]]]);
+   await emit({playing:false,paused:true});
+   await chart.click({position:{x:230,y:133}});
+   const pausedSeek=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   assert.equal(pausedSeek.playheadSeconds,pausedSeek.cursor);
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["stop"]);
+   await bottom.click();
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["play","transport-fixture",[[pausedSeek.cursor,120]]]);
   });
   await run("sleep-overview-opens-real-cue",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
