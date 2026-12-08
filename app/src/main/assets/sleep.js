@@ -1174,12 +1174,12 @@
    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
   }
   if(!f?.levels?.length)return;
-  const n=f.levels.length,dx=w/n;
+  const n=f.levels.length,left=41,dx=(w-left)/n;
   const db=v=>154-Math.max(0,Math.min(1,(v+90)/90))*119;
   for(let i=0;i<n;i++){
-   const x=(i+.5)*dx,level=f.levels[i],peak=f.peaks[i],score=f.scores[i];
-   if(Number.isFinite(level)){
-    const y=db(level),py=Number.isFinite(peak)?db(peak):y;
+   const x=left+(i+.5)*dx,level=f.levels[i],peak=(f.short_levels||f.peaks)[i],score=f.scores[i];
+   if(Number.isFinite(peak)||Number.isFinite(level)){
+    const py=db(Number.isFinite(peak)?peak:level),y=Number.isFinite(level)?Math.max(py,db(level)):155;
     ctx.fillStyle="#326558";ctx.fillRect(x-dx*.35,y,Math.max(1,dx*.7),155-y);
     ctx.fillStyle="#87dab2";ctx.fillRect(x-dx*.25,py,Math.max(1,dx*.5),Math.max(1,y-py));
    }
@@ -1188,6 +1188,17 @@
     ctx.fillStyle="#c3a5f0";ctx.fillRect(x-dx*.25,236-bh,Math.max(1,dx*.5),bh);
    }
   }
+  ctx.fillStyle="#a9cbbf";ctx.font="15px sans-serif";
+  for(const value of [-90,-60,-30,0])ctx.fillText(String(value),4,Math.max(41,db(value)));
+  const limits=f.live_loudness_limit_dbfs||[];
+  ctx.beginPath();ctx.strokeStyle="#70def2";ctx.lineWidth=2;let previous=false;
+  for(let i=0;i<n;i++){
+   const v=limits[i];if(!Number.isFinite(v)){previous=false;continue;}
+   const x=left+(i+.5)*dx,y=db(v);
+   if(previous)ctx.lineTo(x,y);else{ctx.moveTo(x-.5,y);ctx.lineTo(x+.5,y);}
+   previous=true;
+  }
+  ctx.stroke();
  }
  function showNightFrame(){
   const f=nightFrame;
@@ -1199,6 +1210,9 @@
   $("sleepOvernightStatus").textContent=f?.sample_count?
    "已录 "+duration(f.sample_count)+(f.limited?" · 已达到图表记录上限":""):
    bridge()?.sleepLiveOverview?"等待读取声音数据…":"请更新完整 APK 后查看实时声音图。";
+  $("sleepOvernightLoudnessKey").textContent=f?.live_loudness_limit_dbfs?.some(Number.isFinite)?
+   "绿柱：实测短时响度 · 蓝线：实际门槛"+(f.seconds_per_bin>1?"（每格最低门槛）":""):
+   "绿柱：实测短时响度 · 暂无实际门槛（反馈关闭或该秒无有效判定）";
   $("sleepOvernightFrom").textContent=f?.sample_count?nightTime(f,f.from_second):"—";
   $("sleepOvernightTo").textContent=f?.sample_count?nightTime(f,f.to_second):"—";
   drawNight();
@@ -1229,7 +1243,8 @@
  nightCanvas.addEventListener("click",evt=>{
   if(nightRange!==-1||!nightFrame?.sample_count)return;
   const bounds=nightCanvas.getBoundingClientRect();
-  const ratio=Math.max(0,Math.min(1,(evt.clientX-bounds.left)/Math.max(1,bounds.width)));
+  const axisWidth=bounds.width*41/nightCanvas.width;
+  const ratio=Math.max(0,Math.min(1,(evt.clientX-bounds.left-axisWidth)/Math.max(1,bounds.width-axisWidth)));
   const sec=Math.min(nightFrame.sample_count-1,Math.floor(ratio*nightFrame.to_second));
   selectNightRange(Math.floor(sec/60)*60);
  });

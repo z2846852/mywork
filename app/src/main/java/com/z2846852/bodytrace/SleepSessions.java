@@ -452,7 +452,7 @@ final class SleepSessions {
         JSONArray refs=new JSONArray();
         boolean explicitSource=doc.has("analysis_source");
         if(levels!=null&&levels.length()>0){
-            String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores"};
+            String[] keys={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores",LiveSleepTrace.LOUDNESS_LIMIT};
             for(int start=0;start<levels.length();start+=10800){
                 int end=Math.min(start+10800,levels.length());
                 JSONObject part=new JSONObject().put("schema_version",1).put("archive_part","analysis")
@@ -562,6 +562,9 @@ final class SleepSessions {
                 if(shortLevels!=null&&
                         shortLevels.length()==doc.getJSONArray("levels_dbfs").length())
                     doc.put("short_levels_dbfs",shortLevels);
+                JSONArray thresholds=envelope.optJSONArray(LiveSleepTrace.LOUDNESS_LIMIT);
+                if(thresholds!=null&&thresholds.length()==doc.getJSONArray("levels_dbfs").length())
+                    doc.put(LiveSleepTrace.LOUDNESS_LIMIT,thresholds);
                 JSONArray ai=envelope.optJSONArray("ai_snore_scores");
                 if(ai!=null&&ai.length()==doc.getJSONArray("levels_dbfs").length()){
                     doc.put("ai_snore_scores",ai);
@@ -625,6 +628,10 @@ final class SleepSessions {
                     envelope.put("ai_speech_scores",speechScores);
                 envelope.put("ai_model",metadata.optString("ai_model",""));
             }
+            JSONArray thresholds=metadata.optJSONArray(LiveSleepTrace.LOUDNESS_LIMIT);
+            if(thresholds!=null&&thresholds.length()==levels.length())
+                envelope.put(LiveSleepTrace.LOUDNESS_LIMIT,thresholds);
+            metadata.remove(LiveSleepTrace.LOUDNESS_LIMIT);
             writeJson(envelopeFile(context,id),envelope);
             metadata.remove("levels_dbfs");
             metadata.remove("peak_levels_dbfs");

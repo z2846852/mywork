@@ -52,6 +52,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
  assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"354px");
  assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
+ const eventFrame={type:"sleep_analysis",id:"actual-limit",background_dbfs:-44,threshold_dbfs:-37,
+  detection_mode:"ai",ai_score_threshold:.6,levels_dbfs:values,short_levels_dbfs:values,
+  ai_snore_scores:scores,events:[],live_loudness_limit_dbfs:values.map((v,i)=>i<3600&&Number.isFinite(v)?-50:null)};
+ window.bodyTraceReceive(eventFrame);render();
+ assert.ok(paths.some(p=>p.color==="#70def2"),"Actual threshold shown in the default comparison view");
+ assert.match(doc.getElementById("sleepRecordedLoudnessLegend").textContent,/当晚实记/);
+ assert.ok(labels.some(l=>l.label.includes("dBFS")),"Measured waveform uses the absolute dBFS axis");
+ window.bodyTraceReceive({...eventFrame,id:"synthetic",live_loudness_limit_dbfs:undefined,
+  feedback_events:[{kind:"cue",offset_ms:3596000,vibration:true,parameters:{trial_id:"test"}},{kind:"execution_failed",parameters:{trial_id:"test",completed_sound_copies:2}}]});
+ render();
  doc.getElementById("sleepReplayView").value="all";
  window.BodyTraceSleepVisual.refreshFilters();render();
  assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"450px");
@@ -117,6 +127,24 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(window.BodyTraceSleepVisual.state().cursor,3600);
  assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
 
+}
+
+// Archived nights replay their own settings, preserve gaps and prefer native thresholds.
+{
+ const node=()=>({style:{},getContext:()=>({}),addEventListener(){},classList:{toggle(){}}});
+ const window={addEventListener(){}};
+ vm.runInNewContext(sleepVisualization,{window,document:{getElementById:node,querySelectorAll:()=>[]},requestAnimationFrame(){}});
+ const settings=(rise,armed)=>({trigger_rule_version:6,threshold:.6,trigger_rise_db:rise,
+  trigger_window_seconds:20,trigger_episodes:4,feedback_armed:armed});
+ const frame={levels_dbfs:[-50,-40,-90,-30,-45],short_levels_dbfs:[-49,-37,-89,-28,-40],
+  ai_snore_scores:[.1,.9,.1,.9,.9],recorded_loudness_validity:"QH?Hh",
+  recorded_loudness_settings:[{second:0,settings:settings(6,true)},
+   {second:3,settings:settings(9,true)},{second:4,settings:settings(9,false)}]};
+ const calc=window.BodyTraceRecordedLoudness;
+ assert.equal(JSON.stringify(calc(frame)),JSON.stringify({values:[-44,-44,null,-21,null],actual:false}));
+ assert.equal(JSON.stringify(calc({...frame,live_loudness_limit_dbfs:[-41,null,null,-19,null]})),
+  JSON.stringify({values:[-41,null,null,-19,null],actual:true}),"Do not overwrite recorded thresholds or fill native gaps");
+ assert.equal(calc({...frame,recorded_loudness_validity:undefined}),null);
 }
 
 // Sleep UX regression: an imported document is analyzed once, stale status

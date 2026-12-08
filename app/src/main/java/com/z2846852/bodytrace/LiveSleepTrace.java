@@ -11,6 +11,8 @@ final class LiveSleepTrace {
     final String id;
     final long startedMs;
     private final double[][] data=new double[5][LIMIT];
+    private final double[] limits=new double[LIMIT];
+    private int limitCount;
     private final boolean[] feedbackMasked=new boolean[LIMIT];
     private int size;
     private boolean closed;
@@ -19,6 +21,7 @@ final class LiveSleepTrace {
         this.id=id;
         this.startedMs=startedMs;
         for(double[] row:data)Arrays.fill(row,Double.NaN);
+        Arrays.fill(limits,Double.NaN);
     }
     synchronized int addEnvelope(double rms,double peak,double shortRms){
         if(closed||size>=LIMIT)return size;
@@ -34,6 +37,12 @@ final class LiveSleepTrace {
             data[3][second]=snore;data[4][second]=speech;
         }
     }
+    static final String LOUDNESS_LIMIT="live_loudness_limit_dbfs";
+    synchronized void decisionLimit(int second,double dbfs){
+        if(closed||second<0||second>=size||!Double.isFinite(dbfs))return;
+        if(!Double.isFinite(limits[second]))limitCount++;
+        limits[second]=dbfs;
+    }
     // -1: full session as peak-preserving bins. -2: trailing minute.
     // Nonnegative: fixed minute at this recording-relative second.
     synchronized JSONObject overview(int range)throws Exception{
@@ -41,14 +50,18 @@ final class LiveSleepTrace {
             Math.min(Math.max(0,end-1),Math.max(0,range));
         if(range>=0)end=Math.min(end,start+60);
         int stride=Math.max(1,(end-start+359)/360);
-        JSONArray levels=new JSONArray(),peaks=new JSONArray(),scores=new JSONArray();
+        JSONArray levels=new JSONArray(),peaks=new JSONArray(),scores=new JSONArray(),thresholds=new JSONArray(),shortLevels=new JSONArray();
         for(int at=start;at<end;at+=stride){
-            double level=Double.NEGATIVE_INFINITY,peak=level,score=level;
+            double level=Double.NEGATIVE_INFINITY,peak=level,score=level,shortPeak=level,threshold=Double.POSITIVE_INFINITY;
             for(int i=at;i<Math.min(at+stride,end);i++){
                 if(Double.isFinite(data[0][i]))level=Math.max(level,data[0][i]);
                 if(Double.isFinite(data[1][i]))peak=Math.max(peak,data[1][i]);
+                if(Double.isFinite(data[2][i]))shortPeak=Math.max(shortPeak,data[2][i]);
                 if(Double.isFinite(data[3][i]))score=Math.max(score,data[3][i]);
+                if(Double.isFinite(limits[i]))threshold=Math.min(threshold,limits[i]);
             }
+            thresholds.put(Double.isFinite(threshold)?Double.valueOf(threshold):JSONObject.NULL);
+            shortLevels.put(Double.isFinite(shortPeak)?Double.valueOf(shortPeak):JSONObject.NULL);
             levels.put(Double.isFinite(level)?Double.valueOf(level):JSONObject.NULL);
             peaks.put(Double.isFinite(peak)?Double.valueOf(peak):JSONObject.NULL);
             scores.put(Double.isFinite(score)?Double.valueOf(score):JSONObject.NULL);
@@ -56,7 +69,7 @@ final class LiveSleepTrace {
         return new JSONObject().put("id",id).put("started_ms",startedMs)
             .put("sample_count",size).put("from_second",start).put("to_second",end)
             .put("seconds_per_bin",stride).put("levels",levels).put("peaks",peaks)
-            .put("scores",scores).put("limited",size>=LIMIT);
+            .put("scores",scores).put("short_levels",shortLevels).put(LOUDNESS_LIMIT,thresholds).put("limited",size>=LIMIT);
     }
 
     synchronized JSONObject snapshot(boolean finish)throws Exception{
@@ -75,6 +88,11 @@ final class LiveSleepTrace {
             for(int i=0;i<size;i++)row.put(Double.isFinite(data[k][i])?Double.valueOf(data[k][i]):JSONObject.NULL);
             out.put(keys[k],row);
         }
+        if(limitCount>0){
+            JSONArray threshold=new JSONArray();
+            for(int i=0;i<size;i++)threshold.put(Double.isFinite(limits[i])?Double.valueOf(limits[i]):JSONObject.NULL);
+            out.put(LOUDNESS_LIMIT,threshold);
+        }
         return out.put("missing_seconds",missing).put("feedback_masked_seconds",suppressed)
             .put("complete",size>0&&missing==0).put("finalized",finish);
     }
@@ -90,6 +108,8 @@ final class LiveSleepTrace {
             if(row==null||row.length()!=count)return false;
         }
         for(String key:keys)session.put(key,trace.get(key));
+        JSONArray thresholds=trace.optJSONArray(LOUDNESS_LIMIT);
+        if(thresholds!=null&&thresholds.length()==count)session.put(LOUDNESS_LIMIT,thresholds);
         session.put("ai_model",trace.optString("ai_model"));
         session.put("analysis_source","live_pcm");
         return true;

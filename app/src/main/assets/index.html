@@ -484,6 +484,7 @@ body.overview-muscle-open{overflow:hidden}
     <button type="button" class="secondary mini" id="sleepOvernightMark" disabled>标记鼾声</button>
    </div>
    <p class="sub" id="sleepOvernightStatus">等待读取声音数据…</p>
+   <p id="sleepOvernightLoudnessKey" class="sub">绿柱：实测短时响度 · 蓝线：录音时门槛（反馈开启时）</p>
    <canvas id="sleepOvernightGraph" width="720" height="250" role="img" aria-label="本晚实时声音和 AI 鼾声得分"></canvas>
    <div class="sleep-overnight-times"><span id="sleepOvernightFrom">—</span><span id="sleepOvernightTo">—</span></div>
    <div class="sleep-overnight-actions" id="sleepOvernightDetail" hidden>
@@ -736,6 +737,7 @@ body.overview-muscle-open{overflow:hidden}
     <div class="sleep-feedback-timeline-legend">
      <span class="level">━ 短时响度</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
      <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度 · 灰色为缺测</span>
+     <span id="sleepRecordedLoudnessLegend" hidden style="color:#70def2"></span>
      <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
      <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
     </div>
@@ -748,7 +750,7 @@ body.overview-muscle-open{overflow:hidden}
      </div>
      <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
       <span class="ai">━ AI 得分（左轴）</span><span class="level">━ 相对响度（右轴）</span>
-      <span class="sim">━ 综合分</span><span>┄ 触发门槛</span>
+      <span class="sim">━ 综合分</span><span>┄ 按当前设置模拟门槛</span>
      </div>
     </details>
    </div>

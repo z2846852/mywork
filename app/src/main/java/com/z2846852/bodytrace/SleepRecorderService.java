@@ -547,6 +547,8 @@ public final class SleepRecorderService extends Service {
                 for(short sample:block.pcm)envelope.add(sample);
                 envelope.finish();
                 boolean qualified=sustainedGate.update(block.second,triggerValid,score,feature[0],feature[1]);
+                if(armed&&block.trace!=null)
+                    block.trace.decisionLimit(block.traceSecond,sustainedGate.decisionLimit());
                 boolean loud=Double.isFinite(sustainedGate.limit())&&feature[1]>=sustainedGate.limit();
                 observeNight(this,diagnosticSession,block.second,score,uncertain,armed,settings,triggerValid,qualified);
                 snoreTrigger.update(block.second,triggerValid,qualified?1.0:0.0,settings.threshold,settings.decaySeconds);

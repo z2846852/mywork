@@ -792,6 +792,15 @@ public final class MainActivity extends Activity {
             answer.put("minimum_seconds",minimum);
             answer.put("gap_seconds",gap);
             answer.put("events",events);
+            if(session.has(LiveSleepTrace.LOUDNESS_LIMIT))
+                answer.put(LiveSleepTrace.LOUDNESS_LIMIT,session.get(LiveSleepTrace.LOUDNESS_LIMIT));
+            if("live_pcm".equals(session.optString("analysis_source"))){
+                JSONArray settings=session.optJSONArray("snore_settings_v1");
+                JSONObject diagnostics=session.optJSONObject("trigger_diagnostics_v1");
+                if(settings!=null&&diagnostics!=null&&diagnostics.optInt("qualified_rule_version")==6)
+                    answer.put("recorded_loudness_settings",settings)
+                        .put("recorded_loudness_validity",diagnostics.optString("qualified_windows_v1"));
+            }
             answer.put("feedback_journal_version",session.optInt("feedback_journal_version",0));
             try{answer.put("feedback_events",SleepSessions.readFeedback(this,sessionId));}
             catch(Exception failure){answer.put("feedback_journal_error",safeMessage(failure));}

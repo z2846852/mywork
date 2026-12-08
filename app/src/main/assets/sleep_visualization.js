@@ -30,6 +30,34 @@
   if(cursor>=0&&result?.id===id)showCursor(cursor);
   schedule();
  }
+ // Legacy reconstruction: same V6 floor update and recorded input validity.
+ // Do not use today's settings, the P20 reference, or the simulated output mask.
+ function recordedLoudness(frame){
+  const n=frame?.levels_dbfs?.length||0, live=frame?.live_loudness_limit_dbfs;
+  if(Array.isArray(live)&&live.length===n&&live.some(Number.isFinite))return {values:live,actual:true};
+  const validity=frame?.recorded_loudness_validity, settings=frame?.recorded_loudness_settings;
+  const rms=frame?.levels_dbfs,short=frame?.short_levels_dbfs,score=frame?.ai_snore_scores;
+  if(typeof validity!=="string"||!Array.isArray(settings)||!settings.length||short?.length!==n||score?.length!==n)return null;
+  const changes=settings.filter(e=>Number.isInteger(e?.second)&&e.second>=0).slice().sort((a,b)=>a.second-b.second);
+  let at=0,key="",floor=null,c=null;
+  const values=Array(n).fill(null);
+  for(let i=0;i<n;i++){
+   while(at<changes.length&&changes[at].second<=i){
+    c=changes[at++].settings;
+    const next=JSON.stringify([c?.feedback_armed,c?.threshold,c?.trigger_rise_db,c?.trigger_window_seconds,c?.trigger_episodes]);
+    if(next!==key){floor=null;key=next;}
+   }
+   if(c?.trigger_rule_version!==6||typeof c.feedback_armed!=="boolean"||
+      !Number.isFinite(c.threshold)||!Number.isFinite(c.trigger_rise_db)||
+      !/[HQhq]/.test(validity[i]||"")||![rms[i],short[i],score[i]].every(Number.isFinite))continue;
+   if(floor===null)floor=rms[i];
+   if(c.feedback_armed)values[i]=Math.max(-90,floor+c.trigger_rise_db);
+   if(score[i]<c.threshold)floor=clamp(floor+(rms[i]-floor)*(rms[i]<floor?.45:.02),-96,0);
+  }
+  return values.some(Number.isFinite)?{values,actual:false}:null;
+ }
+ window.BodyTraceRecordedLoudness=recordedLoudness;
+ let recordingThreshold=null;
  const timeModeById=new Map();
  let timeAxisMode="relative";
  let playheadSeconds=-1,playheadActive=false,followPlayback=true;
@@ -54,6 +82,10 @@
   const upper=Math.max(8,(p995??backgroundDb+12)-backgroundDb);
   axisMin=Number.isFinite(evt.background_dbfs)?-5:-100;
   axisMax=Number.isFinite(evt.background_dbfs)?Math.ceil((upper+2)/5)*5:0;
+  if(recordingThreshold){
+   const lower=quantile(recordingThreshold.values,.01);
+   if(lower!==null)axisMin=Math.min(axisMin,Math.floor((lower-backgroundDb-2)/5)*5);
+  }
   if(axisMax-axisMin<12)axisMax=axisMin+12;
   axisById.set(evt.id,{low:axisMin,high:axisMax});
  }
@@ -344,6 +376,11 @@
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!compare||mode==="trend";
   if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!compare||mode==="trend";
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compare&&mode!=="trend";
+  const recordedLabel=$("sleepRecordedLoudnessLegend");
+  if(recordedLabel){
+   recordedLabel.hidden=false;
+   recordedLabel.textContent=recordingThreshold?(recordingThreshold.actual?"━ 当晚实记门槛":"┄ 当晚门槛（按当晚设置回算）"):"当晚门槛未保存，无法回算";
+  }
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!replay||mode==="compare";
   if($("sleepDensityLegend"))$("sleepDensityLegend").hidden=!density;
   if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=density;
@@ -445,16 +482,18 @@
   }
   if(density)drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt});
   ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
-  ctx.fillText(Number.isFinite(result.background_dbfs)?"相对背景 dB":"原始 dBFS · 背景未知",left,top-7);
+  ctx.fillText(recordingThreshold?"实测短时响度 · dBFS":Number.isFinite(result.background_dbfs)?"相对背景 dB":"原始 dBFS · 背景未知",left,top-7);
   ctx.font="10px system-ui,sans-serif";
   const axisRange=axisMax-axisMin;
   const step=axisRange>70?20:axisRange>32?10:axisRange>16?5:2;
-  for(let delta=Math.ceil(axisMin/step)*step;delta<=axisMax;delta+=step){
+  const shift=recordingThreshold?backgroundDb:0;
+  for(let tick=Math.ceil((axisMin+shift)/step)*step;tick<=axisMax+shift;tick+=step){
+   const delta=tick-shift;
    const y=yAt(backgroundDb+delta);
    ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.75;
    ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
    ctx.fillStyle=COLORS.text;
-   ctx.fillText((delta>0?"+":"")+delta,4,y);
+   ctx.fillText(recordingThreshold?String(tick):(delta>0?"+":"")+delta,4,y);
   }
   const threshold=Number(result.threshold_dbfs);
   const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.length;
@@ -497,6 +536,23 @@
   ctx.fillStyle="#ffbdc7";ctx.textBaseline="middle";
   ctx.fillText(label,labelX+5,labelY+8);
   ctx.restore();
+  }
+  if(recordingThreshold){
+   const values=recordingThreshold.values;
+   ctx.save();ctx.strokeStyle="#70def2";ctx.lineWidth=1.7;
+   if(!recordingThreshold.actual)ctx.setLineDash([5,3]);
+   ctx.beginPath();let prev=false;
+   for(let px=0;px<plotWidth;px++){
+    const from=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
+    const to=Math.min(values.length,Math.max(from+1,Math.floor(windowStart+(px+1)/plotWidth*windowSpan)));
+    let v=Infinity;
+    for(let i=from;i<to;i++)if(Number.isFinite(values[i]))v=Math.min(v,values[i]);
+    if(!Number.isFinite(v)){prev=false;continue;}
+    const x=left+px+.5,y=yAt(v);
+    if(prev)ctx.lineTo(x,y);else{ctx.moveTo(x-.5,y);ctx.lineTo(x+.5,y);}
+    prev=true;
+   }
+   ctx.stroke();ctx.restore();
   }
   if(replay&&mode!=="compare"&&Array.isArray(replay.limits)){
    ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
@@ -614,6 +670,15 @@
    const v=replayValues(replay,cursor);
    $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+(v?" · AI "+v.ai.toFixed(3)+" / "+Number(replay.ai).toFixed(2)+" · 相对 "+v.db.toFixed(1)+" dB · 换算 "+v.combined.toFixed(3)+(v.qualified?" · 达标":" · 未达标"):" · 数据缺失");
   }
+  if(recordingThreshold){
+   const v=recordingThreshold.values[cursor];
+   const label=recordingThreshold.actual?"当晚门槛":"当晚门槛回算";
+   $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · 实测 "+
+     (Number.isFinite(detector)?detector.toFixed(1)+" dBFS":"缺测")+" · "+label+" "+
+     (Number.isFinite(v)?v.toFixed(1)+" dBFS":"缺测")+
+     (Number.isFinite(v)&&Number.isFinite(detector)?" · 相差 "+(detector-v).toFixed(1)+" dB":"")+
+     (aiMode()?" · AI "+(Number.isFinite(score)?score.toFixed(3):"缺测"):"");
+  }
   if(recordingGaps().mask[cursor])$("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · 无有效录音（均线仅作参考）";
   $("sleepPlaySelection").disabled=false;
   $("sleepFocusSelection").disabled=false;
@@ -695,6 +760,8 @@
    panel.hidden=true;result=null;return;
   }
   const same=result&&result.id===evt.id;
+  if(result?.levels_dbfs!==evt.levels_dbfs||result?.live_loudness_limit_dbfs!==evt.live_loudness_limit_dbfs)
+   recordingThreshold=recordedLoudness(evt);
   result=evt;panel.hidden=false;
   if(!same){
    initializeAxis(evt);
