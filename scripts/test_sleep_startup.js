@@ -69,7 +69,7 @@ assert.ok(sleep.includes('sleep_feedback_score')&&sleep.includes('BodyTraceLiveE
 assert.ok(main.includes('window.bodyTraceReceiveFeedback'),"Native live events have dedicated dispatch");
 const visual=read("app/src/main/assets/sleep_visualization.js");
 new vm.Script(visual,{filename:"sleep_visualization.js"});
-assert.ok(visual.includes('window.BodyTraceLiveEnvelope')&&visual.includes('drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart'),"Offline and live must share rendering");
+assert.ok(visual.includes('window.BodyTraceLiveEnvelope')&&visual.includes('drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:windowStart')&&visual.includes('drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:0'),"Offline and live must share rendering");
 const dreams=read("app/src/main/java/com/z2846852/bodytrace/DreamCueSynth.java");
 const dreamIds=[...html.matchAll(/<option value="(dream_[a-z]+)">/g)].map(m=>m[1]);
 assert.equal(dreamIds.length,8,"Eight distinct original dream motifs");

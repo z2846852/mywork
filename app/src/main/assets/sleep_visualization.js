@@ -261,37 +261,48 @@
   }
   ctx.restore();
  }
- function drawOverview(ctx,{left,plotWidth,yAt,start,span,levels,shortLevels,gaps}){
-  const from=Math.max(0,Math.floor(start)),to=Math.min(levels.length,Math.ceil(start+span));
+ // One measured short-RMS value per column. The gold line is a guide
+ // through those exact column tops, not a different RMS or smoothing series.
+ function drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start,span,shortLevels,gaps}){
+  const from=Math.max(0,Math.floor(start)),to=Math.min(shortLevels.length,Math.ceil(start+span));
   const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/3))));
-  const segments=[];let segment=[];
-  for(let a=from;a<to;a+=stride){
-   let lo=Infinity,hi=-Infinity,sum=0,n=0,first=0,last=0;
-   const flush=()=>{if(n){segment.push({x:left+((first+last+1)/2-start)/span*plotWidth,lo,hi,mean:sum/n});}lo=Infinity;hi=-Infinity;sum=0;n=0;};
-   for(let i=a;i<Math.min(to,a+stride);i++){
-    const r=levels[i],s=shortLevels[i];
-    if(gaps?.mask[i]||!Number.isFinite(r)||!Number.isFinite(s)){flush();if(segment.length)segments.push(segment);segment=[];continue;}
-    if(!n)first=i;last=i;n++;sum+=r;lo=Math.min(lo,r,s);hi=Math.max(hi,r,s);
+  const xAt=i=>left+clamp((i-start)/span,0,1)*plotWidth;
+  const points=[];let peak=-Infinity,first=from,last=from;
+  const emit=()=>{
+   if(!Number.isFinite(peak))return;
+   const lo=xAt(first),hi=xAt(last+1),y=Math.min(bottom-1,yAt(peak));
+   if(hi>lo){
+    const margin=Math.min(.6,(hi-lo)*.14);
+    ctx.fillRect(lo+margin,y,hi-lo-2*margin,bottom-y);
+    points.push({x:(lo+hi)/2,y});
    }
-   flush();
+   peak=-Infinity;
+  };
+  ctx.save();
+  ctx.fillStyle="#4d7b73";
+  for(let a=from;a<to;a+=stride){
+   for(let i=a;i<Math.min(to,a+stride);i++){
+    const v=shortLevels[i];
+    if(gaps?.mask[i]||!Number.isFinite(v)){emit();if(points.at(-1))points.push(null);continue;}
+    if(!Number.isFinite(peak))first=i;
+    last=i;peak=Math.max(peak,v);
+   }
+   emit();
   }
-  if(segment.length)segments.push(segment);
-  ctx.save();ctx.strokeStyle="#e8b66f";ctx.globalAlpha=.35;ctx.lineWidth=2;ctx.beginPath();
-  for(const group of segments)for(const p of group){ctx.moveTo(p.x,yAt(p.lo));ctx.lineTo(p.x,yAt(p.hi));}
-  ctx.stroke();ctx.globalAlpha=1;ctx.strokeStyle="#e8b66f";ctx.lineWidth=1.2;ctx.beginPath();
-  for(const group of segments){group.forEach((p,i)=>{if(i)ctx.lineTo(p.x,yAt(p.mean));else ctx.moveTo(p.x,yAt(p.mean));});}
+  ctx.strokeStyle="#e8b66f";ctx.lineWidth=1.6;ctx.lineJoin="round";ctx.beginPath();
+  let joined=false;
+  for(const point of points){
+   if(!point){joined=false;continue;}
+   if(joined)ctx.lineTo(point.x,point.y);
+   else{ctx.moveTo(point.x,point.y);ctx.lineTo(point.x+.01,point.y);}
+   joined=true;
+  }
   ctx.stroke();ctx.restore();
- }
- function drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start,span,levels,pks,shortLevels,threshold,ai,gaps}){
-  if(span>=1800){drawOverview(ctx,{left,plotWidth,yAt,start,span,levels,shortLevels,gaps});return;}
-  const args={left,plotWidth,yAt,start,span,length:levels.length};
-  drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:levels[i],color:"#658f9b",width:.8});
-  drawTrend(ctx,{...args,value:i=>gaps?.mask[i]?null:shortLevels[i],color:"#e8b66f",width:1.15});
  }
  window.BodyTraceLiveEnvelope=function(canvas,rows,threshold,seconds=60){
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const w=canvas.width,h=canvas.height,left=46,bottom=h-18,top=8,plotWidth=w-left-8;
-  const levels=rows.map(r=>r.rms_dbfs),pks=rows.map(r=>r.peak_dbfs),shortLevels=rows.map(r=>r.short_rms_dbfs);
+  const shortLevels=rows.map(r=>r.short_rms_dbfs);
   const usable=rows.filter(r=>!r.muted&&Number.isFinite(r.rms_dbfs)&&r.rms_dbfs>-90);
   const bg=quantile(usable.map(r=>r.rms_dbfs),.20)??-40,low=-5,high=Math.max(10,Math.ceil((Math.max(8,(quantile(usable.map(r=>r.short_rms_dbfs).filter(Number.isFinite),.995)??bg+12)-bg)+2)/5)*5);
   const yAt=db=>clamp(top+(high-(db-bg))/(high-low)*(bottom-top),top,bottom);
@@ -300,8 +311,8 @@
   const step=high<=25?5:high<=50?10:20;
   for(let d=0;d<=high;d+=step){const y=yAt(bg+d);ctx.strokeStyle=COLORS.grid;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillStyle=COLORS.text;ctx.fillText("+"+d,3,y);}
   const span=Math.max(1,seconds),offset=Math.max(0,span-rows.length);
-  const empty=Array(offset).fill(-96);
-  drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:0,span,levels:empty.concat(levels),pks:empty.concat(pks),shortLevels:empty.concat(shortLevels),threshold,ai:true});
+  const empty=Array(offset).fill(null);
+  drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:0,span,shortLevels:empty.concat(shortLevels)});
   for(let i=0;i<rows.length;i++){
    if(rows[i].muted||!Number.isFinite(rows[i].score)||rows[i].score<threshold)continue;
    const x=left+(offset+i)/span*plotWidth,y=yAt(rows[i].short_rms_dbfs);
@@ -376,6 +387,9 @@
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!compare||mode==="trend";
   if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!compare||mode==="trend";
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=compare&&mode!=="trend";
+  const exactShort=Array.isArray(result.short_levels_dbfs)&&result.short_levels_dbfs.length===total();
+  const loudnessLabel=$("sleepLoudnessColumnsLegend");
+  if(loudnessLabel)loudnessLabel.textContent=exactShort?"▮ 触发用短时响度":"▮ 平均电平（未保存触发响度）";
   const recordedLabel=$("sleepRecordedLoudnessLegend");
   if(recordedLabel){
    recordedLabel.hidden=false;
@@ -391,7 +405,7 @@
   }
   context.setTransform(dpr,0,0,dpr,0,0);
   const ctx=context,{left,right,top,bottom,plotWidth}=plotSize();
-  const plotHeight=bottom-top,levels=rms(),pks=peaks(),shortLevels=shortRms(),gaps=recordingGaps();
+  const plotHeight=bottom-top,shortLevels=shortRms(),gaps=recordingGaps();
   ctx.fillStyle=COLORS.background;ctx.fillRect(0,0,width,height);
   const yAt=db=>clamp(top+
    (axisMax-(Number(db)-backgroundDb))/(axisMax-axisMin)*plotHeight,top,bottom);
@@ -497,9 +511,7 @@
   }
   const threshold=Number(result.threshold_dbfs);
   const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.length;
-  ctx.save();if(density)ctx.globalAlpha=.38;
-  drawEnvelope(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,levels,pks,shortLevels,threshold,ai:aiMode(),gaps});
-  ctx.restore();
+  drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,shortLevels,gaps});
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();

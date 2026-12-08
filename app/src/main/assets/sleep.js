@@ -698,9 +698,12 @@
    const sound=e.sound_enabled===true||e.sound_enabled==null&&e.vibration===false;
    type.textContent=[sound?"提示音":"",e.vibration===true?"振动":""].filter(Boolean).join("＋")||"输出方式未记录";
    info.append(time,type);row.append(info);
-   if(Number.isFinite(e.offset_ms)&&e.offset_ms>=0){
+   const detectorValid=Number.isFinite(e.detector_offset_ms)&&e.detector_offset_ms>=0&&
+    e.detector_offset_ms<current.levels_dbfs.length*1000;
+   const focusMs=detectorValid?e.detector_offset_ms:e.offset_ms;
+   if(Number.isFinite(focusMs)&&focusMs>=0){
     const locate=document.createElement("button");locate.type="button";locate.className="secondary mini";
-    locate.textContent="定位";locate.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(e.offset_ms/1000);
+    locate.textContent=detectorValid?"定位触发":"定位播报";locate.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(focusMs/1000);
     row.append(locate);
    }
    root.append(row);

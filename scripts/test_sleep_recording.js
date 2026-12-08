@@ -46,9 +46,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  const plan=labels.find(l=>l.label==="×4"),actual=labels.find(l=>l.label==="×2");
  assert.ok(plan&&actual&&plan.y<actual.y,"Simulated planned and confirmed actual repeats occupy separate lanes");
  const overview=points("#e8b66f");
- const center=paths.filter(p=>p.color==="#e8b66f")[1].points;
+ const center=overview;
  assert.ok(center.some(p=>p[0]==="M"&&p[1]>160),"Do not bridge missing data inside a zoom bucket");
  assert.ok(overview.length<400,"Whole-night drawing must still downsample");
+ const loudnessBars=()=>bars.filter(p=>p.color==="#4d7b73");
+ function assertJoinedTops(line){
+  assert.ok(loudnessBars().length>0,"Historical loudness uses filled bars");
+  for(const [,x,y] of line)assert.ok(loudnessBars().some(p=>x>=p.x&&x<=p.x+p.w&&y===p.y),
+   "All points on the gold guideline reuse the measured bar top");
+ }
+ assertJoinedTops(overview);
 
  assert.equal(doc.getElementById("sleepWaveCanvas").style.height,"354px");
  assert.ok(!paths.some(p=>p.color==="#72b9ff"),"Default stays readable: diagnostic curves are opt-in");
@@ -91,9 +98,10 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  const detail=points("#e8b66f");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
  assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
- assert.equal(detail.length,59,"One-minute zoom draws every valid second");
+ assert.equal(loudnessBars().length,59,"One-minute zoom draws one bar for every valid second");
+ assertJoinedTops(detail);
  assert.equal(highY-46,Math.min(...detail.map(p=>p[2])),"Zoom-out must retain the loudest sample");
- assert.equal(lowY-46,Math.max(...detail.map(p=>p[2])),"Zoom-out must retain the quietest sample");
+ assert.ok(lowY-46<=Math.max(...detail.map(p=>p[2])),"An overview bucket uses its strongest short RMS, not its quietest sample");
  assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
  const gapRms=Array(120).fill(-42),gapPeak=Array(120).fill(-34);
  const gapShort=Array(120).fill(-36);
@@ -310,7 +318,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   calls.located=[];
   sleepWindow.BodyTraceSleepVisual={focusFeedback:second=>calls.located.push(second)};
   const actualEvents=[
-    {kind:"cue",time_ms:stamp(7,0,0,3),offset_ms:7800,sound_enabled:true,vibration:true},
+    {kind:"cue",time_ms:stamp(7,0,0,3),offset_ms:7800,detector_offset_ms:6000,sound_enabled:true,vibration:true},
     {kind:"planned",time_ms:stamp(7,0,0,1),offset_ms:6000},
     {kind:"preview",time_ms:stamp(7,0,0,1),offset_ms:6500},
     {kind:"execution_failed",time_ms:stamp(7,0,0,5),offset_ms:9500},
@@ -319,7 +327,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
     {kind:"cue",offset_ms:9100,sound_enabled:true,vibration:false}
   ];
   el("sleepTimeMode").value="relative";
-  sleepWindow.bodyTraceReceive({...results,id:owned.id,feedback_journal_version:1,feedback_events:actualEvents});
+  sleepWindow.bodyTraceReceive({...results,id:owned.id,levels_dbfs:Array(12).fill(-40),feedback_journal_version:1,feedback_events:actualEvents});
   const times=el("sleepInterventionList").children;
   assert.equal(el("sleepInterventionTimes").hidden,false);
   assert.equal(el("sleepInterventionCount").textContent,"3 次");
@@ -329,7 +337,9 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
    ["未记录钟表时间","提示音"]
   ],"Across midnight, use logged wall time, not the graph time mode or revised start");
   times[1].children[1].onclick();
-  assert.deepEqual(calls.located,[7.8]);
+  assert.deepEqual(calls.located,[6],"Use the contributing detector sample, not the later playback clock");
+  times[0].children[1].onclick();
+  assert.deepEqual(calls.located,[6,2.3],"Old cues without detector offsets can still locate playback");
   assert.equal(calls.decode.length,1,"Listing cues must not re-analyze the recording");
 
   const recovered={...owned,id:"live_recovered",levels_cached:false,live_cache_available:true};

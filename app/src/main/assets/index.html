@@ -735,7 +735,7 @@ body.overview-muscle-open{overflow:hidden}
      <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
     </div>
     <div class="sleep-feedback-timeline-legend">
-     <span class="level">━ 短时响度</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
+     <span id="sleepLoudnessColumnsLegend" style="color:#8bb8ae">▮ 触发用短时响度</span><span class="level">━ 响度（连柱顶）</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
      <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度 · 灰色为缺测</span>
      <span id="sleepRecordedLoudnessLegend" hidden style="color:#70def2"></span>
      <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
@@ -743,9 +743,9 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。灰色是缺测，黄虚线仅为参考均线。</p>
+     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。每根柱取这一段最高的实测短时响度，黄实线连接柱顶。放大到 1 分钟，每秒一柱。灰色是缺测，黄虚线仅为参考均线。</p>
      <div class="sleep-feedback-timeline-legend">
-      <span class="average">━ 平均响度</span><span class="switch">○ 反馈开关</span>
+      <span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
      </div>
      <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
