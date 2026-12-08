@@ -405,9 +405,14 @@ final class ApkUpdateManager {
         File installed=baseApk();
         boolean patched=false;
         String note="";
+        File stagedMarker=new File(staged.getAbsolutePath()+".sha256");
+        boolean resumeFull=staged.isFile()&&staged.length()>0&&staged.length()<=MAX_APK&&
+            stagedMarker.isFile()&&fullDigest.equals(new String(Files.readAllBytes(stagedMarker.toPath()),
+                java.nio.charset.StandardCharsets.US_ASCII).trim());
+        if(resumeFull)note="继续未完成的完整 APK 下载";
         try{
             JSONObject indexAsset=assets==null?null:asset(assets,MANIFEST);
-            if(staticIndex!=null||indexAsset!=null){
+            if(!resumeFull&&(staticIndex!=null||indexAsset!=null)){
                 String indexDigest=indexAsset==null?null:githubDigest(indexAsset);
                 // The Release API is not an independently signed update feed;
                 // the SHA check guards bytes in transit and the OS later verifies
