@@ -690,11 +690,48 @@
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
  $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
  $("sleepReplayView").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
+ const phoneFlipLabel=direction=>({face_up:"翻到屏幕朝上",face_down:"翻到屏幕朝下"}[direction]||"手机翻转");
+ let flipHistorySession=null,flipHistoryLimit=30;
+ function renderPhoneFlipHistory(record){
+  const panel=$("sleepPhoneFlips"),root=$("sleepPhoneFlipList"),note=$("sleepPhoneFlipNote");
+  if(!panel||!root||!note)return;
+  if(flipHistorySession!==selectedId){flipHistorySession=selectedId;flipHistoryLimit=30;panel.open=false;}
+  panel.hidden=!record;root.replaceChildren();if(!record)return;
+  const events=Array.isArray(record.feedback_events)?record.feedback_events:[];
+  const entries=events.filter(e=>e?.kind==="phone_flip"&&Number.isFinite(e.offset_ms)&&e.offset_ms>=0)
+   .sort((a,b)=>a.offset_ms-b.offset_ms);
+  const monitor=events.find(e=>e?.kind==="phone_flip_monitor");
+  $("sleepPhoneFlipCount").textContent=entries.length||monitor?.available===true?entries.length+" 次":"";
+  note.textContent=record.feedback_journal_error?"日志读取失败，记录可能不完整。":entries.length?
+   "只记录手机翻转，不代表身体翻身，也不改变提醒。":
+   monitor?.available===true?"这段录音没有记录到翻转。":monitor?.available===false?
+   "这段录音未能开启手机翻转检测。":"这段录音没有手机翻转日志。";
+  for(const e of entries.slice(0,flipHistoryLimit)){
+   const row=document.createElement("div"),info=document.createElement("div"),stamp=document.createElement("time"),label=document.createElement("small");
+   row.className="sleep-recorded-feedback-row";
+   const sec=e.offset_ms/1000;
+   if(Number.isFinite(e.time_ms)&&e.time_ms>0){
+    stamp.textContent=time(e.time_ms);stamp.dateTime=new Date(e.time_ms).toISOString();
+   }else stamp.textContent="+"+duration(sec);
+   label.textContent=phoneFlipLabel(e.direction)+(e.screen_off===true?" · 熄屏":e.screen_off===false?" · 亮屏":"");
+   info.append(stamp,label);row.append(info);
+   if(sec<(record.levels_dbfs?.length||0)){
+    const btn=document.createElement("button");btn.className="secondary mini";btn.type="button";btn.textContent="定位";
+    btn.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(sec);row.append(btn);
+   }
+   root.append(row);
+  }
+  if(entries.length>flipHistoryLimit){
+   const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="查看更多";
+   btn.onclick=()=>{flipHistoryLimit+=30;renderPhoneFlipHistory(record);};root.append(btn);
+  }
+ }
  let interventionSession=null,interventionLimit=40;
  function renderInterventionTimes(){
   const panel=$("sleepInterventionTimes"),root=$("sleepInterventionList"),note=$("sleepInterventionNote");
   if(interventionSession!==selectedId){interventionSession=selectedId;interventionLimit=40;panel.open=false;}
   const current=analysis?.id===selectedId?analysis:null;
+  renderPhoneFlipHistory(current);
   panel.hidden=!current;root.replaceChildren();if(!current)return;
   const entries=(Array.isArray(current.feedback_events)?current.feedback_events:[])
    .filter(e=>e?.kind==="cue"&&(e.sound_enabled!==false||e.vibration!==false))
@@ -746,7 +783,7 @@
   $("sleepRecordedFeedbackSummary").textContent=analysis.feedback_journal_error?"日志读取失败："+analysis.feedback_journal_error:!analysis.feedback_journal_version?"旧录音或导入文件：未记录反馈事件，无法追溯是否播放。":`自动反馈 ${cues.length} 次 · 声音 ${sounds.length} · 震动 ${vibrations.length} · 试听 ${previews} · 标记 ${manual}`;
   $("sleepFeedbackSessionExport").disabled=!analysis.feedback_journal_version||!bridge()?.sleepFeedbackExportSession;
   const filter=$("sleepRecordedFeedbackFilter").value;
-  const filtered=items.filter(e=>filter==="all"||filter===e.kind||filter==="sound"&&e.kind==="cue"&&(e.sound_enabled??!e.vibration)||filter==="vibrate"&&e.kind==="cue"&&e.vibration||filter==="switch"&&["feedback_on","feedback_off"].includes(e.kind)).sort((a,b)=>Number(a.offset_ms)-Number(b.offset_ms));
+  const filtered=items.filter(e=>e.kind!=="phone_flip"&&e.kind!=="phone_flip_monitor").filter(e=>filter==="all"||filter===e.kind||filter==="sound"&&e.kind==="cue"&&(e.sound_enabled??!e.vibration)||filter==="vibrate"&&e.kind==="cue"&&e.vibration||filter==="switch"&&["feedback_on","feedback_off"].includes(e.kind)).sort((a,b)=>Number(a.offset_ms)-Number(b.offset_ms));
   for(const e of filtered.slice(0,feedbackEventLimit)){
    const sec=Math.max(0,Number(e.offset_ms)||0)/1000;
    const label=window.BodyTraceSleepVisual?.formatTime?.(sec,analysis.id)||clock(analysis.started_ms+sec*1000);
@@ -1505,15 +1542,14 @@
    if(!status||!start||!cancel)return;
    const pending=evt.state==="waiting"||evt.state==="armed";
    const clockLabel=Number.isFinite(evt.time_ms)&&evt.time_ms>0?" · "+clock(evt.time_ms):"";
-   const defaultText={idle:"尚未测试",waiting:"手机先屏幕朝上放稳",armed:"已就绪：现在锁屏，再把屏幕翻朝下放稳",
-    detected:"检测到手机翻转",expired:"测试超时，未检测到符合条件的锁屏翻转",cancelled:"已取消",error:"翻转测试失败"};
+   const defaultText={idle:"尚未测试",waiting:"等手机放稳",armed:"可以翻了，亮屏或熄屏都行",
+    detected:"检测到手机翻转",expired:"测试超时，未检测到翻转",cancelled:"已取消",error:"翻转测试失败"};
    status.textContent=((evt.state==="detected"?"":evt.message)||defaultText[evt.state]||"尚未测试")+
-    (evt.state==="detected"?clockLabel+(evt.screen_off?" · 屏幕关闭时":"")+(evt.reported?" · 已记为主动侧睡":" · 未写入侧睡记录"):"");
+    (evt.state==="detected"?clockLabel+" · "+phoneFlipLabel(evt.direction)+(evt.screen_off?" · 熄屏时":" · 亮屏时"):"");
    start.disabled=pending;cancel.disabled=!pending;
   }
   if($("sleepFlipStart"))$("sleepFlipStart").onclick=()=>{
    if(!bridge()?.sleepFlipStart){renderFlipStatus({state:"error",message:"请安装支持翻转测试的完整新版 APK"});return;}
-   if(!recordActive){renderFlipStatus({state:"error",message:"请先开始录音，再开启锁屏翻转测试"});return;}
    renderFlipStatus({state:"waiting"});bridge().sleepFlipStart();
   };
   if($("sleepFlipCancel"))$("sleepFlipCancel").onclick=()=>bridge()?.sleepFlipCancel?.();

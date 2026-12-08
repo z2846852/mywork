@@ -18,6 +18,8 @@ import android.media.MediaMuxer;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import org.json.JSONArray;
@@ -43,8 +45,6 @@ public final class SleepRecorderService extends Service {
     static final String ACTION_FEEDBACK_ON = "com.z2846852.bodytrace.SLEEP_FEEDBACK_ON";
     static final String ACTION_FEEDBACK_OFF = "com.z2846852.bodytrace.SLEEP_FEEDBACK_OFF";
     static final String ACTION_REJECT_LAST = "com.z2846852.bodytrace.SLEEP_REJECT_LAST";
-    static final String ACTION_FLIP_START = "com.z2846852.bodytrace.SLEEP_FLIP_START";
-    static final String ACTION_FLIP_CANCEL = "com.z2846852.bodytrace.SLEEP_FLIP_CANCEL";
     private static final String CHANNEL = "bodytrace_sleep_mic";
     private static final int NOTIFICATION_ID = 4215;
     private static final int SAMPLE_RATE = 16000;
@@ -166,17 +166,19 @@ public final class SleepRecorderService extends Service {
     static synchronized void recordSelfReport(android.content.Context context,JSONObject event)throws Exception{
         String session=currentId;
         if(session.isEmpty()||!session.equals(event.optString("session_id")))throw new IllegalStateException("录音已结束或切换");
-        recordSelfReportOffset(context,session,event,SystemClock.elapsedRealtime());
-    }
-    static synchronized void recordFlipReport(android.content.Context context,JSONObject event,long elapsed)throws Exception{
-        String session=currentId;
-        if(session.isEmpty()||!session.equals(event.optString("session_id"))||elapsed<recordingOriginElapsed)
-            throw new IllegalStateException("录音已结束或切换");
-        recordSelfReportOffset(context,session,event,elapsed);
-    }
-    private static void recordSelfReportOffset(android.content.Context context,String session,JSONObject event,long elapsed)throws Exception{
-        event.put("offset_ms",Math.max(0,elapsed-recordingOriginElapsed));
+        event.put("offset_ms",Math.max(0,SystemClock.elapsedRealtime()-recordingOriginElapsed));
         SleepSessions.appendFeedback(context,session,event);
+    }
+    private static synchronized void recordPhoneFlipSignal(android.content.Context context,String session,
+            String kind,long elapsed,long wall,String direction,boolean screenOff,boolean available){
+        if(session.isEmpty()||!session.equals(currentId)||elapsed<recordingOriginElapsed)return;
+        try{
+            JSONObject event=new JSONObject().put("kind",kind).put("offset_ms",elapsed-recordingOriginElapsed)
+                .put("time_ms",wall);
+            if(direction==null)event.put("available",available);
+            else event.put("direction",direction).put("screen_off",screenOff);
+            SleepSessions.appendFeedback(context,session,event);
+        }catch(Exception error){journalError="手机翻转记录保存失败："+error.getMessage();}
     }
     static void recordPreview(android.content.Context context,SnoreFeedbackController.Settings settings,int duration){
         recordingEvent(context,"preview",Double.NaN,settings,-1,duration);
@@ -234,7 +236,51 @@ public final class SleepRecorderService extends Service {
     private Thread captureThread;
     private Thread inferenceThread;
     private PowerManager.WakeLock wakeLock;
-    private volatile PhoneFlipCheck phoneFlip;
+    private OvernightPhoneFlip phoneFlipMonitor;
+    private final class OvernightPhoneFlip implements PhoneFlipSensor.Observer {
+        private final String session;
+        // Dedicated short callbacks; a journal append must never block the main looper.
+        private final HandlerThread thread=new HandlerThread("sleep-phone-flip",android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        private final Handler handler;
+        private final PhoneFlipSensor sensor;
+        private volatile boolean closed;
+        OvernightPhoneFlip(String session){
+            this.session=session;
+            thread.start();
+            try{
+                handler=new Handler(thread.getLooper());
+                sensor=new PhoneFlipSensor(SleepRecorderService.this,handler,this);
+                handler.post(()->{
+                    if(closed||!session.equals(currentId))return;
+                    boolean available=sensor.start();
+                    recordPhoneFlipSignal(SleepRecorderService.this,session,"phone_flip_monitor",
+                        SystemClock.elapsedRealtime(),System.currentTimeMillis(),null,false,available);
+                    if(!available)thread.quitSafely();
+                });
+            }catch(RuntimeException error){thread.quitSafely();throw error;}
+        }
+        @Override public void baseline(PhoneFlipGate.Face face){}
+        @Override public void flipped(PhoneFlipGate.Face face,long wall,long elapsed,boolean screenOff){
+            if(!closed)recordPhoneFlipSignal(SleepRecorderService.this,session,"phone_flip",elapsed,wall,
+                PhoneFlipSensor.direction(face),screenOff,true);
+        }
+        void close(){
+            closed=true;
+            handler.post(()->{sensor.stop();thread.quitSafely();});
+        }
+    }
+    private synchronized void startPhoneFlipMonitor(String session){
+        if(!running||phoneFlipMonitor!=null)return;
+        try{phoneFlipMonitor=new OvernightPhoneFlip(session);}
+        catch(RuntimeException error){
+            android.util.Log.w("PhoneFlipSensor","Unable to start optional recording monitor",error);
+            recordPhoneFlipSignal(this,session,"phone_flip_monitor",SystemClock.elapsedRealtime(),
+                System.currentTimeMillis(),null,false,false);
+        }
+    }
+    private synchronized void stopPhoneFlipMonitor(){
+        if(phoneFlipMonitor!=null){phoneFlipMonitor.close();phoneFlipMonitor=null;}
+    }
     private String id;
     private long startMs;
     private long startElapsed;
@@ -274,12 +320,6 @@ public final class SleepRecorderService extends Service {
 
     @Override public synchronized int onStartCommand(Intent intent,int flags,int startId) {
         String action=intent==null?"":intent.getAction();
-        if(ACTION_FLIP_START.equals(action)||ACTION_FLIP_CANCEL.equals(action)){
-            if(phoneFlip==null)phoneFlip=new PhoneFlipCheck(this,()->running?currentId:"",this::broadcast);
-            if(ACTION_FLIP_START.equals(action))phoneFlip.begin();else phoneFlip.cancel();
-            if(!running&&!microphoneActive&&!isRecording())stopSelf(startId);
-            return START_NOT_STICKY;
-        }
         if(ACTION_STOP.equals(action)){
             requestStop();
             return START_NOT_STICKY;
@@ -390,6 +430,7 @@ public final class SleepRecorderService extends Service {
             feedbackEnabled=true;
             recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
         }
+        startPhoneFlipMonitor(id);
         recordRequested=false;
         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE))
             .notify(NOTIFICATION_ID,notification());
@@ -475,7 +516,7 @@ public final class SleepRecorderService extends Service {
         }finally{
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
             running=false;microphoneActive=false;feedbackEnabled=false;
-            if(phoneFlip!=null)phoneFlip.recordingEnded();
+            stopPhoneFlipMonitor();
             inferenceState="idle";
             recordRequested=false;stopAutoCue();
             captureDone=true; // Drain already captured complete windows without emitting feedback.
@@ -710,7 +751,7 @@ public final class SleepRecorderService extends Service {
 
     private void requestStop() {
         running=false;stopAutoCue();
-        if(phoneFlip!=null)phoneFlip.recordingEnded();
+        stopPhoneFlipMonitor();
         AudioRecord record=microphone;
         if(record!=null)try{record.stop();}catch(Exception ignored){}
     }

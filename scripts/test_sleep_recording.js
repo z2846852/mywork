@@ -368,8 +368,8 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
     saved:true,bytes:30240,duration_ms:10000});
   assert.match(el("sleepRecordingResult").textContent,/已保存在 APP 本机存储/);
   const stamp=(day,h,m,s)=>new Date(2026,11,day,h,m,s).getTime();
-  calls.located=[];
-  sleepWindow.BodyTraceSleepVisual={focusActualCue:event=>calls.located.push(event)};
+  calls.located=[];calls.flips=[];
+  sleepWindow.BodyTraceSleepVisual={focusActualCue:event=>calls.located.push(event),focusFeedback:sec=>calls.flips.push(sec)};
   const actualEvents=[
     {kind:"cue",time_ms:stamp(7,0,0,3),offset_ms:7800,detector_offset_ms:6000,sound_enabled:true,vibration:true},
     {kind:"planned",time_ms:stamp(7,0,0,1),offset_ms:6000},
@@ -377,7 +377,10 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
     {kind:"execution_failed",time_ms:stamp(7,0,0,5),offset_ms:9500},
     {kind:"cue",time_ms:stamp(6,23,59,58),offset_ms:2300,sound_enabled:false,vibration:true},
     {kind:"cue",time_ms:stamp(7,0,0,0),offset_ms:5000,sound_enabled:false,vibration:false},
-    {kind:"cue",offset_ms:9100,sound_enabled:true,vibration:false}
+    {kind:"cue",offset_ms:9100,sound_enabled:true,vibration:false},
+    {kind:"phone_flip",offset_ms:8200,time_ms:stamp(7,0,0,4),direction:"face_up",screen_off:true},
+    {kind:"phone_flip",offset_ms:3200,time_ms:stamp(6,23,59,59),direction:"face_down",screen_off:false},
+    {kind:"phone_flip_monitor",offset_ms:20,available:true}
   ];
   el("sleepTimeMode").value="relative";
   sleepWindow.bodyTraceReceive({...results,id:owned.id,levels_dbfs:Array(12).fill(-40),feedback_journal_version:1,feedback_events:actualEvents});
@@ -394,6 +397,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   times[0].children[1].onclick();
   assert.equal(calls.located[1].offset_ms,2300,"Old cues without detector offsets can still locate playback");
   assert.equal(calls.decode.length,1,"Listing cues must not re-analyze the recording");
+  assert.equal(el("sleepPhoneFlipCount").textContent,"2 次");
+  const flips=el("sleepPhoneFlipList").children;
+  assert.deepEqual(flips.map(row=>row.children[0].children[1].textContent),
+   ["翻到屏幕朝下 · 亮屏","翻到屏幕朝上 · 熄屏"]);
+  flips[0].children[1].onclick();
+  assert.deepEqual(calls.flips,[3.2]);
+  sleepWindow.bodyTraceReceive({...results,id:owned.id,levels_dbfs:Array(12).fill(-40),feedback_journal_version:1,
+   feedback_events:[{kind:"phone_flip_monitor",offset_ms:20,available:true}]});
+  assert.equal(el("sleepPhoneFlipCount").textContent,"0 次");
+  assert.match(el("sleepPhoneFlipNote").textContent,/没有记录到翻转/);
 
   const recovered={...owned,id:"live_recovered",levels_cached:false,live_cache_available:true};
   sleepWindow.bodyTraceReceive({type:"sleep_recording_finished",id:recovered.id,saved:true});

@@ -2968,26 +2968,17 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void sleepFlipStart(){
             runOnUiThread(()->{
-                try{
-                    if(!SleepRecorderService.isRecording()){
-                        reply(message("sleep_flip_status").put("state","error")
-                            .put("message","请先开始录音，再测试锁屏翻转"));return;
-                    }
-                    startService(new Intent(MainActivity.this,SleepRecorderService.class)
-                        .setAction(SleepRecorderService.ACTION_FLIP_START));
-                }catch(Exception e){try{reply(message("sleep_flip_status").put("state","error")
-                    .put("message","无法开始翻转测试："+safeMessage(e)));}catch(Exception ignored){}}
+                try{startForegroundService(new Intent(MainActivity.this,PhoneFlipTestService.class));}
+                catch(Exception e){try{reply(message("sleep_flip_status").put("state","error")
+                    .put("message","无法开始翻转测试："+safeMessage(e)).put("reported",false));}catch(Exception ignored){}}
             });
         }
         @JavascriptInterface public void sleepFlipCancel(){
             runOnUiThread(()->{
-                if(!SleepRecorderService.isRecording()){reply(PhoneFlipCheck.status());return;}
-                try{startService(new Intent(MainActivity.this,SleepRecorderService.class)
-                    .setAction(SleepRecorderService.ACTION_FLIP_CANCEL));}
-                catch(Exception e){reply(PhoneFlipCheck.status());}
+                if(!stopService(new Intent(MainActivity.this,PhoneFlipTestService.class)))reply(PhoneFlipTestService.status());
             });
         }
-        @JavascriptInterface public void sleepFlipStatus(){reply(PhoneFlipCheck.status());}
+        @JavascriptInterface public void sleepFlipStatus(){reply(PhoneFlipTestService.status());}
         @JavascriptInterface public void sleepFeedbackStatus(){
             worker.execute(()->{
                 try{reply(SleepRecorderService.feedbackStatus(MainActivity.this));}

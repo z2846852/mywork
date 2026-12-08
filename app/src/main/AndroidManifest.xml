@@ -50,6 +50,11 @@
         <service android:name=".PhoneUsageJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service
+            android:name=".PhoneFlipTestService"
+            android:exported="false"
+            android:foregroundServiceType="shortService"
+            android:stopWithTask="true" />
+        <service
             android:name=".SleepRecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone"

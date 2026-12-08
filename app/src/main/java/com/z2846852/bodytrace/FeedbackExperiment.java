@@ -96,18 +96,6 @@ final class FeedbackExperiment {
         if(!session.equals(saved.optString("session_id"))||!id.equals(saved.optString("trial_id"))||(!linked&&System.currentTimeMillis()-saved.optLong("time_ms",0)>120000))saved=new JSONObject();
         return new JSONObject().put("session_id",session).put("trial_id",id).put("cue",linked?last:new JSONObject()).put("checked",saved).put("gain_adjustable",adjustable);
     }
-    static synchronized void reportPhoneFlip(Context c,String session,long wall,long elapsed)throws Exception{
-        JSONObject state=reportStatus(c);
-        if (session.isEmpty() || !session.equals(state.optString("session_id")))
-            throw new IllegalStateException("录音已结束或切换");
-        String trial=state.optString("trial_id");
-        JSONObject event=new JSONObject().put("kind","self_report").put("report","turned_side")
-            .put("source","phone_flip").put("screen_off",true).put("session_id",session)
-            .put("trial_id",trial).put("linked",!trial.isEmpty()).put("time_ms",wall);
-        if(!trial.isEmpty())event.put("cue",state.optJSONObject("cue"));
-        SleepRecorderService.recordFlipReport(c,event,elapsed);
-        try {append(c,event);}catch(Exception e){android.util.Log.w("SleepFlipCheck","Secondary journal failed",e);}
-    }
     static synchronized JSONObject selfReport(Context c,String kind,String expectedTrial)throws Exception{
         if(!Arrays.asList("felt_vibration","heard_snoring","aware_snoring","turned_side","awake_unsure","gain_hold","gain_too_strong","gain_too_weak","false_alarm","sound_too_loud").contains(kind))throw new IllegalArgumentException("未知自报项目");
         JSONObject state=reportStatus(c);

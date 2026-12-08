@@ -547,8 +547,8 @@ body.overview-muscle-open{overflow:hidden}
     <div class="sleep-oscilloscope speaker-wave"><canvas id="sleepSpeakerCanvas" width="660" height="140" aria-label="当前提示音合成波形"></canvas></div>
     <span class="sub" id="sleepSpeakerNow">等待声音输出</span>
    <div class="sleep-io-card sleep-flip-test" id="sleepFlipTest">
-    <div class="sleep-io-heading"><strong>锁屏翻转测试</strong></div>
-    <p class="sub">先开始录音。手机屏幕朝上放稳，点开始并等提示，再锁屏、翻成屏幕朝下放稳。仅当作你主动报告已侧睡，不判断身体姿势。</p>
+    <div class="sleep-io-heading"><strong>手机翻转测试</strong></div>
+    <p class="sub">点开始，翻个面就能测。不用录音，不用锁屏。睡眠录音时会单独记下手机翻转时间，不判断你的睡姿。</p>
     <div class="sleep-test-buttons"><button type="button" class="secondary" id="sleepFlipStart">开始翻转测试</button><button type="button" class="secondary" id="sleepFlipCancel" disabled>取消</button></div>
     <p class="sub" id="sleepFlipStatus" role="status" aria-live="polite">尚未测试</p>
    </div>
@@ -771,6 +771,11 @@ body.overview-muscle-open{overflow:hidden}
     <summary><strong>实际干预时间</strong><span id="sleepInterventionCount"></span></summary>
     <p id="sleepInterventionNote" class="sub"></p>
     <div id="sleepInterventionList"></div>
+   </details>
+   <details id="sleepPhoneFlips" class="sleep-intervention-times" hidden>
+    <summary><strong>手机翻转时间</strong><span id="sleepPhoneFlipCount"></span></summary>
+    <p id="sleepPhoneFlipNote" class="sub"></p>
+    <div id="sleepPhoneFlipList"></div>
    </details>
    <div class="sleep-view-modes">
     <label for="sleepDetectionMode">识别

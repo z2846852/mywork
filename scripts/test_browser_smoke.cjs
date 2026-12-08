@@ -195,25 +195,42 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator("#sleepMicStart").isVisible(),true);
    assert.ok(!(await page.evaluate(()=>window.__sleepTests.includes("mic"))),"Opening tests does not activate mic");
    await page.locator("#sleepFlipStart").click();
-   await expectVisibleText("#sleepFlipStatus",/先开始录音/);
-   await page.evaluate(()=>{
-    window.bodyTraceReceive({type:"sleep_feedback_status",recording:true,microphone_active:true,
-     materials:[],experiment:{},recent_events:[]});
-   });
-   await page.locator("#sleepFlipStart").click();
-   assert.ok((await page.evaluate(()=>window.__sleepTests)).includes("start"));
+   assert.ok((await page.evaluate(()=>window.__sleepTests)).includes("start"),"Flip test starts without recording");
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_flip_status",state:"armed"}));
-   await expectVisibleText("#sleepFlipStatus",/现在锁屏/);
+   await expectVisibleText("#sleepFlipStatus",/可以翻了/);
    assert.equal(await page.locator("#sleepFlipStart").isDisabled(),true);
    assert.equal(await page.locator("#sleepFlipCancel").isEnabled(),true);
-   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_flip_status",state:"detected",time_ms:1735689600000,screen_off:true,reported:true}));
-   await expectVisibleText("#sleepFlipStatus",/屏幕关闭时.*已记为主动侧睡/);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_flip_status",state:"detected",time_ms:1735689600000,screen_off:false,direction:"face_down"}));
+   await expectVisibleText("#sleepFlipStatus",/翻到屏幕朝下.*亮屏时/);
+   assert.doesNotMatch(await page.locator("#sleepFlipStatus").innerText(),/已侧睡/);
    assert.equal(await page.locator("#sleepFlipCancel").isDisabled(),true);
    await page.evaluate(()=>{
     window.bodyTraceReceive({type:"sleep_feedback_status",recording:false,microphone_active:false,recent_events:[]});
     window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]});
     document.getElementById("sleepFeedbackControls").open=false;
    });
+  });
+  await run("sleep-phone-flip-history",async()=>{
+   await page.evaluate(()=>{
+    const id="flip-history-fixture",n=120,levels=Array(n).fill(-42),started=1735689600000;
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
+     {id,status:"completed",started_ms:started,duration_ms:120000}
+    ]});
+    window.bodyTraceReceive({type:"sleep_analysis",id,started_ms:started,date_basis:"recorded_at",
+     threshold_dbfs:-35,levels_dbfs:levels,short_levels_dbfs:levels,events:[],feedback_journal_version:1,
+     feedback_events:[
+      {kind:"phone_flip",offset_ms:23200,time_ms:started+23200,screen_off:true,direction:"face_up"},
+      {kind:"phone_flip",offset_ms:12100,time_ms:started+12100,screen_off:false,direction:"face_down"},
+      {kind:"phone_flip_monitor",offset_ms:0,available:true}
+     ]});
+   });
+   await page.locator("#sleepPhoneFlips summary").click();
+   const rows=page.locator("#sleepPhoneFlipList .sleep-recorded-feedback-row");
+   assert.equal(await rows.count(),2);
+   assert.match(await rows.first().innerText(),/翻到屏幕朝下.*亮屏/);
+   assert.match(await rows.last().innerText(),/翻到屏幕朝上.*熄屏/);
+   await rows.last().getByRole("button",{name:"定位"}).click();
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor),23);
   });
   await run("sleep-shared-playback-transport",async()=>{
    await page.evaluate(()=>{
