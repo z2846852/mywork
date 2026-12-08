@@ -2407,3 +2407,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #page-sleep .sleep-playbar{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr)}
 #page-sleep .sleep-visual-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #page-sleep #sleepPlayTop{flex:0 0 auto;width:auto;min-height:38px;margin:0;font-size:11px}
+
+#sleepCleanOldAudio{font-size:10px;white-space:normal;line-height:1.2}
+#sleepCleanupStatus{margin:4px 2px 8px;overflow-wrap:anywhere}

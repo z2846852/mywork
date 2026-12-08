@@ -107,7 +107,8 @@ public final class MainActivity extends Activity {
                     worker.execute(()->deliverSleepAnalysis(id,threshold,minimum,gap));
                 }else{
                     reply(event);
-                    if("error".equals(event.optString("type")))
+                    if("error".equals(event.optString("type"))||("sleep_cleanup".equals(event.optString("type"))&&
+                            !"running".equals(event.optString("state"))))
                         worker.execute(MainActivity.this::sendSleepStatus);
                 }
             }catch(Exception ignored){}
@@ -926,6 +927,7 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
     private void startSleepCapture() {
+        if(sleepCleanupBusy.get()){error("正在归档旧音频，请先等清理完成");return;}
         if(cueRecorder!=null){error("请先结束提示音录制");return;}
         if(SleepRecorderService.isRecording()){worker.execute(this::sendSleepStatus);return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
@@ -1432,6 +1434,73 @@ public final class MainActivity extends Activity {
             reply(message("sleep_sync_counts").put("pending",pending).put("synced",synced));
         }catch(Exception e){
             try{reply(message("sleep_sync_counts").put("pending",JSONObject.NULL).put("synced",JSONObject.NULL));}catch(Exception ignored){}
+        }
+    }
+    private static final java.util.concurrent.atomic.AtomicBoolean sleepCleanupBusy=new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile String sleepCleanupLatest="";
+    private void sleepCleanupState(String state,int total,int done,int removed,long bytes,String message){
+        try{
+            sleepCleanupLatest=message("sleep_cleanup").put("state",state).put("total",total).put("done",done)
+                .put("removed",removed).put("bytes",bytes).put("message",message).toString();
+            sendBroadcast(new Intent(SleepAnalysisService.ACTION_EVENT).setPackage(getPackageName())
+                .putExtra(SleepAnalysisService.EXTRA_JSON,sleepCleanupLatest));
+        }catch(Exception ignored){}
+    }
+    private void cleanOldSleepAudio(){
+        int done=0,removed=0,total=0;long bytes=0;
+        String firstError="";
+        try{
+            SleepSessions.list(this); // regular refresh and safe metadata migrations first
+            long cutoff=System.currentTimeMillis()-SleepSessions.OLD_AUDIO_AGE_MS;
+            java.util.List<String> ids=SleepSessions.cleanupCandidates(this,cutoff);
+            total=ids.size();
+            if(total>0){
+                String token=vault.read("token");
+                if(token==null||token.isEmpty())throw new IllegalStateException("请先连接私有 GitHub 数据仓库");
+                github.verifyPrivateSleepArchiveTarget(token);
+                for(String id:ids){
+                    if(Thread.currentThread().isInterrupted())break;
+                    sleepCleanupState("running",total,done,removed,bytes,"检查第 "+(done+1)+" 条录音…");
+                    try{
+                        String revision=SleepSessions.experimentRevision(this,id);
+                        JSONObject session=SleepSessions.load(this,id);
+                        if(!SleepSessions.hasCleanupAnalysis(session)){
+                            final int current=done+1, n=total, processed=done, deleted=removed;
+                            final long savedBytes=bytes;
+                            JSONObject decoded=SleepAudioAnalyzer.decodeEnvelope(this,session,pct->
+                                sleepCleanupState("running",n,processed,deleted,savedBytes,"分析第 "+current+" 条："+pct+"%"));
+                            SleepSessions.saveCleanupAnalysis(this,id,decoded,revision);
+                            revision=SleepSessions.experimentRevision(this,id);
+                        }
+                        SleepSessions.verifyCleanupJournal(this,id);
+                        JSONObject snapshot=SleepSessions.experimentSnapshot(this,id);
+                        java.util.List<JSONObject> parts=SleepSessions.archiveParts(this,id,snapshot);
+                        JSONObject info=snapshot.optJSONObject("analysis_v1");
+                        if(info==null||!info.optBoolean("available")||info.optInt("sample_count")<=0)
+                            throw new IllegalStateException("缺少波形归档");
+                        for(JSONObject part:parts)github.ensureVerifiedSleepSnapshot(token,part);
+                        String remotePath=github.ensureVerifiedSleepSnapshot(token,snapshot);
+                        github.verifyPrivateSleepArchiveTarget(token);
+                        bytes+=SleepSessions.removeVerifiedOldAudio(this,id,cutoff,revision,remotePath);
+                        removed++;
+                        try{
+                            getSharedPreferences("sleep_experiment_sync",MODE_PRIVATE).edit()
+                                .putString(id,remotePath)
+                                .putString(id+":revision",SleepSessions.experimentRevision(this,id)).apply();
+                        }catch(Exception ignored){/* cloud verification already succeeded */}
+                    }catch(Exception error){
+                        if(firstError.isEmpty())firstError=safeMessage(error);
+                        if(error instanceof SecurityException||error instanceof java.io.IOException||
+                            error instanceof GitHubApi.ApiStatusException){done++;break;}
+                    }
+                    done++;
+                }
+            }
+            sleepCleanupState("done",total,done,removed,bytes,firstError);
+        }catch(Exception error){
+            sleepCleanupState("error",total,done,removed,bytes,safeMessage(error));
+        }finally{
+            sleepCleanupBusy.set(false);
         }
     }
     private String syncSleepExperiment(String token,String sessionId)throws Exception{
@@ -3010,6 +3079,21 @@ public final class MainActivity extends Activity {
                 SleepSessions.rateSleep(MainActivity.this,sessionId,quality);sendSleepStatus();
             }catch(Exception e){error("睡眠评分保存失败："+safeMessage(e));}});
         }
+        @JavascriptInterface public void sleepCleanupStatus(){
+            String state=sleepCleanupLatest;
+            if(!state.isEmpty())try{reply(new JSONObject(state));}catch(Exception ignored){}
+        }
+        @JavascriptInterface public void sleepCleanOldAudio(){
+            runOnUiThread(()->{
+                if(SleepRecorderService.isRecording()||SleepAnalysisService.isRunning()){
+                    sleepCleanupState("error",0,0,0,0,"请先停止录音或等当前分析完成");return;
+                }
+                if(!sleepCleanupBusy.compareAndSet(false,true))return;
+                stopSleepPlayback();
+                sleepCleanupState("running",0,0,0,0,"正在查找 30 天前的录音…");
+                worker.execute(MainActivity.this::cleanOldSleepAudio);
+            });
+        }
         @JavascriptInterface public void sleepUploadExperiment(String sessionId){
             worker.execute(()->{
                 try{
@@ -3215,6 +3299,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 try{
                     SleepSessions.verifyId(sessionId);
+                    if(sleepCleanupBusy.get())throw new IllegalStateException("正在归档旧音频，请先等清理完成");
                     if(SleepRecorderService.isRecording())
                         throw new IllegalStateException("请先停止录音再分析");
                     if(threshold<-90||threshold>-5||seconds<1||seconds>120||gap<0||gap>5)
@@ -3251,6 +3336,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 try{
                     SleepSessions.verifyId(sessionId);
+                    if(sleepCleanupBusy.get())throw new IllegalStateException("正在归档旧音频，请先等清理完成");
                     if(SleepRecorderService.isRecording())
                         throw new IllegalStateException("录音进行中不可播放");
                     if(offset<0||duration<1||duration>180||
@@ -3271,6 +3357,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 try{
                     SleepSessions.verifyId(sessionId);
+                    if(sleepCleanupBusy.get())throw new IllegalStateException("正在归档旧音频，请先等清理完成");
                     if(SleepRecorderService.isRecording())
                         throw new IllegalStateException("录音进行中不可播放");
                     if(rangesJson==null||rangesJson.length()>200000)

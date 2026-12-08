@@ -18,7 +18,7 @@
  const autoAnalysisAttemptedIds=new Set();
  let startEditorSessionId="";
  let pendingRemoveId="";
- let playbackActive=false;
+ let playbackActive=false,cleanupRunning=false;
  const noiseBySession=new Map();
  const thresholdBySession=new Map();
  const snoreThresholdBySession=new Map();
@@ -467,7 +467,7 @@
   $("sleepStatus").classList.toggle("sleep-live",recording);
   $("sleepStatus").hidden=!recording;
   const record=$("sleepStart"),recordAction=recording?"停止并保存录音":"开始录音";
-  record.disabled=!recording&&busy;
+  record.disabled=!recording&&(busy||cleanupRunning);
   record.textContent=recording?"■":"●";
   record.title=recordAction;record.setAttribute("aria-label",recordAction);
   record.classList.toggle("is-recording",recording);
@@ -476,6 +476,9 @@
   $("sleepImport").textContent=importing?"…":"＋";
   $("sleepImport").title=importing?"读取音频信息…":"导入本机音频";
   const chosen=current();
+  const audioPruned=chosen?.audio_pruned===true;
+  window.BodyTraceSleepVisual?.setAudioAvailable?.(!audioPruned&&!cleanupRunning);
+  if($("sleepCleanOldAudio"))$("sleepCleanOldAudio").disabled=recording||busy||cleanupRunning;
   renderNightExperiment(chosen);
   const quick=$("sleepNightQuickSnore");
   const source=chosen?.snore_metrics,offline=chosen?.comparison_metrics;
@@ -486,14 +489,14 @@
     "疑似鼾声累计 "+nightFmt(metric.snore_seconds)+" · "+(100*metric.snore_seconds/metric.valid_seconds).toFixed(1)+"%"+(metric===source?"":" · 离线回算"):
     "疑似鼾声累计：暂无数据";
   }
-  $("sleepAnalyze").disabled=!chosen||recording||busy||!!loadingCachedId||
+  $("sleepAnalyze").disabled=!chosen||recording||busy||cleanupRunning||audioPruned||!!loadingCachedId||
    !(chosen.status==="completed"||chosen.status==="interrupted");
   const ready=analysis?.id===selectedId&&aiAvailable();
   const {missed,masked,unknown}=missingLiveScores();
   $("sleepAnalyze").textContent=loadingCachedId?"读取结果…":
    busy?"AI 分析中":missed?"手动补算":"分析录音";
-  $("sleepAnalyze").hidden=!chosen||ready&&!unknown&&!busy&&!loadingCachedId;
-  $("sleepAnalyzeHint").textContent=ready?(missed?
+  $("sleepAnalyze").hidden=!chosen||audioPruned||ready&&!unknown&&!busy&&!loadingCachedId;
+  $("sleepAnalyzeHint").textContent=audioPruned?"音频已清理 · 曲线和事件保留":ready?(missed?
    ["录音时已分析",masked?masked+" 秒反馈已排除":"",unknown?unknown+" 秒无 AI 数据":""].filter(Boolean).join(" · "):
    (analysis.analysis_source==="live_pcm"?"录音时已分析":"")):
    hasCache(chosen)?"已有声音数据":"无预存分析结果，可手动分析此录音";
@@ -531,7 +534,7 @@
     "媒体日期（可能是录制结束时间）":
    knownTime?"APP 实际录制时间":"录音开始时间未知";
   $("sleepSelectedFile").textContent=chosen?
-   (chosenBytes>0?(chosenBytes/1048576).toFixed(2)+" MB":"大小未知")+
+   (audioPruned?"已归档 · 声音已清理":chosenBytes>0?(chosenBytes/1048576).toFixed(2)+" MB":"大小未知")+
    " · "+duration(chosenDuration/1000)+" · "+timeSource+
    (hasCache(chosen)?" · 有分析结果":" · 无分析结果"):
    "";
@@ -578,7 +581,7 @@
    extra.textContent=sourceLabel+" · "+
     (item.original_name?item.original_name+" · ":"")+
     "时长 "+duration(millis/1000)+" · "+
-     (Number(item.bytes)>0?(Number(item.bytes)/1048576).toFixed(2)+" MB":
+     (item.audio_pruned?"已归档 · 声音已清理":Number(item.bytes)>0?(Number(item.bytes)/1048576).toFixed(2)+" MB":
        "文件大小未确定")+"（音频文件）"+
      (item.levels_cached?" · ✓ 波形已缓存":" · 未解析");
    card.append(title,extra);
@@ -603,7 +606,7 @@
     };
     actions.append(exportButton);
    }
-   if(!recording&&item.status!=="recording"){
+   if(!cleanupRunning&&!recording&&item.status!=="recording"){
     const del=document.createElement("button");
     del.type="button";del.className="mini danger-soft";
     const external=!!item.external_file;
@@ -679,7 +682,7 @@
    const label=document.createElement("strong");label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+(m.actual?"实际 "+(m.event.sound_enabled===false?"纯振动":"×"+(window.BodyTraceSleepVisual?.cueSoundCopies?.(m.event)??"?")):"模拟 ×"+(m.planned_sound_copies??"?"));
    label.style.color=m.actual?"#9380ce":"#329875";
    const controls=document.createElement("div");controls.className="actions";
-   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.onclick=()=>{if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
+   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.disabled=name==="回听"&&(recording||cleanupRunning||current()?.audio_pruned===true);btn.onclick=()=>{if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording)bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));};controls.append(btn);}
    const info=document.createElement("div");info.append(label);if(m.actual){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
   }
   if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
@@ -794,7 +797,7 @@
    if(Number.isFinite(e.detector_offset_ms))meta.push("检测 "+(window.BodyTraceSleepVisual?.formatTime?.(e.detector_offset_ms/1000,analysis.id)||duration(e.detector_offset_ms/1000)));
    const row=document.createElement("div");row.className="sleep-recorded-feedback-row";const info=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("small");title.textContent=label+" · "+name;detail.textContent=meta.join(" · ");info.append(title,detail);
    const controls=document.createElement("div");controls.className="actions";const focus=document.createElement("button"),play=document.createElement("button");focus.type=play.type="button";focus.className=play.className="secondary mini";focus.textContent="定位";play.textContent="回听";const from=Math.max(0,Math.floor(sec)-3),end=Math.min(analysis.levels_dbfs.length,Math.ceil(sec+Math.max(3,(Number(e.planned_duration_ms)||0)/1000+3)));
-   const locate=()=>e.kind==="cue"?window.BodyTraceSleepVisual?.focusActualCue?.(e):window.BodyTraceSleepVisual?.focusFeedback?.(sec);focus.onclick=locate;play.onclick=()=>{locate();bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
+   const locate=()=>e.kind==="cue"?window.BodyTraceSleepVisual?.focusActualCue?.(e):window.BodyTraceSleepVisual?.focusFeedback?.(sec);focus.onclick=locate;play.onclick=()=>{locate();bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||cleanupRunning||current()?.audio_pruned===true||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
   }
   if(filtered.length>feedbackEventLimit){const more=document.createElement("button");more.type="button";more.className="secondary mini";more.textContent="更多 "+feedbackEventLimit+"/"+filtered.length;more.onclick=()=>{feedbackEventLimit+=40;renderRecordedFeedback();};root.append(more);}
   if(!filtered.length&&analysis.feedback_journal_version&&!analysis.feedback_journal_error)root.textContent="当前筛选没有记录";
@@ -844,6 +847,7 @@
    const play=document.createElement("button");
    play.type="button";play.className="mini secondary";
    play.textContent="回听";
+   play.disabled=recording||cleanupRunning||current()?.audio_pruned===true;
    play.onclick=()=>window.BodyTraceSleepVisual?.playEvent?.(i);
    const focus=document.createElement("button");
    focus.type="button";focus.className="mini secondary sleep-event-focus";
@@ -961,7 +965,7 @@
    $("sleepStatus").textContent="正在停止并保存，请不要强行结束 APP…";
    bridge().sleepStop();
   }else{
-   if(busy)return;
+   if(busy||cleanupRunning)return;
    if(!bridge()?.sleepStart){toast("请安装含睡眠录音功能的 APK",true);return;}
    $("sleepStatus").textContent="正在请求麦克风权限／启动录音…";
    bridge().sleepStart();
@@ -973,6 +977,17 @@
   toast("正在刷新录音及实验指标");
  }
  $("sleepRefresh").onclick=refreshNightMetrics;
+ $("sleepCollectionDetails")?.addEventListener("toggle",()=>{
+  if($("sleepCollectionDetails").open)bridge()?.sleepCleanupStatus?.();
+ });
+ if($("sleepCleanOldAudio"))$("sleepCleanOldAudio").onclick=()=>{
+  if(recording||busy||cleanupRunning)return;
+  if(!bridge()?.sleepCleanOldAudio){toast("请更新完整 APK 后使用旧音频清理",true);return;}
+  if(!confirm("清理已结束超过 30 天的 App 自录音频？缺曲线会先补分析，曲线和事件核验已传私有库后才删音频。删除后不能回听；曲线、事件及外部文件保留。"))return;
+  cleanupRunning=true;
+  const status=$("sleepCleanupStatus");status.hidden=false;status.textContent="正在准备…";
+  render();bridge().sleepCleanOldAudio();
+ };
  $("sleepNightRefresh")?.addEventListener("click",refreshNightMetrics);
  $("sleepNightRefreshPanel")?.addEventListener("click",refreshNightMetrics);
  $("sleepNightCompare")?.addEventListener("click",()=>{
@@ -1425,6 +1440,17 @@
    startEditorSessionId="";
    render();
    toast("已保存真实时间轴，不需要重新分析 AI");
+  }else if(evt.type==="sleep_cleanup"){
+   cleanupRunning=evt.state==="running";
+   const status=$("sleepCleanupStatus"),total=Number(evt.total)||0,deleted=Number(evt.removed)||0;
+   status.hidden=false;
+   status.textContent=cleanupRunning?(evt.message||"归档中…"):
+    evt.state==="error"?(evt.message||"清理未完成，未核验的音频已保留"):
+    !total?"刷新完成：没有超过 30 天的可清理自录音频":
+    "已清理 "+deleted+" 条 · 保留 "+Math.max(0,total-deleted)+" 条"+
+     (deleted?" · 释放 "+(Number(evt.bytes)/1048576).toFixed(1)+" MB":"")+
+     (evt.message?" · "+evt.message:"");
+   render();
   }else if(evt.type==="sleep_recording_finished"){
    // Recording file and metadata have been finalized on the service side.
    if(evt.saved&&evt.id)pendingAutoAnalyzeId=evt.id;

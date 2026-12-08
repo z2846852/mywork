@@ -502,6 +502,28 @@ final class GitHubApi {
         return path;
     }
 
+    /** Destructive local cleanup requires fresh verification, not cached sync receipts. */
+    void verifyPrivateSleepArchiveTarget(String token)throws Exception{
+        if(!expectedPrivateRepo(new JSONObject(request("GET",REPO,token,null))))
+            throw new SecurityException("仅允许归档到已验证的私有数据仓库");
+    }
+    String ensureVerifiedSleepSnapshot(String token,JSONObject snapshot)throws Exception{
+        String path=sleepSnapshotPath(snapshot);
+        byte[] expected=(snapshot.toString()+"\n").getBytes(StandardCharsets.UTF_8);
+        String url=REPO+"/contents/"+path+"?ref=main";
+        JSONObject saved;
+        try{saved=new JSONObject(request("GET",url,token,null));}
+        catch(ApiStatusException missing){
+            if(missing.status!=404)throw missing;
+            uploadSleepSnapshot(token,snapshot);
+            saved=new JSONObject(request("GET",url,token,null));
+        }
+        if(!"base64".equals(saved.optString("encoding"))||
+            !java.util.Arrays.equals(expected,Base64.decode(saved.getString("content"),Base64.DEFAULT)))
+            throw new SecurityException("云端归档内容与本机不一致");
+        return path;
+    }
+
     String uploadPhoneUsage(String token,JSONObject report)throws Exception{
         String day=report.getString("date"),device=report.getString("device");
         if(!day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")||!device.matches("[a-z0-9]{32}"))

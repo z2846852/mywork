@@ -67,12 +67,12 @@
  const timeModeById=new Map();
  let timeAxisMode="relative";
  let playheadSeconds=-1,playheadActive=false,followPlayback=true;
- let playbackMode="idle",captureActive=false;
+ let playbackMode="idle",captureActive=false,audioAvailable=true;
  function renderTransport(){
   const action=playbackMode==="paused"?"继续":playbackMode==="idle"?"播放":"暂停";
   for(const id of ["sleepPlayTop","sleepPlaySelection"]){
    const btn=$(id);if(!btn)continue;
-   btn.disabled=!result||!total()||captureActive;
+   btn.disabled=!result||!total()||captureActive||!audioAvailable;
    btn.textContent=(action==="暂停"?"Ⅱ":"▶")+" "+action;
    btn.setAttribute("aria-label",action+"录音回听");
   }
@@ -81,7 +81,7 @@
   playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
  }
  function togglePlayback(){
-  if(!result||captureActive)return;
+  if(!result||captureActive||!audioAvailable)return;
   if(playbackMode==="idle"){playFromCursor();return;}
   const native=window.BodyTraceNative;
   if(native?.sleepTogglePlaybackPause)native.sleepTogglePlaybackPause(result.id);
@@ -850,7 +850,7 @@
   refreshFilters();
  }
  function playFromCursor(){
-  if(!result||captureActive)return false;
+  if(!result||captureActive||!audioAvailable)return false;
   const now=cursor>=0?cursor:0;
   const skip=$("sleepSkipQuiet").checked;
   let ranges;
@@ -895,7 +895,7 @@
  }
  function playEvent(index){
   const event=events()[index];
-  if(!result||!event)return;
+  if(!result||!event||captureActive||!audioAvailable)return;
   showCursor(event.start_sec);
   followPlayback=true;
   playheadSeconds=Number(event.start_sec);
@@ -1142,6 +1142,7 @@
   },
   focusFeedback(sec){if(!result)return;if(overview())$("sleepReplayView").value="compare";showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
   refreshFilters,resetTransport,setRecording(active){captureActive=!!active;renderTransport();},
+  setAudioAvailable(available){audioAvailable=!!available;renderTransport();},
   setReplayPreview,
   setCursor:showCursor,
   playFromCursor,playEvent,

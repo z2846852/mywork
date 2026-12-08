@@ -73,7 +73,47 @@ public final class GitHubApiSyncTest {
         check(files.getJSONObject(3).isNull("size_bytes"),"truncated missing path stays unknown");
         check(treeReads[0]==2,"tree metadata only, no blob download");
     }
+    private static void verifySleepArchiveTest()throws Exception{
+        JSONObject snapshot=new JSONObject().put("session_id","synthetic-night").put("date",DAY)
+            .put("archive_part","events").put("events",new JSONArray());
+        String path=GitHubApi.sleepSnapshotPath(snapshot);
+        String[] content={null};
+        boolean[] deny={false},isPublic={false};
+        int[] puts={0},reads={0};
+        GitHubApi api=new GitHubApi((method,address,token,json,allowMissing)->{
+            if(address.equals(Remote.NEW))return new JSONObject().put("id",1452220187L)
+                .put("full_name","z2846852/MyHealthData").put("private",!isPublic[0])
+                .put("visibility",isPublic[0]?"public":"private").toString();
+            if("PUT".equals(method)){
+                check(address.equals(Remote.NEW+"/contents/"+path),"Only write the expected path");
+                puts[0]++;
+                content[0]=new JSONObject(json).getString("content");
+                return "{}";
+            }
+            check("GET".equals(method)&&address.equals(Remote.NEW+"/contents/"+path+"?ref=main"),"Read exact main content");
+            reads[0]++;
+            if(deny[0])throw new GitHubApi.ApiStatusException(403,"fixture denied");
+            if(content[0]==null)throw new GitHubApi.ApiStatusException(404,"fixture missing");
+            return new JSONObject().put("encoding","base64").put("content",content[0]).toString();
+        });
+        api.verifyPrivateSleepArchiveTarget("fixture");
+        check(path.equals(api.ensureVerifiedSleepSnapshot("fixture",snapshot))&&puts[0]==1&&reads[0]==2,
+            "Missing archives must be uploaded and read back before success");
+        api.ensureVerifiedSleepSnapshot("fixture",snapshot);
+        check(puts[0]==1&&reads[0]==3,"Existing verified archive must not be reuploaded");
+        content[0]=Base64.getEncoder().encodeToString("wrong".getBytes(StandardCharsets.UTF_8));
+        try{api.ensureVerifiedSleepSnapshot("fixture",snapshot);throw new AssertionError("Mismatched bytes must fail");}
+        catch(SecurityException expected){}
+        deny[0]=true;
+        try{api.ensureVerifiedSleepSnapshot("fixture",snapshot);throw new AssertionError("Permission failure must fail");}
+        catch(GitHubApi.ApiStatusException expected){check(expected.status==403,"Do not treat access denial as missing");}
+        check(puts[0]==1,"Wrong content and auth failure cannot trigger PUT");
+        isPublic[0]=true;
+        try{api.verifyPrivateSleepArchiveTarget("fixture");throw new AssertionError("Public repository must be rejected");}
+        catch(SecurityException expected){}
+    }
     public static void main(String[] args)throws Exception{
+        verifySleepArchiveTest();
         gitHistorySizeTest();
         Remote r=new Remote();GitHubApi api=new GitHubApi(r);r.conflict=true;
         api.createEvents("fixture",events(C));

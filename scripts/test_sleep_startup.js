@@ -93,6 +93,21 @@ for(const id of ["sleepMetricsTab","sleepAnalysisArea","sleepFeedbackVibratePrev
 }
 assert.ok(sleep.includes('preview("vibration")')&&sleep.includes('preview("sound")')&&sleep.includes('preview("mixed")'),"Independent preview entrypoints");
 assert.ok(sleep.includes('soundEnabled:a,vibrate:v')&&sleep.includes('mode!=="sound"')&&sleep.includes('mode==="sound"||mode==="mixed"'),"Preview channels independent of automatic switches");
+// Safety contract: only local microphone M4A, and commit evidence before removal.
+const cleanup=main.slice(main.indexOf("private void cleanOldSleepAudio()"),main.indexOf("private String syncSleepExperiment("));
+assert.ok(cleanup.indexOf("saveCleanupAnalysis")<cleanup.indexOf("experimentSnapshot"));
+assert.ok(cleanup.indexOf("verifyCleanupJournal")<cleanup.indexOf("experimentSnapshot"));
+assert.ok(cleanup.indexOf("ensureVerifiedSleepSnapshot(token,part)")<cleanup.indexOf("ensureVerifiedSleepSnapshot(token,snapshot)"));
+assert.ok(cleanup.indexOf("ensureVerifiedSleepSnapshot(token,snapshot)")<cleanup.indexOf("removeVerifiedOldAudio"));
+const safe=sessions.slice(sessions.indexOf("private static File cleanupAudio"),sessions.indexOf("static boolean hasCleanupAnalysis"));
+assert.match(safe,/local-microphone/);
+assert.match(safe,/isExternal/);
+assert.match(safe,/end>=cutoff/);
+assert.match(safe,/source.getCanonicalFile/);
+const git=read("app/src/main/java/com/z2846852/bodytrace/GitHubApi.java");
+const verify=git.slice(git.indexOf("String ensureVerifiedSleepSnapshot("),git.indexOf("String uploadPhoneUsage("));
+assert.match(verify,/if\(missing.status!=404\)throw missing/);
+assert.match(verify,/Arrays.equals\(expected,Base64.decode/);
 console.log("SleepStartupTest passed: old records, no popup, local crash diagnostics");
 
 // Custom material management must cover both types, keep privacy checks, and prune stale selectors.

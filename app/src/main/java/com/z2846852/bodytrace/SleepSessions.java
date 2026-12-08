@@ -382,6 +382,88 @@ final class SleepSessions {
     /** Structured snapshots contain numeric analysis, never original audio, PCM,
      * personal voice clips, image files, filesystem paths or authorization data. */
     /** Scan every local session, not only the 50 rows shown in the UI. */
+    static final long OLD_AUDIO_AGE_MS=30L*24*60*60*1000;
+    static synchronized java.util.List<String> cleanupCandidates(Context context,long cutoff)throws Exception{
+        File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
+        if(files==null)throw new IllegalStateException("无法读取本地睡眠目录");
+        java.util.List<String> ids=new java.util.ArrayList<>();
+        for(File file:files)try{
+            String id=file.getName().substring(0,file.getName().length()-5);
+            if(cleanupAudio(context,id,cutoff)!=null)ids.add(id);
+        }catch(Exception ignored){/* a corrupt record is never a deletion candidate */}
+        return ids;
+    }
+    private static File cleanupAudio(Context context,String id,long cutoff)throws Exception{
+        if(SleepRecorderService.isCurrentSession(id)||
+            (SleepAnalysisService.isRunning()&&id.equals(SleepAnalysisService.currentId())))return null;
+        JSONObject meta=loadMetadata(context,id);
+        long end=meta.optLong("ended_ms",0),start=meta.optLong("started_ms",0);
+        if(!"local-microphone".equals(meta.optString("source"))||isExternal(meta)||
+            !"completed".equals(meta.optString("status"))||meta.optBoolean("duration_is_lower_bound")||
+            start<=0||end<start||end>=cutoff||meta.optLong("duration_ms")<=0)return null;
+        File expected=new File(audioDir(context).getCanonicalFile(),id+".m4a");
+        File source=audio(context,id);
+        return expected.equals(source.getCanonicalFile())&&source.isFile()&&source.length()>0?source:null;
+    }
+    static boolean hasCleanupAnalysis(JSONObject doc){
+        JSONArray rms=doc.optJSONArray("levels_dbfs"),peak=doc.optJSONArray("peak_levels_dbfs"),
+            shortRms=doc.optJSONArray("short_levels_dbfs"),scores=doc.optJSONArray("ai_snore_scores");
+        if(rms==null||rms.length()==0||peak==null||shortRms==null||scores==null||
+            peak.length()!=rms.length()||shortRms.length()!=rms.length()||scores.length()!=rms.length())return false;
+        long duration=doc.optLong("duration_ms",0);
+        if(duration<=0||Math.abs(rms.length()*1000L-duration)>2000)return false;
+        JSONObject live=doc.optJSONObject("live_analysis_v1");
+        if("live_pcm".equals(doc.optString("analysis_source"))&&live!=null&&
+                live.optInt("missing_seconds")>live.optInt("feedback_masked_seconds"))return false;
+        int valid=0;
+        for(int i=0;i<rms.length();i++)if(Double.isFinite(rms.optDouble(i))&&Double.isFinite(scores.optDouble(i)))valid++;
+        int intentional="live_pcm".equals(doc.optString("analysis_source"))&&live!=null?live.optInt("feedback_masked_seconds"):0;
+        return valid>0&&rms.length()-valid<=Math.max(0,intentional)+2;
+        return false;
+    }
+    static synchronized void saveCleanupAnalysis(Context context,String id,JSONObject decoded,String revision)throws Exception{
+        if(!experimentRevisionMatches(context,id,revision))throw new IllegalStateException("录音数据已变化，保留声音");
+        JSONObject meta=loadMetadata(context,id);
+        JSONObject old=load(context,id);
+        meta.put("levels_dbfs",decoded.getJSONArray("rms_dbfs"))
+            .put("peak_levels_dbfs",decoded.getJSONArray("peak_dbfs"))
+            .put("short_levels_dbfs",decoded.getJSONArray("short_rms_dbfs"))
+            .put("ai_snore_scores",decoded.getJSONArray("ai_snore_scores"))
+            .put("ai_speech_scores",decoded.getJSONArray("ai_speech_scores"))
+            .put("ai_model",SleepYamnetClassifier.MODEL_NAME).put("analysis_source","offline_decoded");
+        JSONArray historical=old.optJSONArray(LiveSleepTrace.LOUDNESS_LIMIT);
+        if(historical!=null&&historical.length()==meta.getJSONArray("levels_dbfs").length())
+            meta.put(LiveSleepTrace.LOUDNESS_LIMIT,historical);
+        if(!hasCleanupAnalysis(meta))throw new IllegalStateException("未取得有效曲线，保留声音");
+        write(context,meta);
+    }
+    static synchronized void verifyCleanupJournal(Context context,String id)throws Exception{
+        File journal=feedbackFile(context,id);
+        if(!journal.isFile())return; // feedback can legitimately have no events
+        if(journal.length()>25_000_000L)throw new IllegalStateException("事件日志过大，保留声音");
+        try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(
+                new FileInputStream(journal),StandardCharsets.UTF_8))){
+            String line;
+            while((line=in.readLine())!=null){
+                if(line.trim().isEmpty())continue;
+                JSONObject row=new JSONObject(line);
+                if(row.optLong("offset_ms",-1)<0||row.optString("kind").isEmpty())
+                    throw new IllegalStateException("事件日志不完整，保留声音");
+            }
+        }
+    }
+    static synchronized long removeVerifiedOldAudio(Context context,String id,long cutoff,String revision,String verifiedPath)throws Exception{
+        File source=cleanupAudio(context,id,cutoff);
+        if(source==null||!experimentRevisionMatches(context,id,revision)||!hasCleanupAnalysis(load(context,id)))
+            throw new IllegalStateException("录音或分析已变化，保留声音");
+        JSONObject meta=loadMetadata(context,id);
+        // Durable proof first. UI declares removed only if the file really disappeared.
+        meta.put("audio_cleanup_archive",verifiedPath);
+        write(context,meta);
+        long bytes=source.length();
+        if(!source.delete())throw new java.io.IOException("无法删除音频，本机文件保留");
+        return bytes;
+    }
     static synchronized java.util.List<String> experimentSyncIds(Context context)throws Exception{
         File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
         if(files==null)throw new IllegalStateException("无法读取本地睡眠目录");
@@ -706,6 +788,7 @@ final class SleepSessions {
                     File audio = external?null:audio(context,s.getString("id"));
                     summary.put("bytes",external?s.optLong("original_bytes",0):
                         audio.isFile()?audio.length():0);
+                    summary.put("audio_pruned",!external&&!audio.exists()&&s.has("audio_cleanup_archive"));
                     if ("recording".equals(summary.optString("status")) &&
                             !SleepRecorderService.isCurrentSession(s.optString("id"))) {
                         summary.put("status","interrupted");

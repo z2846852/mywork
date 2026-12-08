@@ -210,6 +210,27 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     document.getElementById("sleepFeedbackControls").open=false;
    });
   });
+  await run("sleep-old-audio-cleanup-opt-in",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    window.__cleanupClicks=0;
+    window.BodyTraceNative.sleepCleanOldAudio=()=>window.__cleanupClicks++;
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]});
+    document.getElementById("sleepCollectionDetails").open=true;
+   });
+   const button=page.locator("#sleepCleanOldAudio");
+   page.once("dialog",dialog=>dialog.dismiss());
+   await button.click();
+   assert.equal(await page.evaluate(()=>window.__cleanupClicks),0,"Cancel never launches cleanup");
+   page.once("dialog",dialog=>dialog.accept());
+   await button.click();
+   assert.equal(await page.evaluate(()=>window.__cleanupClicks),1,"Explicit confirmation launches native workflow");
+   assert.ok(await button.isDisabled());
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_cleanup",state:"done",total:2,removed:1,bytes:1048576,message:"一条保留"}));
+   await expectVisibleText("#sleepCleanupStatus",/已清理 1 条.*保留 1 条/);
+   assert.ok(await button.isEnabled());
+   await page.evaluate(()=>document.getElementById("sleepCollectionDetails").open=false);
+  });
   await run("sleep-phone-flip-history",async()=>{
    await page.evaluate(()=>{
     const id="flip-history-fixture",n=120,levels=Array(n).fill(-42),started=1735689600000;

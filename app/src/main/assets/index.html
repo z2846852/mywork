@@ -465,7 +465,9 @@ body.overview-muscle-open{overflow:hidden}
     <div class="sleep-library-dropdown">
      <div class="sleep-library-head"><strong>录音文件</strong><span id="sleepLibraryCount">0 条记录</span>
       <button type="button" class="secondary mini" id="sleepRefresh">刷新</button>
+      <button type="button" class="secondary mini" id="sleepCleanOldAudio">刷新并清理旧音频</button>
      </div>
+     <p class="sub" id="sleepCleanupStatus" role="status" aria-live="polite" hidden></p>
      <details class="sleep-import-time">
       <summary>导入时可指定原始录制时间</summary>
       <label class="sub" for="sleepImportStarted">北京时间</label>
