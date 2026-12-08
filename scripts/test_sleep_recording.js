@@ -63,8 +63,11 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   detection_mode:"ai",ai_score_threshold:.6,levels_dbfs:values,short_levels_dbfs:values,
   ai_snore_scores:scores,events:[],live_loudness_limit_dbfs:values.map((v,i)=>i<3600&&Number.isFinite(v)?-50:null)};
  const tappedCue={kind:"cue",offset_ms:3610000,detector_offset_ms:3596000,sound_enabled:true,
-  score:.81,parameters:{threshold:.6,trigger_window_seconds:20,trigger_qualified_seconds:4,trigger_episodes:4}};
- window.bodyTraceReceive({...eventFrame,feedback_events:[tappedCue]});render();
+  score:.81,parameters:{trial_id:"tapped",threshold:.6,trigger_window_seconds:20,trigger_qualified_seconds:4,trigger_episodes:4,direct_repeats:2,actualSoundMs:4500,soundMsMax:5000}};
+ window.bodyTraceReceive({...eventFrame,feedback_events:[tappedCue,
+  {kind:"planned",sound_enabled:true,parameters:{trial_id:"tapped",direct_repeats:3}},
+  {kind:"execution_completed",parameters:{trial_id:"tapped",completed_sound_copies:2}}
+ ]});render();
  const cueMarker=bars.find(b=>b.color==="#ffcc76");
  assert.ok(cueMarker);
  const tapCue={clientX:cueMarker.x+1,clientY:69,pointerId:1,pointerType:"mouse"};
@@ -75,8 +78,10 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.match(cueText,/实际提醒.*触发/);
  assert.match(cueText,/-34.0 dBFS.*-50.0 dBFS.*\+16.0 dB/);
  assert.match(cueText,/0.810.*20 秒内命中 4 次/);
+ assert.match(cueText,/原计划 ×3 → 实播 ×2 · 受 5 秒时长上限限制/);
  window.BodyTraceSleepVisual.focusActualCue({kind:"cue",offset_ms:3610000});
  assert.match(doc.getElementById("sleepCueDetails").textContent,/未记录触发时间.*\n.*触发响度 未记录/);
+ assert.match(doc.getElementById("sleepCueDetails").textContent,/原计划 未记录 → 实播 未确认/);
  render();
  assert.ok(paths.some(p=>p.color==="#70def2"),"Actual threshold shown after opening a real cue");
  assert.match(doc.getElementById("sleepRecordedLoudnessLegend").textContent,/当晚实记/);
@@ -145,6 +150,22 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(window.BodyTraceSleepVisual.state().span,600,"Touching the density lane opens ten-minute detail");
  assert.equal(window.BodyTraceSleepVisual.state().cursor,3600);
  assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
+ const calls=[];
+ window.BodyTraceNative={sleepPlaySequence:(...args)=>calls.push(["play",...args]),sleepTogglePlaybackPause:id=>calls.push(["toggle",id])};
+ const playback=(flags)=>window.bodyTraceReceive({type:"sleep_playback",id:"density-click",position_ms:3600123,...flags});
+ doc.getElementById("sleepPlayTop").onclick();
+ assert.equal(calls[0][0],"play");
+ playback({playing:true});
+ for(const id of ["sleepPlayTop","sleepPlaySelection"])assert.match(doc.getElementById(id).textContent,/暂停/);
+ doc.getElementById("sleepPlaySelection").onclick();
+ playback({playing:false,paused:true});
+ for(const id of ["sleepPlayTop","sleepPlaySelection"])assert.match(doc.getElementById(id).textContent,/继续/);
+ assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,3600.123);
+ doc.getElementById("sleepPlayTop").onclick();
+ assert.deepEqual(calls.slice(1),[["toggle","density-click"],["toggle","density-click"]]);
+ window.BodyTraceSleepVisual.setRecording(true);
+ assert.equal(doc.getElementById("sleepPlayTop").disabled,true);
+ assert.equal(doc.getElementById("sleepPlaySelection").disabled,true);
 
 }
 

@@ -807,7 +807,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
      window.__sleepBridge.cached.push({id,threshold,seconds,gap}),
     sleepPlaySequence:(id,json,skip)=>
      window.__sleepBridge.sequences.push({id,ranges:JSON.parse(json),skip}),
-    sleepStopPlayback:()=>window.__sleepBridge.paused++,
+    sleepStopPlayback:()=>{},
+    sleepTogglePlaybackPause:()=>window.__sleepBridge.paused++,
     sleepDelete:id=>window.__sleepBridge.deleted.push(id)
    };
   });
@@ -841,10 +842,10 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
     id,started_ms:1795000000000,status:"recording",bytes:20480
    }]
   }),sleepId);
-  if(!(await page.locator("#sleepStart").isDisabled())||
-      (await page.locator("#sleepStop").isDisabled()))
+  if(await page.locator("#sleepStart").isDisabled()||
+      (await page.locator("#sleepStart").getAttribute("aria-label"))!=="停止并保存录音")
    throw Error("Recording controls did not switch to the live state");
-  await page.locator("#sleepStop").click();
+  await page.locator("#sleepStart").click();
   if((await page.evaluate(()=>window.__sleepBridge.stopped))!==1)
    throw Error("Stop recording should call native bridge");
   await page.evaluate(id=>window.bodyTraceReceive({
@@ -904,7 +905,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   const filtered=await page.evaluate(()=>window.__sleepBridge.sequences.at(-1));
   if(!filtered.skip||!filtered.ranges.length)
    throw Error("Skip mode should play only qualifying audio ranges");
-  await page.locator("#sleepStopPlayback").click();
+  await page.evaluate(id=>window.bodyTraceReceive({type:"sleep_playback",id,playing:true,position_ms:1000,segment_index:1,total_segments:1}),sleepId);
+  await page.locator("#sleepPlayTop").click();
   if((await page.evaluate(()=>window.__sleepBridge.paused))<1)
    throw Error("Stop playback must reach native service");
   await page.locator(".sleep-events-details > summary").click();

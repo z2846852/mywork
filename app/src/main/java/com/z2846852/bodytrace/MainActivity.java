@@ -78,6 +78,8 @@ public final class MainActivity extends Activity {
     private int playbackIndex=0;
     private String playbackSessionId="";
     private boolean playbackSkipping=false;
+    // All player state and callbacks are confined to the main looper.
+    private boolean playbackPaused,playbackPrepared,playbackSeeking,playbackRangeReady,playbackStartedInRange,playbackCompletedWhilePaused;
     // Actual decoder clock, rather than a JS timer, drives the red waveform playhead.
     private static final long PLAYBACK_POSITION_POLL_MS=220L;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -1038,14 +1040,16 @@ public final class MainActivity extends Activity {
             });
         }
     }
-    private void playbackEvent(boolean playing,int startSec){
+    private void playbackEvent(boolean playing,boolean paused,boolean preparing,int positionMs){
         if(playbackSessionId.isEmpty())return;
         try{
             JSONObject msg=message("sleep_playback");
             msg.put("id",playbackSessionId);
             msg.put("playing",playing);
-            msg.put("start_sec",startSec);
-            msg.put("position_ms",Math.max(0,startSec)*1000L);
+            msg.put("paused",paused);
+            msg.put("preparing",preparing);
+            msg.put("start_sec",positionMs<0?-1:positionMs/1000);
+            if(positionMs>=0)msg.put("position_ms",positionMs);
             msg.put("segment_index",playbackIndex+1);
             msg.put("total_segments",playbackRanges.size());
             msg.put("skip",playbackSkipping);
@@ -1069,28 +1073,106 @@ public final class MainActivity extends Activity {
         }catch(Exception ignored){}
     }
 
-    private void stopSleepPlayback(){
+    private void clearPlaybackPoll(){
         if(stopPlayback!=null){sleepHandler.removeCallbacks(stopPlayback);stopPlayback=null;}
-        if(sleepPlayer!=null){
-            try{sleepPlayer.stop();}catch(Exception ignored){}
-            try{sleepPlayer.release();}catch(Exception ignored){}
-            sleepPlayer=null;
+    }
+
+    private void stopSleepPlayback(){
+        clearPlaybackPoll();
+        MediaPlayer old=sleepPlayer;
+        sleepPlayer=null; // callbacks already enqueued by the old player must be ignored
+        if(old!=null){
+            try{old.stop();}catch(Exception ignored){}
+            try{old.release();}catch(Exception ignored){}
         }
-        playbackEvent(false,-1);
+        playbackEvent(false,false,false,-1);
         playbackRanges.clear();
         playbackSessionId="";
         playbackIndex=0;
         playbackSkipping=false;
+        playbackPaused=playbackPrepared=playbackSeeking=playbackRangeReady=playbackStartedInRange=playbackCompletedWhilePaused=false;
+    }
+
+    private void playbackFailed(MediaPlayer player,Exception failure){
+        if(sleepPlayer!=player)return;
+        stopSleepPlayback();
+        error("录音播放状态异常："+safeMessage(failure));
+    }
+
+    private void advancePlaybackRange(MediaPlayer player){
+        if(sleepPlayer!=player)return;
+        clearPlaybackPoll();
+        playbackRangeReady=false;
+        playbackStartedInRange=false;
+        playbackCompletedWhilePaused=false;
+        playbackIndex++;
+        playNextRange(player);
     }
 
     /** Seek through validated ranges inside one MediaPlayer. No PCM copies and
      * no JS timers; backgrounded WebView cannot interrupt event advancement. */
     private void playNextRange(MediaPlayer player){
-        if(sleepPlayer!=player)return;
-        if(stopPlayback!=null){sleepHandler.removeCallbacks(stopPlayback);stopPlayback=null;}
+        if(sleepPlayer!=player||playbackPaused||!playbackPrepared||playbackSeeking)return;
+        clearPlaybackPoll();
         if(playbackIndex>=playbackRanges.size()){stopSleepPlayback();return;}
-        int[] range=playbackRanges.get(playbackIndex);
-        player.seekTo(range[0]*1000);
+        playbackRangeReady=false;
+        playbackSeeking=true;
+        try{
+            player.seekTo(playbackRanges.get(playbackIndex)[0]*1000);
+            playbackEvent(false,false,true,-1);
+        }catch(IllegalStateException failure){playbackFailed(player,failure);}
+    }
+
+    private void startReadyPlayback(MediaPlayer player){
+        if(sleepPlayer!=player||playbackPaused||!playbackRangeReady||playbackIndex>=playbackRanges.size())return;
+        int segmentEnd=playbackRanges.get(playbackIndex)[1];
+        try{
+            int position=Math.max(0,player.getCurrentPosition());
+            if(position>=segmentEnd*1000L){advancePlaybackRange(player);return;}
+            player.start();
+            playbackStartedInRange=true;
+            playbackEvent(true,false,false,Math.max(0,player.getCurrentPosition()));
+            clearPlaybackPoll();
+            stopPlayback=new Runnable(){
+                @Override public void run(){
+                    if(stopPlayback!=this||sleepPlayer!=player||playbackPaused||!playbackRangeReady)return;
+                    try{
+                        int actualPosition=player.getCurrentPosition();
+                        // Use the decoder clock, not a wall-time timer. Natural EOF is
+                        // also handled by onCompletion (and never inferred from a pause).
+                        int mediaEnd=player.getDuration();
+                        if(actualPosition>=segmentEnd*1000L&&(mediaEnd<=0||segmentEnd*1000L<mediaEnd)){
+                            player.pause();
+                            advancePlaybackRange(player);
+                            return;
+                        }
+                        playbackPosition(actualPosition);
+                        sleepHandler.postDelayed(this,PLAYBACK_POSITION_POLL_MS);
+                    }catch(IllegalStateException failure){playbackFailed(player,failure);}
+                }
+            };
+            sleepHandler.post(stopPlayback);
+        }catch(IllegalStateException failure){playbackFailed(player,failure);}
+    }
+
+    private void toggleSleepPlaybackPause(String sessionId){
+        MediaPlayer player=sleepPlayer;
+        if(player==null||!playbackSessionId.equals(sessionId))return;
+        if(SleepRecorderService.isRecording()){stopSleepPlayback();return;}
+        try{
+            if(!playbackPaused){
+                playbackPaused=true;
+                clearPlaybackPoll();
+                if(playbackStartedInRange)player.pause();
+                playbackEvent(false,true,false,playbackRangeReady?player.getCurrentPosition():-1);
+            }else{
+                playbackPaused=false;
+                if(playbackCompletedWhilePaused){advancePlaybackRange(player);return;}
+                if(playbackRangeReady){startReadyPlayback(player);return;}
+                if(playbackPrepared&&!playbackSeeking){playNextRange(player);return;}
+                playbackEvent(false,false,true,-1);
+            }
+        }catch(IllegalStateException failure){playbackFailed(player,failure);}
     }
 
     private void beginRangePlayback(String sessionId,java.util.ArrayList<int[]> ranges,
@@ -1105,45 +1187,32 @@ public final class MainActivity extends Activity {
         sleepPlayer=player;
         SleepSessions.configurePlayer(this,session,player);
         player.setOnErrorListener((m,what,extra)->{
-            stopSleepPlayback();
-            error("录音播放器无法继续：媒体解码或定位失败");
+            if(sleepPlayer==m){
+                stopSleepPlayback();
+                error("录音播放器无法继续：媒体解码或定位失败");
+            }
             return true;
         });
         player.setOnCompletionListener(m->{
+            if(sleepPlayer!=m||!playbackRangeReady||!playbackStartedInRange)return;
+            if(playbackPaused){playbackCompletedWhilePaused=true;return;}
+            advancePlaybackRange(m);
+        });
+        player.setOnPreparedListener(m->{
             if(sleepPlayer!=m)return;
-            playbackIndex++;
+            playbackPrepared=true;
             playNextRange(m);
         });
-        player.setOnPreparedListener(this::playNextRange);
         player.setOnSeekCompleteListener(m->{
-            if(sleepPlayer!=m||playbackIndex>=playbackRanges.size())return;
-            int[] segment=playbackRanges.get(playbackIndex);
-            m.start();
-            playbackEvent(true,segment[0]);
-            stopPlayback=new Runnable(){
-                @Override public void run(){
-                    if(sleepPlayer!=m||playbackIndex>=playbackRanges.size())return;
-                    try{
-                        int actualPosition=m.getCurrentPosition();
-                        // Stop at the requested end based on PLAYBACK position,
-                        // not a wall-time delay that drifts after a slow seek.
-                        if(actualPosition>=segment[1]*1000L||!m.isPlaying()){
-                            if(m.isPlaying())m.pause();
-                            playbackIndex++;
-                            playNextRange(m);
-                            return;
-                        }
-                        playbackPosition(actualPosition);
-                        sleepHandler.postDelayed(this,PLAYBACK_POSITION_POLL_MS);
-                    }catch(IllegalStateException badState){
-                        stopSleepPlayback();
-                        error("录音播放状态异常："+safeMessage(badState));
-                    }
-                }
-            };
-            sleepHandler.post(stopPlayback);
+            if(sleepPlayer!=m||!playbackSeeking||playbackIndex>=playbackRanges.size())return;
+            playbackSeeking=false;
+            playbackRangeReady=true;
+            if(!playbackPaused){startReadyPlayback(m);return;}
+            try{playbackEvent(false,true,false,m.getCurrentPosition());}
+            catch(IllegalStateException failure){playbackFailed(m,failure);}
         });
         player.prepareAsync();
+        playbackEvent(false,false,true,-1);
     }
 
     private JSONArray localDays() throws Exception {
@@ -2897,6 +2966,28 @@ public final class MainActivity extends Activity {
                         .setAction(SleepRecorderService.ACTION_MONITOR_OFF));
             });
         }
+        @JavascriptInterface public void sleepFlipStart(){
+            runOnUiThread(()->{
+                try{
+                    if(!SleepRecorderService.isRecording()){
+                        reply(message("sleep_flip_status").put("state","error")
+                            .put("message","请先开始录音，再测试锁屏翻转"));return;
+                    }
+                    startService(new Intent(MainActivity.this,SleepRecorderService.class)
+                        .setAction(SleepRecorderService.ACTION_FLIP_START));
+                }catch(Exception e){try{reply(message("sleep_flip_status").put("state","error")
+                    .put("message","无法开始翻转测试："+safeMessage(e)));}catch(Exception ignored){}}
+            });
+        }
+        @JavascriptInterface public void sleepFlipCancel(){
+            runOnUiThread(()->{
+                if(!SleepRecorderService.isRecording()){reply(PhoneFlipCheck.status());return;}
+                try{startService(new Intent(MainActivity.this,SleepRecorderService.class)
+                    .setAction(SleepRecorderService.ACTION_FLIP_CANCEL));}
+                catch(Exception e){reply(PhoneFlipCheck.status());}
+            });
+        }
+        @JavascriptInterface public void sleepFlipStatus(){reply(PhoneFlipCheck.status());}
         @JavascriptInterface public void sleepFeedbackStatus(){
             worker.execute(()->{
                 try{reply(SleepRecorderService.feedbackStatus(MainActivity.this));}
@@ -3210,6 +3301,9 @@ public final class MainActivity extends Activity {
                     beginRangePlayback(sessionId,ranges,skip);
                 }catch(Exception e){stopSleepPlayback();error("无法连播声音片段："+safeMessage(e));}
             });
+        }
+        @JavascriptInterface public void sleepTogglePlaybackPause(String sessionId){
+            runOnUiThread(()->toggleSleepPlaybackPause(sessionId));
         }
         @JavascriptInterface public void sleepStopPlayback(){
             runOnUiThread(MainActivity.this::stopSleepPlayback);

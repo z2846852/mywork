@@ -159,12 +159,87 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator("#sleepMicStart").isVisible(),false);
    await page.locator("#sleepMetricsTab").click();
    assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
-   assert.equal(await page.locator("#sleepStop").isVisible(),false);
+   assert.equal(await page.locator("#sleepStart").isVisible(),false);
    await page.locator("#sleepBrowserTab").click();
-   assert.equal(await page.locator("#sleepStop").isVisible(),true);
+   assert.equal(await page.locator("#sleepStart").isVisible(),true);
    assert.equal(await page.evaluate(()=>window.__recordingMutations),0);
+   assert.equal(await page.locator("#sleepStart").getAttribute("aria-label"),"停止并保存录音");
+   assert.equal(await page.locator("#sleepStop").count(),0);
+   await page.locator("#sleepStart").click();
+   assert.equal(await page.evaluate(()=>window.__recordingMutations),1);
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
    assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
+  });
+  async function expectVisibleText(selector,pattern){
+   await page.locator(selector).waitFor({state:"visible"});
+   assert.match(await page.locator(selector).innerText(),pattern);
+  }
+  await run("sleep-recording-summary-and-test-shortcut",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const native=window.BodyTraceNative,calls=window.__sleepTests=[];
+    native.sleepMicMonitorStart=()=>calls.push("mic");
+    native.sleepFlipStatus=()=>calls.push("status");
+    native.sleepFlipStart=()=>calls.push("start");
+    native.sleepFlipCancel=()=>calls.push("cancel");
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
+     {id:"summary-fixture",status:"completed",duration_ms:7300000,started_ms:1735689600000,
+      snore_metrics:{valid_seconds:7200,snore_seconds:360},comparison_metrics:{valid_seconds:7100,snore_seconds:300}}
+    ],comparison_threshold:.6});
+   });
+   await expectVisibleText("#sleepNightQuickSnore",/06分00秒.*5.0%/);
+   await page.locator("#sleepOpenTests").click();
+   assert.equal(await page.locator("#sleepConsoleTest").isVisible(),true);
+   assert.equal(await page.locator("#sleepSpeakerCanvas").isVisible(),true);
+   assert.equal(await page.locator("#sleepFeedbackVibratePreview").isVisible(),true);
+   assert.equal(await page.locator("#sleepMicStart").isVisible(),true);
+   assert.ok(!(await page.evaluate(()=>window.__sleepTests.includes("mic"))),"Opening tests does not activate mic");
+   await page.locator("#sleepFlipStart").click();
+   await expectVisibleText("#sleepFlipStatus",/先开始录音/);
+   await page.evaluate(()=>{
+    window.bodyTraceReceive({type:"sleep_feedback_status",recording:true,microphone_active:true,
+     materials:[],experiment:{},recent_events:[]});
+   });
+   await page.locator("#sleepFlipStart").click();
+   assert.ok((await page.evaluate(()=>window.__sleepTests)).includes("start"));
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_flip_status",state:"armed"}));
+   await expectVisibleText("#sleepFlipStatus",/现在锁屏/);
+   assert.equal(await page.locator("#sleepFlipStart").isDisabled(),true);
+   assert.equal(await page.locator("#sleepFlipCancel").isEnabled(),true);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_flip_status",state:"detected",time_ms:1735689600000,screen_off:true,reported:true}));
+   await expectVisibleText("#sleepFlipStatus",/屏幕关闭时.*已记为主动侧睡/);
+   assert.equal(await page.locator("#sleepFlipCancel").isDisabled(),true);
+   await page.evaluate(()=>{
+    window.bodyTraceReceive({type:"sleep_feedback_status",recording:false,microphone_active:false,recent_events:[]});
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]});
+    document.getElementById("sleepFeedbackControls").open=false;
+   });
+  });
+  await run("sleep-shared-playback-transport",async()=>{
+   await page.evaluate(()=>{
+    const n=120,levels=Array(n).fill(-42),calls=window.__transportCalls=[];
+    window.BodyTraceNative.sleepPlaySequence=(id,ranges)=>calls.push(["play",id,JSON.parse(ranges)]);
+    window.BodyTraceNative.sleepTogglePlaybackPause=id=>calls.push(["toggle",id]);
+    window.bodyTraceReceive({type:"sleep_analysis",id:"transport-fixture",date_basis:"imported_at",
+     threshold_dbfs:-35,levels_dbfs:levels,short_levels_dbfs:levels,events:[]});
+   });
+   const top=page.locator("#sleepPlayTop"),bottom=page.locator("#sleepPlaySelection");
+   await top.click();
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls),[["play","transport-fixture",[[0,120]]]]);
+   const emit=state=>page.evaluate(state=>window.bodyTraceReceive({type:"sleep_playback",id:"transport-fixture",
+    segment_index:1,total_segments:1,position_ms:12345,...state}),state);
+   await emit({playing:true});
+   assert.match(await top.innerText(),/暂停/);
+   assert.match(await bottom.innerText(),/暂停/);
+   await bottom.click();
+   await emit({playing:false,paused:true});
+   assert.match(await top.innerText(),/继续/);
+   assert.match(await bottom.innerText(),/继续/);
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().playheadSeconds),12.345);
+   await top.click();
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.slice(1)),[["toggle","transport-fixture"],["toggle","transport-fixture"]]);
+   await emit({playing:false,paused:false});
+   assert.match(await bottom.innerText(),/播放/);
   });
   await run("sleep-overview-opens-real-cue",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();

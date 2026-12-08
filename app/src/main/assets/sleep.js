@@ -253,7 +253,11 @@
   if((busy||loadingCachedId)&&id!==selectedId){
    toast("已有整晚录音正在后台分析，完成后可切换",true);return;
   }
-  if(selectedId!==id)analysis=null;
+  if(selectedId!==id){
+   if(playbackActive)bridge()?.sleepStopPlayback?.();
+   playbackActive=false;window.BodyTraceSleepVisual?.resetTransport?.();
+   analysis=null;
+  }
   selectedId=id;
   eventLimit=80;feedbackEventLimit=40;
   render();
@@ -273,6 +277,9 @@
  const nightRate=x=>x?.valid_seconds>0&&nightNumber(x.episodes_per_hour)!==null?Number(x.episodes_per_hour).toFixed(1)+" 次/h":"—";
  const nightMode=x=>!x?"待分析":x.source==="offline"?"离线回算":x.armed_seconds>0?(x.silent_seconds>0?"混合":"反馈开启"):(x.valid_seconds>0?"静默":"无有效窗口");
  const nightMetrics=session=>comparisonThreshold===null?session?.snore_metrics:session?.comparison_metrics;
+ function validSnoreMetric(m){
+  return Number.isFinite(m?.valid_seconds)&&m.valid_seconds>0&&Number.isFinite(m.snore_seconds)&&m.snore_seconds>=0&&m.snore_seconds<=m.valid_seconds;
+ }
  function interventionCounts(m){
   const values=["sound_count","vibration_count","mixed_count"].map(k=>nightNumber(m?.[k]));
   if(values.some(v=>v===null||!Number.isSafeInteger(v)||v<0))return {total:null,sound:null,vibration:null,mixed:null};
@@ -459,13 +466,26 @@
    "● 录音中":"未录音";
   $("sleepStatus").classList.toggle("sleep-live",recording);
   $("sleepStatus").hidden=!recording;
-  $("sleepStart").disabled=recording||busy;
-  $("sleepStop").disabled=!recording;
+  const record=$("sleepStart"),recordAction=recording?"停止并保存录音":"开始录音";
+  record.disabled=!recording&&busy;
+  record.textContent=recording?"■":"●";
+  record.title=recordAction;record.setAttribute("aria-label",recordAction);
+  record.classList.toggle("is-recording",recording);
+  window.BodyTraceSleepVisual?.setRecording?.(recording);
   $("sleepImport").disabled=importing||busy;
   $("sleepImport").textContent=importing?"…":"＋";
   $("sleepImport").title=importing?"读取音频信息…":"导入本机音频";
   const chosen=current();
   renderNightExperiment(chosen);
+  const quick=$("sleepNightQuickSnore");
+  const source=chosen?.snore_metrics,offline=chosen?.comparison_metrics;
+  const metric=validSnoreMetric(source)?source:validSnoreMetric(offline)?offline:null;
+  if(quick){
+   quick.hidden=!chosen||recording;
+   quick.textContent=metric?
+    "疑似鼾声累计 "+nightFmt(metric.snore_seconds)+" · "+(100*metric.snore_seconds/metric.valid_seconds).toFixed(1)+"%"+(metric===source?"":" · 离线回算"):
+    "疑似鼾声累计：暂无数据";
+  }
   $("sleepAnalyze").disabled=!chosen||recording||busy||!!loadingCachedId||
    !(chosen.status==="completed"||chosen.status==="interrupted");
   const ready=analysis?.id===selectedId&&aiAvailable();
@@ -733,11 +753,11 @@
    const selfLabels={gain_hold:"保持强度",gain_too_strong:"太强",sound_too_loud:"声音太吵",false_alarm:"误报",gain_too_weak:"太弱",felt_vibration:"感到振动",heard_snoring:"听到自己的鼾声",aware_snoring:"意识到自己在打鼾",turned_side:"已翻身侧睡",awake_unsure:"醒来原因不确定"};
    const name=e.kind==="trial_outcome"?({stopped:e.observation_schema>=2?"观察期未检出":"旧口径低鼾",reduced:"鼾声候选减少",continued:e.observation_schema>=3?"播报后仍有鼾声":"未明显减少",incomplete:"观察不完整"}[e.result]||"试验结果"):e.kind==="self_report"?(selfLabels[e.report]||"夜间自报"):e.kind==="feedback_on"?"开启反馈":e.kind==="feedback_off"?"关闭反馈":e.kind==="manual"?"手动标记":e.kind==="preview"?"手动试听":e.kind==="control"?"无刺激对照":e.kind==="planned"?"计划反馈":e.kind==="execution_completed"?"输出完成":e.kind==="execution_failed"?"输出失败":e.kind==="gain_adjustment"?"强度调整":e.kind==="snore_detected"?"检测到鼾声":e.kind==="quiet_rearmed"?"安静后保留音量":"自动"+(e.vibration&&e.sound_enabled?"声音＋震动":e.vibration?"震动":"提示音");
    const sound=[...$("sleepFeedbackSound").options].find(o=>o.value===e.sound)?.textContent.split(" · ")[0]||e.sound||"";
-   const meta=[];if(e.kind==="snore_detected"&&Number.isFinite(e.score))meta.push("AI确认候选");if(e.kind==="self_report")meta.push(e.linked?"关联近期刺激":"未关联刺激");if(e.kind==="trial_outcome")meta.push(`${e.snore_seconds||0}/${e.valid_seconds||0}s 鼾声候选`);if(e.kind!=="control"&&e.kind!=="self_report"&&e.kind!=="trial_outcome"){if(e.sound_enabled??!e.vibration){if(e.sound)meta.push(sound+" · "+e.volume+"%");}if(e.vibration)meta.push((e.parameters?.vibrationPattern||"震动")+" · "+(e.parameters?.vibrationAmplitude??"系统默认")+"%");}if(Number.isFinite(e.score))meta.push("AI "+e.score.toFixed(3));if(Number(e.planned_duration_ms)>0)meta.push((e.planned_duration_ms/1000).toFixed(2)+"s");
+   const meta=[];if(e.kind==="snore_detected"&&Number.isFinite(e.score))meta.push("AI确认候选");if(e.kind==="self_report"){if(e.source==="phone_flip")meta.push("锁屏翻手机自报");meta.push(e.linked?"关联近期刺激":"未关联刺激");}if(e.kind==="trial_outcome")meta.push(`${e.snore_seconds||0}/${e.valid_seconds||0}s 鼾声候选`);if(e.kind!=="control"&&e.kind!=="self_report"&&e.kind!=="trial_outcome"){if(e.sound_enabled??!e.vibration){if(e.sound)meta.push(sound+" · "+e.volume+"%");}if(e.vibration)meta.push((e.parameters?.vibrationPattern||"震动")+" · "+(e.parameters?.vibrationAmplitude??"系统默认")+"%");}if(Number.isFinite(e.score))meta.push("AI "+e.score.toFixed(3));if(Number(e.planned_duration_ms)>0)meta.push((e.planned_duration_ms/1000).toFixed(2)+"s");
    if(Number.isFinite(e.detector_offset_ms))meta.push("检测 "+(window.BodyTraceSleepVisual?.formatTime?.(e.detector_offset_ms/1000,analysis.id)||duration(e.detector_offset_ms/1000)));
    const row=document.createElement("div");row.className="sleep-recorded-feedback-row";const info=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("small");title.textContent=label+" · "+name;detail.textContent=meta.join(" · ");info.append(title,detail);
    const controls=document.createElement("div");controls.className="actions";const focus=document.createElement("button"),play=document.createElement("button");focus.type=play.type="button";focus.className=play.className="secondary mini";focus.textContent="定位";play.textContent="回听";const from=Math.max(0,Math.floor(sec)-3),end=Math.min(analysis.levels_dbfs.length,Math.ceil(sec+Math.max(3,(Number(e.planned_duration_ms)||0)/1000+3)));
-   focus.onclick=()=>window.BodyTraceSleepVisual?.focusFeedback?.(sec);play.onclick=()=>{window.BodyTraceSleepVisual?.focusFeedback?.(sec);bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
+   const locate=()=>e.kind==="cue"?window.BodyTraceSleepVisual?.focusActualCue?.(e):window.BodyTraceSleepVisual?.focusFeedback?.(sec);focus.onclick=locate;play.onclick=()=>{locate();bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
   }
   if(filtered.length>feedbackEventLimit){const more=document.createElement("button");more.type="button";more.className="secondary mini";more.textContent="更多 "+feedbackEventLimit+"/"+filtered.length;more.onclick=()=>{feedbackEventLimit+=40;renderRecordedFeedback();};root.append(more);}
   if(!filtered.length&&analysis.feedback_journal_version&&!analysis.feedback_journal_error)root.textContent="当前筛选没有记录";
@@ -899,14 +919,16 @@
   bridge().sleepImport($("sleepImportStarted").value||"");
  };
  $("sleepStart").onclick=()=>{
-  if(!bridge()?.sleepStart){toast("请安装含睡眠录音功能的 APK",true);return;}
-  $("sleepStatus").textContent="正在请求麦克风权限／启动录音…";
-  bridge().sleepStart();
- };
- $("sleepStop").onclick=()=>{
-  if(!bridge()?.sleepStop)return;
-  $("sleepStatus").textContent="正在停止并保存，请不要强行结束 APP…";
-  bridge().sleepStop();
+  if(recording){
+   if(!bridge()?.sleepStop)return;
+   $("sleepStatus").textContent="正在停止并保存，请不要强行结束 APP…";
+   bridge().sleepStop();
+  }else{
+   if(busy)return;
+   if(!bridge()?.sleepStart){toast("请安装含睡眠录音功能的 APK",true);return;}
+   $("sleepStatus").textContent="正在请求麦克风权限／启动录音…";
+   bridge().sleepStart();
+  }
  };
  function refreshNightMetrics(){
   if(!bridge()?.sleepStatus){toast("请在 Android APP 内查看本机录音",true);return;}
@@ -954,10 +976,6 @@
   }
   $("sleepTimeSourceHint").textContent="正在保存录制起点，不重新分析音频…";
   bridge().sleepSetStartTime(selectedId,value);
- };
- $("sleepStopPlayback").onclick=()=>{
-  bridge()?.sleepStopPlayback?.();
-  $("sleepPlaybackStatus").textContent="正在停止播放…";
  };
  // Android UsageStatsManager retains events for a system-defined period.
  // A long inactivity interval is not measured sleep.
@@ -1402,8 +1420,11 @@
    $("sleepImportStatus").textContent="正在处理旧版音频："+evt.percent+"%";
   }else if(evt.type==="sleep_playback"){
    if(evt.id!==selectedId)return;
-   playbackActive=!!evt.playing;
-   if(evt.playing){
+   playbackActive=!!(evt.playing||evt.paused||evt.preparing);
+   if(evt.paused)$("sleepPlaybackStatus").textContent=Number.isFinite(evt.position_ms)?
+    "已暂停 · "+duration(evt.position_ms/1000):"已暂停 · 等待定位";
+   else if(evt.preparing)$("sleepPlaybackStatus").textContent="正在定位播放位置…";
+   else if(evt.playing){
     $("sleepPlaybackStatus").textContent=
      (evt.skip?"跳过安静段 · ":"连续播放 · ")+
      "第 "+evt.segment_index+"/"+evt.total_segments+" 段 · "+
@@ -1470,10 +1491,35 @@
    consoleTab=tab;
    for(const b of consoleTabs){const active=b.dataset.console===tab;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));}
    for(const [id,key] of [["sleepConsoleNight","night"],["sleepConsoleTest","test"],["sleepConsoleMaterials","materials"],["sleepConsoleSettings","settings"]])$(id).hidden=tab!==key;
-   if(tab==="test")requestAnimationFrame(()=>speakerGraph());
+   if(tab==="test"){requestAnimationFrame(()=>{speakerGraph();micGraph();});bridge()?.sleepFlipStatus?.();}
    if(tab==="materials"){renderMaterials();bridge()?.sleepFeedbackStatus?.();}
   }
   consoleTabs.forEach(b=>b.onclick=()=>setConsoleTab(b.dataset.console));
+  if($("sleepOpenTests"))$("sleepOpenTests").onclick=()=>{
+   const controls=$("sleepFeedbackControls");controls.open=true;
+   setConsoleTab("test");bridge()?.sleepFeedbackStatus?.();
+   controls.scrollIntoView?.({behavior:"smooth",block:"start"});
+  };
+  function renderFlipStatus(evt){
+   const status=$("sleepFlipStatus"),start=$("sleepFlipStart"),cancel=$("sleepFlipCancel");
+   if(!status||!start||!cancel)return;
+   const pending=evt.state==="waiting"||evt.state==="armed";
+   const clockLabel=Number.isFinite(evt.time_ms)&&evt.time_ms>0?" · "+clock(evt.time_ms):"";
+   const defaultText={idle:"尚未测试",waiting:"手机先屏幕朝上放稳",armed:"已就绪：现在锁屏，再把屏幕翻朝下放稳",
+    detected:"检测到手机翻转",expired:"测试超时，未检测到符合条件的锁屏翻转",cancelled:"已取消",error:"翻转测试失败"};
+   status.textContent=((evt.state==="detected"?"":evt.message)||defaultText[evt.state]||"尚未测试")+
+    (evt.state==="detected"?clockLabel+(evt.screen_off?" · 屏幕关闭时":"")+(evt.reported?" · 已记为主动侧睡":" · 未写入侧睡记录"):"");
+   start.disabled=pending;cancel.disabled=!pending;
+  }
+  if($("sleepFlipStart"))$("sleepFlipStart").onclick=()=>{
+   if(!bridge()?.sleepFlipStart){renderFlipStatus({state:"error",message:"请安装支持翻转测试的完整新版 APK"});return;}
+   if(!recordActive){renderFlipStatus({state:"error",message:"请先开始录音，再开启锁屏翻转测试"});return;}
+   renderFlipStatus({state:"waiting"});bridge().sleepFlipStart();
+  };
+  if($("sleepFlipCancel"))$("sleepFlipCancel").onclick=()=>bridge()?.sleepFlipCancel?.();
+  document.addEventListener("visibilitychange",()=>{
+   if(!document.hidden&&consoleTab==="test")bridge()?.sleepFlipStatus?.();
+  });
   $("sleepConsoleRefresh").onclick=()=>bridge()?.sleepFeedbackStatus?.();
   $("sleepConsoleRecord").onclick=()=>{if(recordActive){$("sleepFeedbackInfo").textContent="正在录音；如需结束请到录音页停止并保存。";switchPage("browser");}else if(bridge()?.sleepStart){$("sleepFeedbackInfo").textContent="正在启动录音…";bridge().sleepStart();}};
   $("sleepConsoleArm").onclick=()=>{
@@ -1590,8 +1636,7 @@
    }
   }
   function micGraph(){
-   if($("sleepConsoleLive").hidden)return;
-   if($("sleepFeedbackPanel").hidden||$("sleepConsoleLive").hidden)return;
+   if(consoleTab!=="test"||!$("sleepFeedbackControls").open||$("sleepFeedbackPanel").hidden)return;
    const rows=micHistory.slice(-liveSpan),threshold=cfg().threshold;
    window.BodyTraceLiveEnvelope?.($("sleepMicCanvas"),rows,threshold,liveSpan);
    window.BodyTraceLiveAiScore?.($("sleepAiScoreCanvas"),rows,threshold,liveSpan);
@@ -2029,7 +2074,8 @@
   };
   const prior=window.bodyTraceReceive;
   window.bodyTraceReceive=function(evt){
-   if(evt?.type?.startsWith("sleep_feedback_"))window.bodyTraceReceiveFeedback(evt);
+   if(evt?.type==="sleep_flip_status")renderFlipStatus(evt);
+   else if(evt?.type?.startsWith("sleep_feedback_"))window.bodyTraceReceiveFeedback(evt);
    else if(typeof prior==="function")prior(evt);
   };
   labels();renderVibrationPattern();setConsoleTab("night");renderSelfReport({});

@@ -172,6 +172,7 @@ jobs:
           node --check app/src/main/assets/sleep.js
           node scripts/test_sleep_startup.js
           node scripts/test_sleep_recording.js
+          bash scripts/test_sleep_flip.sh
       - name: Validate phone activity sleep inference (all retained event dates)
         id: phone_sleep
         if: ${{ !cancelled() }}

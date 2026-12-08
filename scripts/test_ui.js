@@ -560,9 +560,9 @@ assert.ok(html.includes('id="sleepSnoreThreshold"'));
 assert.ok(html.includes('id="sleepAiHighRecall"')&&html.includes('id="sleepAiStandard"'));
 assert.ok(sleepJS.includes('setAiPreset(AI_HIGH_RECALL_SCORE,1)'),
  "High recall must refilter cached AI scores without decoding the original audio");
-for(const field of ["page-sleep","sleepStart","sleepStop","sleepStatus",
+for(const field of ["page-sleep","sleepStart","sleepStatus",
  "sleepHistory","sleepAnalyze","sleepThreshold","sleepMinSeconds",
- "sleepGapSeconds","sleepAnalysis","sleepStopPlayback"]){
+ "sleepGapSeconds","sleepAnalysis","sleepPlayTop"]){
  assert.ok(html.includes('id="'+field+'"'),"Missing sleep field "+field);
 }
 assert.ok(html.includes('data-page="sleep"'),"Sleep tab should be selectable");
@@ -574,7 +574,7 @@ assert.ok(html.includes('id="sleepAudioToolbar"') &&
 const phoneToolbarStart=html.indexOf('id="sleepAudioToolbar"');
 const phoneToolbarEnd=html.indexOf('id="sleepSelected"',phoneToolbarStart);
 assert.ok(phoneToolbarStart>0&&phoneToolbarEnd>phoneToolbarStart);
-for(const id of ["sleepSessionSelect","sleepStart","sleepStop","sleepImport","sleepCollectionDetails"])
+for(const id of ["sleepSessionSelect","sleepStart","sleepImport","sleepCollectionDetails"])
  assert.ok(html.slice(phoneToolbarStart,phoneToolbarEnd).includes('id="'+id+'"'),
   "Audio browser action must appear on the same top row: "+id);
 assert.equal((html.match(/id="sleepStart"/g)||[]).length,1,

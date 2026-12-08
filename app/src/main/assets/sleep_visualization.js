@@ -67,6 +67,26 @@
  const timeModeById=new Map();
  let timeAxisMode="relative";
  let playheadSeconds=-1,playheadActive=false,followPlayback=true;
+ let playbackMode="idle",captureActive=false;
+ function renderTransport(){
+  const action=playbackMode==="paused"?"继续":playbackMode==="idle"?"播放":"暂停";
+  for(const id of ["sleepPlayTop","sleepPlaySelection"]){
+   const btn=$(id);if(!btn)continue;
+   btn.disabled=!result||!total()||captureActive;
+   btn.textContent=(action==="暂停"?"Ⅱ":"▶")+" "+action;
+   btn.setAttribute("aria-label",action+"录音回听");
+  }
+ }
+ function resetTransport(){
+  playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
+ }
+ function togglePlayback(){
+  if(!result||captureActive)return;
+  if(playbackMode==="idle"){playFromCursor();return;}
+  const native=window.BodyTraceNative;
+  if(native?.sleepTogglePlaybackPause)native.sleepTogglePlaybackPause(result.id);
+  else if(playbackMode!=="paused")native?.sleepStopPlayback?.();
+ }
  const axisById=new Map();
  let axisMin=-10,axisMax=25,backgroundDb=-40;
  function quantile(values,p){
@@ -232,15 +252,18 @@
   return gapCache={levels,pks,shortLevels,local,mask,ranges};
  }
  const recordingGaps=()=>gapsFor(rms(),peaks(),shortRms(),result?.captured_in_app===true);
- let terminalEvents=null,finishedCopies=new Map();
+ let terminalEvents=null,finishedCopies=new Map(),plannedCopies=new Map();
  function actualCopies(event){
   const events=result?.feedback_events;
   if(terminalEvents!==events){
-   terminalEvents=events;finishedCopies=new Map();
+   terminalEvents=events;finishedCopies=new Map();plannedCopies=new Map();
    for(const e of events||[]){
-    if(e.kind!=="execution_completed"&&e.kind!=="execution_failed")continue;
     const p=e.parameters,id=p?.trial_id;
     if(!id)continue;
+    if(e.kind==="planned"&&e.sound_enabled!==false&&p.soundEnabled!==false&&Number.isInteger(p.direct_repeats)&&p.direct_repeats>0){
+     plannedCopies.set(id,p.direct_repeats);continue;
+    }
+    if(e.kind!=="execution_completed"&&e.kind!=="execution_failed")continue;
     const n=p.completed_sound_copies;
     const legacy=p.direct_repeats;
     if(Number.isInteger(n)&&n>=0)finishedCopies.set(id,n);
@@ -730,7 +753,7 @@
      (aiMode()?" · AI "+(Number.isFinite(score)?score.toFixed(3):"缺测"):"");
   }
   if(recordingGaps().mask[cursor])$("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+" · 无有效录音（均线仅作参考）";
-  $("sleepPlaySelection").disabled=false;
+  renderTransport();
   $("sleepFocusSelection").disabled=false;
   schedule();
  }
@@ -807,7 +830,7 @@
  }
  function update(evt){
   if(!evt||!Array.isArray(evt.levels_dbfs)||!evt.levels_dbfs.length){
-   panel.hidden=true;result=null;return;
+   panel.hidden=true;result=null;resetTransport();return;
   }
   const same=result&&result.id===evt.id, wasAi=result?.detection_mode==="ai";
   if(result?.levels_dbfs!==evt.levels_dbfs||result?.live_loudness_limit_dbfs!==evt.live_loudness_limit_dbfs)
@@ -817,7 +840,7 @@
    $("sleepReplayView").value=evt.detection_mode==="ai"?"overview":"compare";
    selectedCue=null;renderCueDetails();
    initializeAxis(evt);
-   cursor=-1;playheadSeconds=-1;playheadActive=false;followPlayback=true;
+   cursor=-1;resetTransport();followPlayback=true;
    windowStart=0;windowSpan=total();
    // Clock time is the default when start time exists; never fabricate it
    // from imported_at. A user's per-recording toggle is retained in memory.
@@ -838,7 +861,7 @@
   refreshFilters();
  }
  function playFromCursor(){
-  if(!result)return;
+  if(!result||captureActive)return;
   const now=cursor>=0?cursor:0;
   const skip=$("sleepSkipQuiet").checked;
   let ranges;
@@ -905,7 +928,8 @@
  }
  $("sleepPreviousWindow").onclick=()=>moveSpan(-1);
  $("sleepNextWindow").onclick=()=>moveSpan(1);
- $("sleepPlaySelection").onclick=playFromCursor;
+ $("sleepPlaySelection").onclick=togglePlayback;
+ if($("sleepPlayTop"))$("sleepPlayTop").onclick=togglePlayback;
  $("sleepFocusSelection").onclick=()=>{if(cursor>=0)setSpan(Math.min(600,total()),cursor);};
  $("sleepPreviousEvent").onclick=()=>moveEvent(-1);
  $("sleepNextEvent").onclick=()=>moveEvent(1);
@@ -1081,6 +1105,15 @@
    "AI "+(Number.isFinite(score)?score.toFixed(3):"未记录")+(Number.isFinite(aiLimit)?" / 门槛 "+aiLimit.toFixed(2):"")+
    " · "+(Number.isFinite(span)?span+" 秒内":"本窗口")+"命中 "+(Number.isFinite(count)?count+" 次":"未记录")+
    (Number.isFinite(needed)?" / 设定 "+needed+" 次":"")+(p.trigger_path==="window_followup"?" · 续播条件":"")];
+  if(e.sound_enabled!==false){
+   const actual=actualCopies(e),plan=plannedCopies.get(p.trial_id),shaped=p.direct_repeats;
+   const duration=p.actualSoundMs,cap=p.soundMsMax;
+   const single=Number.isFinite(duration)&&Number.isInteger(shaped)&&shaped>0?(duration-100*(shaped-1))/shaped:0;
+   const capped=Number.isInteger(plan)&&plan>shaped&&single>0&&Number.isFinite(cap)&&
+    single*plan+100*(plan-1)>cap+2;
+   lines.push("本次原计划 "+(plan?"×"+plan:"未记录")+" → 实播 "+(Number.isInteger(actual)?"×"+actual:"未确认")+
+    (capped?" · 受 "+(cap/1000)+" 秒时长上限限制":plan>shaped?" · 输出遍数缩减":""));
+  }
   detail.textContent=lines.join("\n");
  }
  function focusActualCue(e){
@@ -1100,7 +1133,7 @@
    panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
   },
   focusFeedback(sec){if(!result)return;if(overview())$("sleepReplayView").value="compare";showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
-  refreshFilters,
+  refreshFilters,resetTransport,setRecording(active){captureActive=!!active;renderTransport();},
   setReplayPreview,
   setCursor:showCursor,
   playFromCursor,playEvent,
@@ -1116,7 +1149,13 @@
   if(evt?.type==="sleep_analysis")update(evt);
   else if(evt?.type==="sleep_playback"||evt?.type==="sleep_playback_position"){
    if(!result||evt.id!==result.id)return;
+   if(evt.type==="sleep_playback"){
+    playbackMode=evt.paused?"paused":evt.preparing?"preparing":evt.playing?"playing":"idle";
+    if(evt.paused&&Number.isFinite(evt.position_ms))playheadSeconds=clamp(evt.position_ms/1000,0,total());
+    renderTransport();
+   }
    if(evt.playing){
+    if(playbackMode!=="playing"){playbackMode="playing";renderTransport();}
     const reported=Number(evt.position_ms);
     // The native player sends its REAL decoded position at ~220ms intervals.
     // Ignore stale packets and reject invalid positions from other sessions.
