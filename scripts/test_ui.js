@@ -171,7 +171,11 @@ const apkUpdate=fs.readFileSync(path.join(root,
 const apkProvider=fs.readFileSync(path.join(root,
  "app/src/main/java/com/z2846852/bodytrace/ApkInstallProvider.java"),"utf8");
 const apkPatch=fs.readFileSync(path.join(root,
+ "app/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java"),"utf8");
+const apkPatchBridge=fs.readFileSync(path.join(root,
  "app/src/main/java/com/z2846852/bodytrace/ApkDeltaPatch.java"),"utf8");
+assert.ok(apkPatchBridge.includes("com.z2846852.mykit.ApkDeltaPatch.apply(")&&
+ apkPatchBridge.includes("com.z2846852.mykit.ApkDeltaPatch.sha256("));
 const apkBuilder=fs.readFileSync(path.join(root,"scripts/apk_delta.py"),"utf8");
 assert.ok(manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES'));
 assert.ok(manifest.includes('android:name=".ApkInstallProvider"')&&

@@ -155,6 +155,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bodytrace-delta-test"
           javac -d "$RUNNER_TEMP/bodytrace-delta-test" \
+            app/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java \
             app/src/main/java/com/z2846852/bodytrace/ApkDeltaPatch.java \
             scripts/java_tests/com/z2846852/bodytrace/ApkDeltaPatchTest.java
           java -cp "$RUNNER_TEMP/bodytrace-delta-test" \
