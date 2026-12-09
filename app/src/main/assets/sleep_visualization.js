@@ -89,31 +89,30 @@
  }
  const axisById=new Map();
  let axisMin=-10,axisMax=25,backgroundDb=-40;
- function quantile(values,p){
-  const list=values.filter(Number.isFinite).sort((a,b)=>a-b);
-  return list.length?list[Math.floor((list.length-1)*p)]:null;
- }
+ let axisWindow=null;
  function initializeAxis(evt){
-  const saved=axisById.get(evt.id);
   backgroundDb=Number.isFinite(evt.background_dbfs)?evt.background_dbfs:0;
-  if(saved){axisMin=saved.low;axisMax=saved.high;return;}
-  // Keep the default lower edge at -5 dB relative to background.
-  // Long near-silent stretches (e.g. a microphone unavailable while a novel
-  // is playing) must not make the whole-night waveform waste half its height.
-  // The upper edge stays adaptive; two-finger vertical gestures can override.
-  // Short RMS, not raw PCM peaks, avoids inflation by transient outliers.
-  const levels=evt.levels_dbfs,short=Array.isArray(evt.short_levels_dbfs)&&evt.short_levels_dbfs.length===levels.length?evt.short_levels_dbfs:levels;
-  const gaps=gapsFor(levels,evt.peak_levels_dbfs||[],short,evt.captured_in_app===true);
-  const p995=quantile(short.filter((n,i)=>!gaps.mask[i]),.995);
-  const upper=Math.max(8,(p995??backgroundDb+12)-backgroundDb);
-  axisMin=Number.isFinite(evt.background_dbfs)?-5:-100;
-  axisMax=Number.isFinite(evt.background_dbfs)?Math.ceil((upper+2)/5)*5:0;
-  if(recordingThreshold){
-   const lower=quantile(recordingThreshold.values,.01);
-   if(lower!==null)axisMin=Math.min(axisMin,Math.floor((lower-backgroundDb-2)/5)*5);
+  axisWindow=null;
+ }
+ function visibleAudioAxis(short,gaps){
+  const manual=axisById.get(result.id);
+  if(manual){axisMin=manual.low;axisMax=manual.high;return;}
+  const from=Math.max(0,Math.floor(windowStart)),to=Math.min(short.length,Math.ceil(windowStart+windowSpan));
+  if(axisWindow?.short===short&&axisWindow.mask===gaps.mask&&axisWindow.from===from&&axisWindow.to===to){
+   axisMin=axisWindow.low;axisMax=axisWindow.high;return;
   }
-  if(axisMax-axisMin<12)axisMax=axisMin+12;
-  axisById.set(evt.id,{low:axisMin,high:axisMax});
+  let min=Infinity,max=-Infinity;
+  for(let i=from;i<to;i++){
+   const v=short[i];
+   if(gaps.mask[i]||!Number.isFinite(v))continue;
+   min=Math.min(min,v);max=Math.max(max,v);
+  }
+  // The dB range is derived only from measured sound, never from thresholds
+  // or the recorder's missing-audio floor. Leave a little readable margin.
+  const lower=Number.isFinite(min)?Math.floor((min-2)/5)*5:Math.floor((backgroundDb-4)/5)*5;
+  const upper=Number.isFinite(max)?Math.min(0,Math.ceil((max+2)/5)*5):Math.min(0,lower+15);
+  axisMax=upper-backgroundDb;axisMin=Math.min(lower,upper-10)-backgroundDb;
+  axisWindow={short,mask:gaps.mask,from,to,low:axisMin,high:axisMax};
  }
  function adjustAxis(low,high){
   if(!result||!Number.isFinite(low)||!Number.isFinite(high))return;
@@ -272,13 +271,13 @@
   if(event.sound_enabled===false)return null;
   return finishedCopies.get(event.parameters?.trial_id)??"?";
  }
- function drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd,xAt,yAt}){
+ function drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd,xAt,yAt,reference}){
   ctx.save();
   for(const gap of gaps.ranges){
    if(gap.end<=windowStart||gap.start>=windowEnd)continue;
    const x1=clamp(xAt(gap.start),left,right),x2=clamp(xAt(gap.end),left,right);
    ctx.fillStyle="rgba(155,170,180,.20)";ctx.fillRect(x1,top,Math.max(1,x2-x1),bottom-top);
-   if(gap.average!==null){
+   if(reference&&gap.average!==null){
     const y=yAt(gap.average);
     ctx.strokeStyle="#e3cb8b";ctx.lineWidth=1.15;ctx.setLineDash([4,3]);
     ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.stroke();ctx.setLineDash([]);
@@ -451,14 +450,14 @@
   }
   context.setTransform(dpr,0,0,dpr,0,0);
   const ctx=context,{left,right,top,bottom,plotWidth}=plotSize();
-  const plotHeight=bottom-top,shortLevels=shortRms();
+  const plotHeight=bottom-top,shortLevels=shortRms(),gaps=recordingGaps();
+  visibleAudioAxis(shortLevels,gaps);
   ctx.fillStyle=COLORS.background;ctx.fillRect(0,0,width,height);
   const yAt=db=>clamp(top+
    (axisMax-(Number(db)-backgroundDb))/(axisMax-axisMin)*plotHeight,top,bottom);
   const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
-  const gaps=recordingGaps();
   if(compact)drawOverview(ctx,{left,right,plotWidth},xAt,gaps);
   else overviewCues=[];
   if(compare){
@@ -559,9 +558,12 @@
    ctx.fillText(recordingThreshold?String(tick):(delta>0?"+":"")+delta,4,y);
   }
   const threshold=Number(result.threshold_dbfs);
-  const gapLegend=$("sleepGapLegend");if(gapLegend)gapLegend.hidden=!gaps.ranges.length;
+  const gapLegend=$("sleepGapLegend");if(gapLegend){
+   gapLegend.hidden=!gaps.ranges.length;
+   gapLegend.textContent=compact?"▧ 无有效录音":"▧ 无有效录音 / ┄ 参考均线";
+  }
   drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,shortLevels,gaps});
-  drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt});
+  drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt,reference:!compact});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
   for(const event of compact||density?[]:events()){
@@ -602,25 +604,30 @@
    const values=recordingThreshold.values;
    ctx.save();ctx.strokeStyle="#70def2";ctx.lineWidth=1.7;
    if(!recordingThreshold.actual)ctx.setLineDash([5,3]);
-   ctx.beginPath();let prev=false;
+   ctx.beginPath();let prev=false,painted=false,outside=false;
    for(let px=0;px<plotWidth;px++){
     const from=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
     const to=Math.min(values.length,Math.max(from+1,Math.floor(windowStart+(px+1)/plotWidth*windowSpan)));
     let v=Infinity;
-    for(let i=from;i<to;i++)if(Number.isFinite(values[i]))v=Math.min(v,values[i]);
+    for(let i=from;i<to;i++){
+     if(gaps.mask[i]||!Number.isFinite(shortLevels[i])||!Number.isFinite(values[i]))continue;
+     if(values[i]<backgroundDb+axisMin||values[i]>backgroundDb+axisMax){outside=true;continue;}
+     v=Math.min(v,values[i]);
+    }
     if(!Number.isFinite(v)){prev=false;continue;}
     const x=left+px+.5,y=yAt(v);
     if(prev)ctx.lineTo(x,y);else{ctx.moveTo(x-.5,y);ctx.lineTo(x+.5,y);}
-    prev=true;
+    prev=painted=true;
    }
-   ctx.stroke();ctx.restore();
+   if(painted)ctx.stroke();ctx.restore();
+   if(outside&&recordedLabel)recordedLabel.textContent+=" · 部分在显示范围外";
   }
   if(replay&&mode!=="compare"&&Array.isArray(replay.limits)){
    ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
    let started=false;
    for(let px=0;px<plotWidth;px++){
     const i=Math.max(0,Math.min(replay.limits.length-1,Math.floor(windowStart+px/plotWidth*windowSpan)));
-    const v=replay.limits[i];if(v==null||!Number.isFinite(Number(v))){started=false;continue;}
+    const v=replay.limits[i];if(gaps.mask[i]||!Number.isFinite(shortLevels[i])||!Number.isFinite(v)||v<backgroundDb+axisMin||v>backgroundDb+axisMax){started=false;continue;}
     const x=left+px+.5,y=yAt(v);
     if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
    }

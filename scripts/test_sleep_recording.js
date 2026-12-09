@@ -119,7 +119,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(window.BodyTraceSleepVisual.state().span,60);
  assert.equal(doc.getElementById("sleepDensityLegend").hidden,true);
  assert.equal(loudnessBars().length,59,"One-minute zoom draws one bar for every valid second");
- assert.equal(highY-46,Math.min(...loudnessBars().map(b=>b.y)),"Zoom-out must retain the loudest sample");
+ assert.ok(Math.abs(highY-46-Math.min(...loudnessBars().map(b=>b.y)))<.01,"Zoom-out must retain the loudest sample");
  assert.equal(overviewAiY,Math.min(...points("#72b9ff").map(p=>p[2])),"Zoom-out must retain AI peaks");
  const gapRms=Array(120).fill(-42),gapPeak=Array(120).fill(-34);
  const gapShort=Array(120).fill(-36);
@@ -141,6 +141,18 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  render();
  assert.equal(doc.getElementById("sleepGapLegend").hidden,false,"Missing audio must remain explicitly visible");
  assert.ok(!paths.some(p=>p.color==="#e3cb8b"),"No faux line when there is no valid audio");
+ const busyLevels=Array(120).fill(-38),busyPeaks=Array(120).fill(-27),busyShort=Array(120).fill(-37),busyLimits=Array(120).fill(-44);
+ for(let i=0;i<40;i++)busyLevels[i]=busyPeaks[i]=busyShort[i]=-96,busyLimits[i]=-90;
+ busyShort[68]=-47;
+ window.bodyTraceReceive({type:"sleep_analysis",id:"busy-mic",captured_in_app:true,background_dbfs:-44,
+  threshold_dbfs:-37,detection_mode:"ai",levels_dbfs:busyLevels,peak_levels_dbfs:busyPeaks,short_levels_dbfs:busyShort,
+  live_loudness_limit_dbfs:busyLimits,events:[]});
+ render();
+ const focusAxis=window.BodyTraceSleepVisual.state();
+ assert.equal(focusAxis.axisMin+focusAxis.backgroundDb,-50,"Default display uses quietest valid audio, not dummy -90 dBFS threshold");
+ assert.ok(points("#70def2").every(p=>p[1]>90),"The recorded threshold cannot appear in the wide missing-audio block");
+ assert.ok(!paths.some(p=>p.color==="#e3cb8b"),"Overview uses only a shaded gap, without implying a measurement");
+ assert.equal(busyShort[10],-96);assert.equal(busyLimits[10],-90);
  window.bodyTraceReceive({type:"sleep_analysis",id:"density-click",background_dbfs:-44,
   threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.60,
   levels_dbfs:values,short_levels_dbfs:values,ai_snore_scores:scores,events:[]});
