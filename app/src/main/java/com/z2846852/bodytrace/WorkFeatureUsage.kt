@@ -5,6 +5,8 @@ import com.z2846852.mykit.FeatureUsage
 import com.z2846852.mykit.FeatureUsageHost
 import com.z2846852.mykit.FeatureUsageSync
 import org.json.JSONObject
+import org.json.JSONArray
+import java.time.LocalDate
 import java.util.function.Consumer
 
 /** First-party counters; whitelist labels only, never read device-wide usage or health data. */
@@ -46,9 +48,23 @@ internal object WorkFeatureUsage {
         runCatching { host(context).onOpen(token.orEmpty()) }
     }
 
-    private fun state(s:FeatureUsageHost.State, status:String) = JSONObject().put("type","feature_usage_status")
-        .put("enabled",s.enabled).put("cloud",s.syncEnabled)
-        .put("last_check",s.lastChecked?.toString().orEmpty()).put("message",status)
+    private fun state(s:FeatureUsageHost.State,status:String):JSONObject{
+        val today=LocalDate.now()
+        val recent=JSONArray()
+        for(offset in 0L..6L){
+            val day=today.minusDays(offset)
+            val counts=s.days[day] ?: continue
+            val row=JSONObject()
+            for(event in Event.values()){
+                counts[event.key()]?.let{row.put(event.key(),it)}
+            }
+            recent.put(JSONObject().put("date",day.toString()).put("counts",row))
+        }
+        return JSONObject().put("type","feature_usage_status")
+            .put("enabled",s.enabled).put("cloud",s.syncEnabled)
+            .put("last_check",s.lastChecked?.toString().orEmpty()).put("message",status)
+            .put("today",today.toString()).put("recent",recent)
+    }
     private fun result(reply:Consumer<JSONObject>, status:String):(Result<FeatureUsageHost.State>)->Unit = { r ->
         r.fold({reply.accept(state(it,status))},{reply.accept(failure("无法读取或保存本机统计设置"))})
     }

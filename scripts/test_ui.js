@@ -2313,3 +2313,13 @@ console.log("Independent frequency/staff and 44-IPA practice regression passed."
  assert.ok(get("voiceDrillPairs").children.length>=2);
  console.log("Sound Lab SVG + TTS bridge smoke test passed");
 }
+
+const usageLogic=script.slice(script.indexOf("const featureUsageLabels="),script.indexOf('const usageDay=$("featureUsageDay")'));
+const usageRows=vm.runInNewContext(usageLogic+"\nfeatureUsageDailyRows");
+assert.deepEqual(JSON.parse(JSON.stringify(usageRows({training_save:2,sleep_recording:0,voice_open:-1,unknown:99}))),
+ [{label:"保存训练",count:2},{label:"开始睡眠录音",count:0}],
+ "Use only known explicit nonnegative counts; a recorded zero is not a missing row");
+assert.equal(usageRows(null).length,0,"A missing day must not get fabricated zero counts");
+assert.match(html,/<section class="page" id="page-usage"[\s\S]+id="featureUsageDay"[\s\S]+id="featureUsageStatus"/);
+assert.match(script,/openFeatureUsage"\)\.onclick=[\s\S]*?navigate\("usage"\)[\s\S]*?featureUsageSnapshot\(\)/);
+assert.match(script,/closeFeatureUsage"\)\.onclick=\(\)=>navigate\("settings"\)/);

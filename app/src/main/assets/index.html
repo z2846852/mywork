@@ -197,6 +197,11 @@ body.overview-muscle-open{overflow:hidden}
 .e1rm-config .e1rm-hint{margin-top:8px}
 @media(max-width:350px){.e1rm-config-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .e1rm-head output{font-size:15px}}
+
+.feature-usage-toggle{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:12px;margin:6px 0}
+.feature-usage-toggle input[type=checkbox]{width:22px;height:22px;margin:0;flex:none}
+#featureUsageCounts>div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(173,219,210,.16)}
+#featureUsageCounts dd{margin:0;font-variant-numeric:tabular-nums}
 </style></head>
 <body>
 <main class="screen">
@@ -1260,21 +1265,39 @@ body.overview-muscle-open{overflow:hidden}
   </section>
 </section>
 
+<section class="page" id="page-usage" aria-labelledby="featureUsageHeading">
+ <section class="panel">
+  <button type="button" id="closeFeatureUsage" class="secondary mini">‹ 返回日志</button>
+  <h2 id="featureUsageHeading">功能使用统计</h2>
+  <p class="sub">只统计 My Work 功能的操作次数，不读取内容、精确时间或其他 App 用量。四个应用的总览在 My Plan → 用量。</p>
+ </section>
+ <section class="panel" aria-label="最近七天">
+  <h3>最近 7 天 · 本机</h3>
+  <label for="featureUsageDay">日期</label>
+  <select id="featureUsageDay" aria-label="选择用量日期" disabled></select>
+  <p id="featureUsageDayRollup" role="status">正在读取本机记录…</p>
+  <dl id="featureUsageCounts"></dl>
+ </section>
+ <section class="panel" id="featureUsagePanel" aria-label="统计与上传设置">
+  <h3>统计与上传</h3>
+  <label class="feature-usage-toggle"><span>本机统计</span><input id="featureUsageCollection" type="checkbox" disabled></label>
+  <label class="feature-usage-toggle"><span>同步到私有 My Diary</span><input id="featureUsageCloud" type="checkbox" disabled></label>
+  <p class="sub">每天首次打开自动检查，只上传已结束的统计日。今天的数据先留在本机。</p>
+  <button type="button" id="featureUsageSync" class="secondary" disabled>立即上传已结束日期</button>
+  <p id="featureUsageLastCheck" class="sub"></p>
+  <p class="sub" id="featureUsageStatus" role="status"></p>
+ </section>
+</section>
+
 <section class="page" id="page-settings">
 <div class="settings-sync-strip" aria-label="GitHub 快速同步">
  <button type="button" id="syncSettings" class="primary settings-sync-button">⇅ 立即同步 GitHub</button>
  <div><span class="sub">每天首次打开自动同步一次；其他时候点此手动同步</span><p class="sub" id="lastSyncSettings" role="status">上次成功同步：读取中…</p></div>
 </div>
-<details class="panel" id="featureUsagePanel" hidden>
- <summary>功能使用统计</summary>
- <p class="sub">只记录 My Work 功能的每日操作次数，不记录使用内容、精确时间或其他 App 的用量。启用同步后只将已结束的天上传到私有 My Diary，在 My Plan 查看。</p>
- <div class="actions">
-  <label><input id="featureUsageCollection" type="checkbox"> 本机统计</label>
-  <label><input id="featureUsageCloud" type="checkbox" disabled> 同步到私有 My Diary</label>
-  <button type="button" id="featureUsageSync" class="secondary mini" disabled>现在同步</button>
- </div>
- <p class="sub" id="featureUsageStatus" role="status"></p>
-</details>
+<div class="panel">
+ <button type="button" id="openFeatureUsage" class="secondary" aria-label="打开功能使用统计">功能使用统计 ›</button>
+ <p class="sub">查看 My Work 最近 7 天的次数和私有同步状态。</p>
+</div>
 <details class="panel" id="startupDiagnostic" hidden>
  <summary>ⓘ 上次异常退出诊断（仅本机）</summary>
  <p class="sub">更新安装会结束旧进程；只有实际异常记录才能进一步判断原因。日志不会上传。</p>
@@ -1637,7 +1660,7 @@ function checkApkVersionManual(){
 }
 let currentMainPage="home",navigationTouched=false,initialPagePreferenceApplied=false;
 document.body.dataset.activePage="home";
-const allowedMainPages=new Set(["home","analytics","record","body","sleep","voice","settings"]);
+const allowedMainPages=new Set(["home","analytics","record","body","sleep","voice","settings","usage"]);
 const pageScrollPositions=new Map([...allowedMainPages].map(name=>[name,0]));
 const pageScrollDirty=new Set();
 let scrollRestoreTicket=0,scrollButtonsFrame=false;
@@ -1700,11 +1723,11 @@ function navigate(name,fromUser=true){
  currentMainPage=name;
  document.body.dataset.activePage=name;
  document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"+name));
- document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===name));
+ document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===(name==="usage"?"settings":name)));
  // Entering Settings is entirely offline; public API calls require a tap.
  if(fromUser){
   navigationTouched=true;
-  if(window.BodyTraceNative?.setUiNavigation)BodyTraceNative.setUiNavigation(name);
+  if(window.BodyTraceNative?.setUiNavigation)BodyTraceNative.setUiNavigation(name==="usage"?"settings":name);
   if(changed&&name==="analytics")window.BodyTraceNative?.featureUsageOpened?.("training_trends");
   if(changed&&name==="voice")window.BodyTraceNative?.featureUsageOpened?.("voice_open");
  }
@@ -2460,19 +2483,68 @@ function receiveReleaseHistory(evt){
 
 $("showViewJson").onclick=()=>{if(window.BodyTraceNative)BodyTraceNative.showViewModel();};
 const usageCollection=$("featureUsageCollection"), usageCloud=$("featureUsageCloud"), usageSync=$("featureUsageSync");
-usageCollection.onchange=()=>window.BodyTraceNative?.featureUsageCollection?.(usageCollection.checked);
-usageCloud.onchange=()=>window.BodyTraceNative?.featureUsageCloud?.(usageCloud.checked);
-usageSync.onclick=()=>{usageSync.disabled=true;$("featureUsageStatus").textContent="正在同步…";window.BodyTraceNative?.featureUsageSync?.();};
-let confirmedUsageEnabled=false, confirmedUsageCloud=false;
+const featureUsageLabels=Object.freeze({
+ training_save:"保存训练",training_trends:"查看训练趋势",sleep_recording:"开始睡眠录音",
+ sleep_trends:"查看睡眠趋势",voice_open:"打开声音实验室",phone_report_open:"打开手机用量日报"
+});
+function featureUsageDailyRows(counts){
+ if(!counts||typeof counts!=="object")return [];
+ return Object.entries(featureUsageLabels).flatMap(([key,label])=>{
+  const count=Object.prototype.hasOwnProperty.call(counts,key)?counts[key]:null;
+  return Number.isSafeInteger(count)&&count>=0?[{label,count}]:[];
+ });
+}
+const usageDay=$("featureUsageDay");
+let usageDays=new Map(),confirmedUsageEnabled=false,confirmedUsageCloud=false,usageKnown=false;
+function renderUsageDay(){
+ const target=$("featureUsageCounts");target.replaceChildren();
+ const day=usageDay.value,counts=featureUsageDailyRows(usageDays.get(day));
+ $("featureUsageDayRollup").textContent=counts.length?counts.reduce((sum,row)=>sum+row.count,0)+" 次 · 只合计已记录的功能":"这天没有本机记录，不等于没有使用。";
+ for(const row of counts){
+  const block=document.createElement("div"), what=document.createElement("dt"), amount=document.createElement("dd");
+  what.textContent=row.label;amount.textContent=row.count+" 次";block.append(what,amount);target.append(block);
+ }
+}
+function updateUsageDays(today,recent){
+ const old=usageDay.value;usageDays=new Map((Array.isArray(recent)?recent:[]).map(row=>[row.date,row.counts]));
+ const dates=[today,...usageDays.keys()].filter(d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d));
+ const distinct=[...new Set(dates)].sort().reverse();
+ usageDay.replaceChildren();
+ for(const date of distinct){
+  const option=document.createElement("option");option.value=date;
+  option.textContent=(date===today?"今天 · ":"")+date;usageDay.append(option);
+ }
+ if(distinct.includes(old))usageDay.value=old;
+ usageDay.disabled=distinct.length===0;
+ renderUsageDay();
+}
+function lockUsageControls(note){
+ usageCollection.disabled=true;usageCloud.disabled=true;usageSync.disabled=true;
+ $("featureUsageStatus").textContent=note;
+}
+$("openFeatureUsage").onclick=()=>{
+ navigate("usage");
+ if(window.BodyTraceNative?.featureUsageSnapshot){
+  lockUsageControls("正在读取本机设置…");
+  window.BodyTraceNative.featureUsageSnapshot();
+ }else $("featureUsageStatus").textContent="当前环境不能读取本机统计。";
+};
+$("closeFeatureUsage").onclick=()=>navigate("settings");
+usageDay.onchange=renderUsageDay;
+usageCollection.onchange=()=>{lockUsageControls("正在保存…");window.BodyTraceNative?.featureUsageCollection?.(usageCollection.checked);};
+usageCloud.onchange=()=>{lockUsageControls("正在保存…");window.BodyTraceNative?.featureUsageCloud?.(usageCloud.checked);};
+usageSync.onclick=()=>{lockUsageControls("正在上传…");window.BodyTraceNative?.featureUsageSync?.();};
 window.bodyTraceReceive=function(evt){
  switch(evt.type){
  case "feature_usage_status":
-  $("featureUsagePanel").hidden=false;
-  if(typeof evt.enabled==="boolean")confirmedUsageEnabled=evt.enabled;
+  if(typeof evt.enabled==="boolean"){confirmedUsageEnabled=evt.enabled;usageKnown=true;}
   if(typeof evt.cloud==="boolean")confirmedUsageCloud=evt.cloud;
   usageCollection.checked=confirmedUsageEnabled;usageCloud.checked=confirmedUsageCloud;
-  usageCloud.disabled=!confirmedUsageEnabled;usageSync.disabled=!confirmedUsageCloud;
-  $("featureUsageStatus").textContent=evt.message||(evt.last_check?"上次检查："+evt.last_check:"");
+  usageCollection.disabled=!usageKnown;usageCloud.disabled=!usageKnown||!confirmedUsageEnabled;
+  usageSync.disabled=!confirmedUsageCloud;
+  if(typeof evt.today==="string")updateUsageDays(evt.today,evt.recent);
+  if(typeof evt.last_check==="string")$("featureUsageLastCheck").textContent=evt.last_check?"上次同步检查："+evt.last_check:"尚未检查上传";
+  $("featureUsageStatus").textContent=evt.message||"";
   break;
  case "release_history":
   receiveReleaseHistory(evt);break;

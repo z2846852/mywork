@@ -2307,6 +2307,9 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void featureUsageSnapshot(){
+            WorkFeatureUsage.snapshot(MainActivity.this,MainActivity.this::reply);
+        }
         @JavascriptInterface public void featureUsageOpened(String id){
             WorkFeatureUsage.openedByUser(MainActivity.this,id);
         }

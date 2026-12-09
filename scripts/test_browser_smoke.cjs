@@ -433,6 +433,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     window.__usageCalls=[];
     Object.assign(window.BodyTraceNative,{
      featureUsageOpened: key=>window.__usageCalls.push(key),
+     featureUsageSnapshot: ()=>window.__usageCalls.push("snapshot"),
      featureUsageCollection: value=>window.__usageCalls.push(["collection",value]),
      featureUsageCloud: value=>window.__usageCalls.push(["cloud",value]),
      featureUsageSync: ()=>window.__usageCalls.push("sync")
@@ -452,8 +453,15 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.locator('#sleepMetricsTab').click();
    await page.locator('.tabs button[data-page="analytics"]').click();
    await page.locator('.tabs button[data-page="settings"]').click();
-   const panel=page.locator('#featureUsagePanel');
-   await panel.locator('summary').click();
+   assert.equal(await page.locator('#featureUsagePanel').isVisible(),false);
+   await page.locator('#openFeatureUsage').click();
+   assert.equal(await page.locator('#page-usage').isVisible(),true);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:false,cloud:false,today:"2026-12-09",
+    recent:[{date:"2026-12-08",counts:{training_save:2,sleep_recording:0,unknown:99}}]}));
+   assert.match(await page.locator('#featureUsageDayRollup').innerText(),/没有本机记录/);
+   await page.locator('#featureUsageDay').selectOption("2026-12-08");
+   assert.match(await page.locator('#featureUsageDayRollup').innerText(),/^2 次/);
+   assert.deepEqual(await page.locator('#featureUsageCounts dd').allTextContents(),["2 次","0 次"]);
    assert.equal(await page.locator('#featureUsageCloud').isDisabled(),true);
    assert.equal(await page.locator('#featureUsageSync').isDisabled(),true);
    await page.locator('#featureUsageCollection').check();
@@ -467,8 +475,10 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:false,cloud:false}));
    assert.equal(await page.locator('#featureUsageCloud').isDisabled(),true);
    assert.deepEqual(await page.evaluate(()=>window.__usageCalls),[
-    "voice_open","phone_report_open","sleep_trends","training_trends",["collection",true],["cloud",true],"sync"
+    "voice_open","phone_report_open","sleep_trends","training_trends","snapshot",["collection",true],["cloud",true],"sync"
    ]);
+   await page.locator('#closeFeatureUsage').click();
+   assert.equal(await page.locator('#page-settings').isVisible(),true);
   });
  }catch(err){results.push({page:"runner",status:"fail",message:String(err)});}
  finally{
