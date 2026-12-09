@@ -44,8 +44,8 @@
     },
     "app/src/main/java/com/z2846852/bodytrace/ApkUpdateManager.java": {
       "source": "compat/legacy-native/mywork/ApkUpdateManager.java",
-      "sha": "aacc16c1365ce9239f3ebad5558f6553bddc99ba",
-      "commit": "be9fd4f570c2e8230b4497282571388259ee3eed"
+      "sha": "87fd25e00ad75e8631d4d13dadd78e9edf5438e3",
+      "commit": "c010c4b9bf67a68121c99a1ef6c671497c1cec1b"
     },
     "app/src/main/java/com/z2846852/bodytrace/GitHubReleaseCache.java": {
       "source": "compat/legacy-native/mywork/GitHubReleaseCache.java",
