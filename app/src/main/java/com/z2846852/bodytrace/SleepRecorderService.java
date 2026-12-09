@@ -82,6 +82,7 @@ public final class SleepRecorderService extends Service {
     private static volatile long capturedSamples;
     private static int recordingCueCount,recordingSoundCount,recordingVibrationCount;
     private static volatile String journalError="";
+    private static volatile boolean recordingJournalIncomplete;
     private static final StringBuilder snoreWindows=new StringBuilder();
     // Keep the policy input separate from the raw classifier candidate timeline.
     private static final StringBuilder qualifiedWindows=new StringBuilder();
@@ -156,6 +157,7 @@ public final class SleepRecorderService extends Service {
                 if(settings!=null&&settings.actualSoundMs>0)recordingSoundCount++;
             }
         }catch(Exception e){
+            recordingJournalIncomplete=true;
             journalError="反馈日志保存失败："+e.getMessage();
             android.util.Log.e("SleepFeedback",journalError,e);
         }
@@ -178,7 +180,7 @@ public final class SleepRecorderService extends Service {
             if(direction==null)event.put("available",available);
             else event.put("direction",direction).put("screen_off",screenOff);
             SleepSessions.appendFeedback(context,session,event);
-        }catch(Exception error){journalError="手机翻转记录保存失败："+error.getMessage();}
+        }catch(Exception error){recordingJournalIncomplete=true;journalError="手机翻转记录保存失败："+error.getMessage();}
     }
     static void recordPreview(android.content.Context context,SnoreFeedbackController.Settings settings,int duration){
         recordingEvent(context,"preview",Double.NaN,settings,-1,duration);
@@ -421,7 +423,7 @@ public final class SleepRecorderService extends Service {
         AacWriter writer=new AacWriter(SleepSessions.audio(this,id));
         synchronized(SleepRecorderService.class){
             recordingOriginElapsed=SystemClock.elapsedRealtime();recordingBaseSamples=capturedSamples;
-            recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";
+            recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";recordingJournalIncomplete=false;
             snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
             started=true;currentId=id;lifecycleId="";
@@ -789,7 +791,16 @@ public final class SleepRecorderService extends Service {
             if(!saved){
                 if(failure.isEmpty())failure="录音未能正常完成，音频可能不完整";
                 session.put("error",failure);
-            }else session.remove("error");
+            }else{
+                session.remove("error");
+                try{
+                    String seal=SleepCleanupJournal.fingerprint(SleepSessions.feedbackFile(this,id));
+                    if(!seal.isEmpty())session.put("feedback_journal_sha256",seal);
+                    session.put("feedback_journal_incomplete",recordingJournalIncomplete||seal.isEmpty());
+                }catch(Exception journalFailure){
+                    session.put("feedback_journal_incomplete",true);
+                }
+            }
             // Save the numeric trace regardless of score gaps. Feedback windows
             // must remain unknown and must not trigger a second inference pass.
             LiveSleepTrace trace=liveTrace;

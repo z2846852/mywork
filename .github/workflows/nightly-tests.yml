@@ -243,6 +243,8 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi}.java scripts/host_stubs/android/util/Base64.java scripts/host_stubs/com/z2846852/bodytrace/*.java scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.GitHubApiSyncTest
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepCleanupJournal.java scripts/java_tests/com/z2846852/bodytrace/SleepCleanupJournalTest.java
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepCleanupJournalTest
       - name: Validate bounded sleep report
         id: sleep_report
         if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}

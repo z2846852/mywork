@@ -419,7 +419,6 @@ final class SleepSessions {
         for(int i=0;i<rms.length();i++)if(Double.isFinite(rms.optDouble(i))&&Double.isFinite(scores.optDouble(i)))valid++;
         int intentional="live_pcm".equals(doc.optString("analysis_source"))&&live!=null?live.optInt("feedback_masked_seconds"):0;
         return valid>0&&rms.length()-valid<=Math.max(0,intentional)+2;
-        return false;
     }
     static synchronized void saveCleanupAnalysis(Context context,String id,JSONObject decoded,String revision)throws Exception{
         if(!experimentRevisionMatches(context,id,revision))throw new IllegalStateException("录音数据已变化，保留声音");
@@ -438,24 +437,13 @@ final class SleepSessions {
         write(context,meta);
     }
     static synchronized void verifyCleanupJournal(Context context,String id)throws Exception{
-        File journal=feedbackFile(context,id);
-        if(!journal.isFile())return; // feedback can legitimately have no events
-        if(journal.length()>25_000_000L)throw new IllegalStateException("事件日志过大，保留声音");
-        try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(
-                new FileInputStream(journal),StandardCharsets.UTF_8))){
-            String line;
-            while((line=in.readLine())!=null){
-                if(line.trim().isEmpty())continue;
-                JSONObject row=new JSONObject(line);
-                if(row.optLong("offset_ms",-1)<0||row.optString("kind").isEmpty())
-                    throw new IllegalStateException("事件日志不完整，保留声音");
-            }
-        }
+        SleepCleanupJournal.verify(feedbackFile(context,id),loadMetadata(context,id));
     }
     static synchronized long removeVerifiedOldAudio(Context context,String id,long cutoff,String revision,String verifiedPath)throws Exception{
         File source=cleanupAudio(context,id,cutoff);
         if(source==null||!experimentRevisionMatches(context,id,revision)||!hasCleanupAnalysis(load(context,id)))
             throw new IllegalStateException("录音或分析已变化，保留声音");
+        verifyCleanupJournal(context,id);
         JSONObject meta=loadMetadata(context,id);
         // Durable proof first. UI declares removed only if the file really disappeared.
         meta.put("audio_cleanup_archive",verifiedPath);
