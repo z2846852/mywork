@@ -89,6 +89,11 @@
  }
  const axisById=new Map();
  let axisMin=-10,axisMax=25,backgroundDb=-40;
+ // Also used by the live recording summary's independent relative scale.
+ function quantile(values,p){
+  const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+  return sorted.length?sorted[Math.floor((sorted.length-1)*p)]:null;
+ }
  let axisWindow=null;
  function initializeAxis(evt){
   backgroundDb=Number.isFinite(evt.background_dbfs)?evt.background_dbfs:0;
