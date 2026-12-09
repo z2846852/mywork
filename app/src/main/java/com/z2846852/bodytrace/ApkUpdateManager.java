@@ -47,9 +47,6 @@ final class ApkUpdateManager {
     private final File dir;
     private File pendingApk;
     private long pendingVersion;
-    // Exact confirmed Release metadata from the user's last version-only check.
-    // Only reuse it if newer than the currently installed APK.
-    private JSONObject checkedRelease;
 
     ApkUpdateManager(Context context){
         this.context=context.getApplicationContext();
@@ -323,7 +320,6 @@ final class ApkUpdateManager {
      */
     JSONObject checkVersionsOnly() throws Exception {
         long installed=currentVersion();
-        checkedRelease=null;
         GitHubReleaseCache.Snapshot snapshot=new GitHubReleaseCache(context).get(true);
         JSONObject release=snapshot.release;
         String tag=release.getString("tag_name");
@@ -332,7 +328,6 @@ final class ApkUpdateManager {
         int latest=Integer.parseInt(tag.substring(5));
         if(snapshot.stale)return status("version_deferred",snapshot.note())
             .put("installed_version",installed).put("latest_version",latest);
-        if(latest>installed)checkedRelease=release;
         return status(latest>installed?"update_available":"up_to_date",
             latest>installed?"发现新版 v0.2."+latest+"，点击右侧即可升级":
                 "当前已经是 GitHub 最新正式版")
@@ -370,26 +365,21 @@ final class ApkUpdateManager {
         }catch(Exception e){
             staticError=safeError(e);
             progress(reporter,"checking","静态索引不可用，尝试 GitHub API："+staticError);
-            GitHubReleaseCache.Snapshot snapshot;
-            if(checkedRelease!=null&&
-                checkedRelease.optString("tag_name").matches("v0\\.2\\.[0-9]{1,7}")&&
-                Integer.parseInt(checkedRelease.optString("tag_name").substring(5))>installedVersion)
-                snapshot=new GitHubReleaseCache.Snapshot(checkedRelease,false,0);
-            else snapshot=new GitHubReleaseCache(context).get(true);
-            if(snapshot.stale)
-                return status("version_deferred",snapshot.note())
-                    .put("latest_version",snapshot.release.optString("tag_name"));
+            // A prior version lookup is for display only. Without the static index,
+            // require a fresh API response before writing files or choosing an APK.
+            GitHubReleaseCache.Snapshot snapshot=new GitHubReleaseCache(context).get(true);
             release=snapshot.release;
             tag=release.getString("tag_name");
             if(!tag.matches("v0\\.2\\.[0-9]{1,7}"))
                 throw new SecurityException("GitHub Release 版本格式无效");
             targetVersion=Integer.parseInt(tag.substring(5));
-            checkedRelease=release;
+            if(snapshot.stale)
+                return status("version_deferred",snapshot.note()+"；未下载 APK")
+                    .put("latest_version",targetVersion);
         }
         JSONObject result=status("checking","发现最新版 "+tag);
         result.put("latest_version",targetVersion);
         if(targetVersion<=installedVersion){
-            checkedRelease=null;
             result.put("state","up_to_date");
             result.put("message","当前已是最新 APK v0.2."+installedVersion);
             return result;

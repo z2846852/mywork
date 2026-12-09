@@ -15,9 +15,12 @@ SUITES = {
     "VoiceLabDspTest.java": "scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java",
     "GitHubApiSyncTest.java": "scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java",
     "test_apk_delta.py": "scripts/test_apk_delta.py",
+    "test_apk_update_contract.js": "scripts/test_apk_update_contract.js",
     "PhoneUsageTotalsTest.java": "scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java",
     "LiveSleepTraceTest.java": "scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java",
     "test_sleep_recording.js": "scripts/test_sleep_recording.js",
+    "test_sleep_flip.sh": "scripts/test_sleep_flip.sh",
+    "test_sleep_startup.js": "scripts/test_sleep_startup.js",
     "test_ui.js": "scripts/test_ui.js",
     "test_browser_smoke.cjs": "scripts/test_browser_smoke.cjs",
     "test_android_startup_contract.py": "scripts/test_android_startup_contract.py",
@@ -73,14 +76,19 @@ def registry(root=ROOT):
         if len(row) != 5:
             raise ValueError("Malformed TC row: " + line)
         tid, rid, origin, name, suite = row
-        if not TID.fullmatch(tid) or tid in tids or rid not in by_id or not origin or not name:
+        requirement_ids = [value.strip() for value in rid.split(",")]
+        if (not TID.fullmatch(tid) or tid in tids or not origin or not name or
+            len(set(requirement_ids)) != len(requirement_ids) or
+            any(key not in by_id for key in requirement_ids)):
             raise ValueError("Invalid TC: " + tid)
-        entry = by_id[rid]
-        evidence = suite.split(" + ")
-        if len(set(evidence)) != len(evidence) or any(s not in (entry[5] or [entry[4]]) for s in evidence):
+        allowed = {key: set(by_id[key][5] or [by_id[key][4]]) for key in requirement_ids}
+        evidence = set(suite.split(" + "))
+        if (len(evidence) != len(suite.split(" + ")) or evidence - set.union(*allowed.values()) or
+            any(not evidence & per_requirement for per_requirement in allowed.values())):
             raise ValueError("TC/AR evidence mismatch: " + tid)
         tids.add(tid)
-        covered.update((rid, s) for s in evidence)
+        for key, per_requirement in allowed.items():
+            covered.update((key, s) for s in evidence & per_requirement)
         tests.append(row)
     for entry in entries:
         if any((entry[1], s) not in covered for s in (entry[5] or [entry[4]])):

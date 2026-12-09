@@ -48,6 +48,7 @@ jobs:
       voice_dsp: ${{ steps.voice_dsp.outcome }}
       github_sync: ${{ steps.github_sync.outcome }}
       apk_delta: ${{ steps.apk_delta.outcome }}
+      apk_update_contract: ${{ steps.apk_update_contract.outcome }}
       sleep_recording: ${{ steps.sleep_recording.outcome }}
       ui: ${{ steps.ui.outcome }}
       startup_contract: ${{ steps.startup_contract.outcome }}
@@ -145,6 +146,10 @@ jobs:
             scripts/java_tests/com/z2846852/bodytrace/SleepRecordingTimeTest.java
           java -cp "$RUNNER_TEMP/bodytrace-timestamp-test" \
             com.z2846852.bodytrace.SleepRecordingTimeTest
+      - name: Validate APK updater metadata freshness and installer gating
+        id: apk_update_contract
+        if: ${{ !cancelled() }}
+        run: node scripts/test_apk_update_contract.js
       - name: Validate APK delta Python producer roundtrip
         id: apk_delta
         if: ${{ !cancelled() }}
@@ -394,10 +399,13 @@ jobs:
             --step test_workout_date_heat.js=${{ needs.test.outputs.workout_heat }} \
             --step VoiceLabDspTest.java=${{ needs.test.outputs.voice_dsp }} \
             --step GitHubApiSyncTest.java=${{ needs.test.outputs.github_sync }} \
+            --step test_apk_update_contract.js=${{ needs.test.outputs.apk_update_contract }} \
             --step test_apk_delta.py=${{ needs.test.outputs.apk_delta }} \
             --step PhoneUsageTotalsTest.java=${{ needs.test.outputs.phone_sleep }} \
             --step LiveSleepTraceTest.java=${{ needs.test.outputs.sleep_report }} \
             --step test_sleep_recording.js=${{ needs.test.outputs.sleep_recording }} \
+            --step test_sleep_flip.sh=${{ needs.test.outputs.sleep_recording }} \
+            --step test_sleep_startup.js=${{ needs.test.outputs.sleep_recording }} \
             --step test_ui.js=${{ needs.test.outputs.ui }} \
             --step test_android_startup_contract.py=${{ needs.test.outputs.startup_contract }} \
             --step test_browser_smoke.cjs=${{ needs.browser-smoke.outputs.browser_outcome }}

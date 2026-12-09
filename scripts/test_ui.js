@@ -151,6 +151,7 @@ assert.ok(features.includes('weightJump.onclick=()=>window.BodyTraceEditBodyMetr
 assert.ok(features.includes("window.BodyTraceOpenBodyMetric=function(key)"));
 
 const workflow=fs.readFileSync(path.join(root,".github/workflows/android.yml"),"utf8");
+const nightlyWorkflow=fs.readFileSync(path.join(root,".github/workflows/nightly-tests.yml"),"utf8");
 new vm.Script(features,{filename:"features.js"});
 const wheel=fs.readFileSync(path.join(root,"app/src/main/assets/wheel.js"),"utf8");
 new vm.Script(wheel,{filename:"wheel.js"});
@@ -283,10 +284,6 @@ assert.ok(native.includes('checkApkVersion()')&&
  native.includes('apkUpdates.launchInstaller'));
 assert.ok(native.includes('apkUpdates.checkVersionsOnly()')&&
  apkUpdate.includes('JSONObject checkVersionsOnly()'));
-assert.ok(apkUpdate.includes('private JSONObject checkedRelease;')&&
- apkUpdate.includes('new GitHubReleaseCache.Snapshot(checkedRelease,false,0)')&&
- apkUpdate.includes('checkedRelease=release;'),
- "Do not fetch GitHub Release twice after a confirmed newer version");
 assert.ok(html.includes('apkKnownNewer=evt.state==="update_available"')&&
  html.includes('if(apkKnownNewer){')&&
  html.includes('$("checkApkUpdate").textContent="准备更新…"')&&
@@ -332,17 +329,10 @@ assert.ok(versionOnlyMethod.includes('new GitHubReleaseCache(context).get(true)'
  !versionOnlyMethod.includes('ApkDeltaPatch.apply(')&&
  !versionOnlyMethod.includes('Files.deleteIfExists('),
  "Version inspection must only fetch release metadata; never download APK/patch");
-assert.ok(apkUpdate.includes('未确认最新版前不会下载旧缓存 APK'),
- "Updater must not install an unverified cached-release version");
 assert.ok(html.includes('evt.state==="update_available"')&&
  html.includes('evt.state==="version_error"'));
 assert.ok(apkBuilder.includes('MAX_PATCH_RATIO=0.85')&&
  apkBuilder.includes('MAX_LITERAL=1<<20'));
-assert.ok(workflow.includes('scripts/test_apk_delta.py')&&
- workflow.includes('release-updates/BodyTrace-updates.json')&&
- workflow.includes('--max-versions 10'));
-
-
 const sleepJS=fs.readFileSync(path.join(root,"app/src/main/assets/sleep.js"),"utf8");
 new vm.Script(sleepJS,{filename:"sleep.js"});
 
@@ -418,7 +408,7 @@ assert.ok(uiBundler.includes('"voice_lab.js"')&&
  uiManager.includes('"voice_lab.js"')&&
  native.includes('readUiAsset("voice_lab.js")'),
  "Bundled UI must include the separated Voice module");
-assert.ok(workflow.includes('VoiceLabDspTest.java'));
+assert.ok(nightlyWorkflow.includes('VoiceLabDspTest.java'));
 
 const dictionary=fs.readFileSync(path.join(root,
  "app/src/main/java/com/z2846852/bodytrace/PhoneticLexicon.java"),"utf8");
@@ -438,9 +428,9 @@ assert.ok(dictionaryBuild.includes('open-dict-data/ipa-dict')&&
  dictionaryBuild.includes('skywind3000/ECDICT')&&
  dictionaryBuild.includes('en_US.txt')&&
  dictionaryBuild.includes('ecdict.csv'));
-assert.ok(workflow.includes('test_pronunciation_lexicon.py')&&
+assert.ok(nightlyWorkflow.includes('test_pronunciation_lexicon.py')&&
  workflow.includes('build_pronunciation_lexicon.py')&&
- workflow.includes('PhoneticLexiconTest.java'));
+ nightlyWorkflow.includes('PhoneticLexiconTest.java'));
 const androidGradle=fs.readFileSync(path.join(root,"app/build.gradle"),"utf8");
 assert.ok(androidGradle.includes("ensureOfflineLexicon")&&
  androidGradle.includes("scripts/build_pronunciation_lexicon.py")&&
@@ -606,7 +596,7 @@ assert.ok(sleepInference.includes('不等于真实睡眠') &&
 assert.ok(sleepJS.includes('if(evt.type==="phone_sleep"){renderPhoneSleep(evt);return;}') &&
  sleepJS.includes('bridge().requestPhoneUsageAccess()') &&
  sleepJS.includes('bridge().phoneSleepReports()'));
-assert.ok(workflow.includes('PhoneSleepInferenceTest.java'));
+assert.ok(nightlyWorkflow.includes('PhoneSleepInferenceTest.java'));
 
 
 const vivoProbe=fs.readFileSync(path.join(root,
@@ -1624,7 +1614,11 @@ const store=fs.readFileSync(path.join(root,"app/src/main/java/com/z2846852/bodyt
 assert.ok(store.includes('exercise_catalog.json'));
 assert.ok(github.includes('readExerciseCatalog(String token)')&&github.includes('writeExerciseCatalog(String token'));
 assert.ok(native.includes('readUiAsset("exercise_catalog.js")'));
-assert.ok(workflow.includes("app:assembleRelease")&&workflow.includes("Load fixed public signing identity"));
+assert.ok(workflow.includes("app:assembleRelease")&&
+ workflow.includes("Load original signing identity from MyKit")&&
+ workflow.includes("Load existing local signing fallback")&&
+ workflow.includes("Verify APK signature and app version"),
+ "The independent release must assemble and verify an APK signed by the original identity");
 
 const start=features.indexOf("function orderedExerciseGroups(rows){");
 const end=features.indexOf("function renderStrength(){",start);

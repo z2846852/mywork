@@ -60,6 +60,7 @@
 |---|---|---|---|
 | MW-AR-013 | APK 差分还原与目标一致。 | 合成 APK 二进制差分往返得到完全相同的目标字节。 | [test_apk_delta.py](../scripts/test_apk_delta.py) |
 | MW-AR-014 | 原安装版本实际差分覆盖升级。 | 真实 Android 下载、安装、启动且保留旧数据；失败可回退。 | 真机 |
+| MW-AR-030 | 手动升级不得用旧的 Release 缓存选择下载目标。 | 先查最新版静态索引；不可用才实时查 API；只有缓存时显示延期且不下载；准备成功仍校验 APK 后才打开系统安装器。 | [test_apk_update_contract.js](../scripts/test_apk_update_contract.js), 真机 |
 
 ## 身体测量、饮食营养、公共界面
 
