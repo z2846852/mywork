@@ -303,22 +303,30 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
      short_levels_dbfs:levels,ai_snore_scores:scores,live_loudness_limit_dbfs:Array(n).fill(-50),events:[],
      feedback_events:[{kind:"cue",offset_ms:3600000,detector_offset_ms:3598000,score:.83,sound_enabled:true,
       parameters:{threshold:.6,trigger_window_seconds:20,trigger_qualified_seconds:4,trigger_episodes:4}}]});
+    window.BodyTraceSleepVisual.setReplayPreview("overview-fixture",null);
     document.getElementById("sleepRecordingPanel")?.setAttribute("open","");
    });
    const canvas=page.locator("#sleepWaveCanvas");
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="298px");
-   assert.equal(await page.locator("#sleepReplayView").inputValue(),"overview");
-   assert.equal(await page.locator("#sleepOverviewHint").isVisible(),true);
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="394px");
+   assert.equal(await page.locator("#sleepAllLayers").getAttribute("aria-pressed"),"true");
    assert.equal(await page.locator("#sleepFeedbackTimelineLegend").isVisible(),true);
    const {width}=await canvas.boundingBox();
-   await canvas.click({position:{x:42+(width-54)/2,y:70}});
+   await canvas.click({position:{x:42+(width-54)/2,y:23}});
    await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().span===60);
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor),3598);
    assert.match(await page.locator("#sleepCueDetails").innerText(),/差 \+16.0 dB/);
    assert.match(await page.locator("#sleepCueDetails").innerText(),/20 秒内命中 4 次/);
    await page.locator('[data-sleep-zoom="all"]').click();
-   assert.equal(await page.locator("#sleepReplayView").inputValue(),"overview");
+   assert.equal(await page.locator("#sleepAllLayers").getAttribute("aria-pressed"),"true");
    assert.equal(await page.locator("#sleepCueDetails").isVisible(),false);
+   await page.locator("#sleepChartLayers summary").click();
+   await page.locator("#sleepLayerAi").uncheck();
+   await page.locator("#sleepLayerThreshold").uncheck();
+   assert.equal(await page.locator("#sleepAllLayers").getAttribute("aria-pressed"),"false");
+   await page.locator("#sleepRecordedLoudnessLegend").waitFor({state:"hidden"});
+   assert.equal(await page.locator("#sleepLayerLoudness").isChecked(),true);
+   await page.locator("#sleepAllLayers").click();
+   await page.locator("#sleepRecordedLoudnessLegend").waitFor({state:"visible"});
   });
   await run("sleep-replay-keeps-chart",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
@@ -335,21 +343,22 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
       {kind:"execution_completed",parameters:{trial_id:"replay-test",completed_sound_copies:2}}]});
    });
    assert.equal(await page.locator("#sleepReplaySummary").count(),1);
-   await page.locator("#sleepReplayView").selectOption("compare");
+   await page.locator("#sleepAllLayers").click();
    const summary=page.locator("#sleepReplaySummary"),canvas=page.locator("#sleepWaveCanvas");
-   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("实际 1次/2遍"));
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("实际 1次 / 2遍"));
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="433px");
    const height=await canvas.evaluate(n=>n.style.height);
    await page.locator("#sleepReplayControls summary").click();
    const input=page.locator("#sleepReplayAI");
    await input.fill("");
    await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("参数超出范围"));
-   assert.match(await summary.innerText(),/实际 1次\/2遍/);
-   assert.equal(await page.locator("#sleepReplayView").isVisible(),true);
+   assert.match(await summary.innerText(),/实际 1次 \/ 2遍/);
+   assert.equal(await page.locator("#sleepAllLayers").isVisible(),true);
    assert.equal(await canvas.evaluate(n=>n.style.height),height);
    await input.fill("0.77");
    await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("重算失败"));
    await page.locator("#sleepReplayLoad").click();
-   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("模拟 0次/0遍"));
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("模拟 0次 / 0遍"));
    assert.equal(await canvas.evaluate(n=>n.style.height),height);
   });
   await run("sleep-chart-scroll",async()=>{
@@ -384,6 +393,15 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:cx-65,y:cy,id:1},{x:cx+65,y:cy,id:2}]});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().span<v,after.span,{timeout:3000});
+    const pre=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+    const c=await canvas.boundingBox(),sx=Math.round(c.x+c.width*.32),sy=Math.round(c.y+c.height*.6);
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:sx,y:sy,id:3}]});
+    await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().cursor!==v,pre.cursor);
+    const held=await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor);
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx+70,y:sy,id:3}]});
+    await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().cursor>v,held);
+    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().start),pre.start);
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
    }finally{
     await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
     await cdp.detach();

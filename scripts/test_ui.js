@@ -1253,7 +1253,7 @@ assert.ok(sleepVisualization.includes('window.BodyTraceSleepVisual={'));
 assert.ok(sleepVisualization.includes('pointerdown')&&sleepVisualization.includes('pointermove'));
 assert.ok(fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
     .includes('#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:pan-y'));
-assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"horizontal":"page"'));
+assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"scrub":"page"'));
 assert.ok(sleepVisualization.includes('COLORS.threshold')&&sleepVisualization.includes('"#ff536d"'));
 assert.ok(sleepVisualization.includes('axisById=new Map()'));
 assert.ok(sleepVisualization.includes('gesture.mode==="vertical-pan"'));
@@ -1269,8 +1269,8 @@ for(const id of ['sleepSkipQuiet','sleepPlaybackStatus','sleepPreviousEvent','sl
 assert.ok(html.includes('step="0.1"'));
 assert.ok(html.indexOf('id="sleepAiStandard"')<html.indexOf('id="sleepFilterAdvanced"') &&
  html.indexOf('id="sleepFilterAdvanced"')<html.indexOf('id="sleepMinSeconds"') &&
- html.indexOf('id="sleepMinSeconds"')<html.indexOf('id="sleepWaveCanvas"'),
- "Manual duration/gap options belong in advanced filter above waveform");
+ html.indexOf('id="sleepWaveCanvas"')<html.indexOf('id="sleepFilterAdvanced"'),
+ "Advanced thresholds follow the chart rather than hiding it below settings");
 assert.ok(html.indexOf('id="sleepWaveCanvas"')<html.indexOf('id="sleepPreviousEvent"') &&
  html.indexOf('id="sleepPreviousEvent"')<html.indexOf('id="sleepPlaySelection"') &&
  html.indexOf('id="sleepPlaySelection"')<html.indexOf('id="sleepNextEvent"') &&
@@ -1898,6 +1898,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   canvas.setPointerCapture=()=>{};
   canvas.addEventListener=(name,fn)=>{eventsByName[name]=fn};
   get("sleepSkipQuiet").checked=true;
+  for(const id of ["sleepLayerLoudness","sleepLayerThreshold","sleepLayerSnore","sleepShowFeedbackMarkers","sleepShowReplayMarkers","sleepLayerAi"])get(id).checked=true;
   const fakeWindow={devicePixelRatio:1,bodyTraceReceive(){},addEventListener(){},
     BodyTraceNative:{sleepPlaySequence(...args){calls.push(args)}}};
   vm.runInNewContext(sleepVisualization,{
@@ -1943,7 +1944,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
     "Skipping should visibly jump to the actual next candidate timestamp");
   assert.ok(candidateMarks.length>countBeforeZoom,
     "Candidate highlights should be redrawn with live playback updates");
-  // Tap positions cursor, whereas a pointer drag pans without triggering a tap.
+  // Tap selects a time; drag previews that time before committing.
   function pointer(kind,id,x,y=100){
     eventsByName[kind]({pointerId:id,clientX:x,clientY:y});
   }
@@ -1959,9 +1960,11 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().axisMax,beforeHorizontal.axisMax);
   pointer("pointerup",2,115);pointer("pointerup",3,280);
   assert.ok(candidateMarks.some(m=>m.w>=4),"Pinch zoom must preserve region markers");
-  pointer("pointerdown",4,160);pointer("pointermove",4,90);pointer("pointerup",4,90);
-  assert.ok(fakeWindow.BodyTraceSleepVisual.state().start>0,
-    "One-finger drag must pan a zoomed waveform");
+  const beforeScrub=fakeWindow.BodyTraceSleepVisual.state();
+  pointer("pointerdown",4,160);pointer("pointermove",4,90);
+  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().cursor,beforeScrub.cursor);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforeScrub.start);
+  pointer("pointerup",4,90);
   const beforePageScroll=fakeWindow.BodyTraceSleepVisual.state();
   let prevented=0;
   function touch(kind,points){
@@ -1978,7 +1981,8 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   touch("touchmove",[[11,110,132]]);
   touch("touchend",[[11,110,132]]);
   assert.ok(prevented>0,"Horizontal drag is owned by chart");
-  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().start,beforePageScroll.start);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforePageScroll.start);
+  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().cursor,beforePageScroll.cursor);
   const beforeTouchPinch=fakeWindow.BodyTraceSleepVisual.state();
   touch("touchstart",[[12,115,130],[13,205,130]]);
   touch("touchmove",[[12,85,130],[13,235,130]]);
@@ -1993,6 +1997,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().span,beforeVertical.span,
     "Vertical swipe must not change horizontal time zoom");
   pointer("pointerup",5,110,65);pointer("pointerup",6,240,65);
+  calls.length=0;
   fakeWindow.BodyTraceSleepVisual.setCursor(0);
   fakeWindow.BodyTraceSleepVisual.playFromCursor();
   assert.equal(calls.length,1);

@@ -2345,7 +2345,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .sleep-chart-heading{display:flex;min-height:28px;align-items:center;justify-content:space-between;gap:8px;margin:5px 1px 3px;font-size:12px;color:#d8e9e3}
 .sleep-chart-heading label{display:flex;align-items:center;gap:5px;color:#a4b9b3;font-size:10px}
 .sleep-chart-heading label[hidden]{display:none}
-#sleepReplayView{min-height:28px;margin:0;padding:3px 7px;font-size:11px}
 #sleepFeedbackTimelineLegend{margin:6px 0;color:#a4b9b3}
 .sleep-feedback-timeline-legend{align-items:center;gap:3px 10px;color:inherit;line-height:1.4}
 .sleep-feedback-timeline-legend .sim{color:#42d9ad}
@@ -2391,9 +2390,6 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .sleep-chart-heading:has(> [hidden]):not(:has(> :not([hidden]))){display:none}
 
 #page-sleep .sleep-chart-heading{flex-wrap:wrap;gap:5px}
-#sleepReplayViewWrap{white-space:nowrap;flex:0 1 auto;min-width:0;margin-left:auto}
-#sleepReplayViewWrap span{flex:none;white-space:nowrap}
-#sleepReplayView{width:auto;min-width:0;max-width:100%}
 #sleepReplaySummary{margin:2px 0 5px;font-size:10px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #sleepReplaySummary[hidden]{display:none}
 
@@ -2410,3 +2406,18 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 
 #sleepCleanOldAudio{font-size:10px;white-space:normal;line-height:1.2}
 #sleepCleanupStatus{margin:4px 2px 8px;overflow-wrap:anywhere}
+
+/* The timeline has one viewport; these controls change layers, not data. */
+#sleepWaveCanvas{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sleep-layer-actions{display:flex;align-items:flex-start;gap:6px}
+.sleep-layer-actions details{border:0;margin:0;padding:0;min-width:0}
+.sleep-layer-actions summary{cursor:pointer;min-height:34px;padding:8px;box-sizing:border-box}
+.sleep-layer-actions .mini,#sleepReplayLoad{width:auto;flex:none;min-height:34px}
+#sleepAllLayers.active{background:#396d68;border-color:#83b6b6;color:#fff}
+.sleep-layer-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px}
+.sleep-chart-heading .sleep-layer-options label{font-size:12px;min-height:30px;white-space:nowrap}
+.sleep-layer-options input{width:auto;margin:0;flex:none;accent-color:#65d6b2}
+.sleep-selection-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sleep-selection-row #sleepWaveSelection{flex:1;font-size:12px;line-height:1.4}
+.sleep-selection-row #sleepFocusSelection{width:auto;margin:0;flex:none}
+.sleep-selection-row #sleepFocusSelection:disabled{visibility:hidden}

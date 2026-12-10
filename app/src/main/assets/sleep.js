@@ -689,10 +689,8 @@
   window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
- $("sleepReplayLoad").onclick=()=>{$("sleepReplayView").value="compare";replayResult=null;loadReplaySettings();renderReplay();};
+ $("sleepReplayLoad").onclick=()=>{$("sleepShowReplayMarkers").checked=true;replayResult=null;loadReplaySettings();renderReplay();window.BodyTraceSleepVisual?.refreshLayers?.();};
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
- $("sleepShowReplayMarkers").onchange=()=>{renderReplay();window.BodyTraceSleepVisual?.refreshFilters?.();};
- $("sleepReplayView").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
  const phoneFlipLabel=direction=>({face_up:"翻到屏幕朝上",face_down:"翻到屏幕朝下"}[direction]||"手机翻转");
  let flipHistorySession=null,flipHistoryLimit=30;
  function renderPhoneFlipHistory(record){
@@ -803,7 +801,6 @@
   if(!filtered.length&&analysis.feedback_journal_version&&!analysis.feedback_journal_error)root.textContent="当前筛选没有记录";
  }
  $("sleepRecordedFeedbackFilter").onchange=()=>{feedbackEventLimit=40;renderRecordedFeedback();};
- $("sleepShowFeedbackMarkers").onchange=()=>window.BodyTraceSleepVisual?.refreshFilters?.();
  $("sleepFeedbackSessionExport").onclick=()=>{if(analysis?.id===selectedId)bridge()?.sleepFeedbackExportSession?.(selectedId);};
  function renderEvents(){
   renderInterventionTimes();

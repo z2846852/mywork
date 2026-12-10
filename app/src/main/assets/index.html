@@ -739,41 +739,54 @@ body.overview-muscle-open{overflow:hidden}
     <button type="button" class="mini secondary" id="sleepNextWindow" aria-label="向后移动">▶</button>
    </div>
    <div class="sleep-chart-heading">
-    <button type="button" id="sleepReplayLoad" class="secondary mini" hidden>用当前设置重算模拟</button>
-    <label id="sleepReplayViewWrap" hidden><span>视图</span> <select id="sleepReplayView"><option value="overview">总览</option><option value="compare">刺激对照</option><option value="all">完整诊断</option><option value="trend">仅趋势</option><option value="trigger">对照＋综合分</option></select></label>
+    <button type="button" id="sleepReplayLoad" class="secondary mini" hidden>重算模拟</button>
+    <div class="sleep-layer-actions">
+     <button type="button" id="sleepAllLayers" class="secondary mini active" aria-pressed="true">总览</button>
+     <details id="sleepChartLayers">
+      <summary>图层</summary>
+      <div class="sleep-layer-options" role="group" aria-label="声音图层">
+       <label><input id="sleepLayerLoudness" type="checkbox" checked>实测响度</label>
+       <label><input id="sleepLayerThreshold" type="checkbox" checked>分贝门槛</label>
+       <label><input id="sleepLayerSnore" type="checkbox" checked>候选标记</label>
+       <label><input id="sleepShowFeedbackMarkers" type="checkbox" checked>实际提醒</label>
+       <label><input id="sleepShowReplayMarkers" type="checkbox" checked>模拟对照</label>
+       <label><input id="sleepLayerAi" type="checkbox" checked>AI 得分</label>
+      </div>
+     </details>
+    </div>
    </div>
    <p id="sleepReplaySummary" class="sub sleep-replay-summary" hidden></p>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
-     aria-label="睡眠时间线，整晚查看疑似鼾声和实际提醒，点提醒定位触发。"></canvas>
+     aria-label="声音时间轴。左右滑动游标定位，点实际提醒查看触发。"></canvas>
    </div>
-   <p class="sub" id="sleepOverviewHint" hidden>粉色越亮，疑似鼾声越密。下图每柱取该时间段最高响度；点提醒可对照触发那一秒。</p>
+   <div class="sleep-selection-row"><p id="sleepWaveSelection" class="sub"></p><button type="button" class="secondary mini" id="sleepFocusSelection" disabled>放大游标</button></div>
+   <p id="sleepEmptyLayers" class="sub" hidden>未选图层。点「总览」恢复。</p>
    <div id="sleepFeedbackTimelineLegend" hidden aria-label="声音图图例">
     <div class="sleep-feedback-timeline-legend" id="sleepReplayLegend" hidden>
-     <span class="sim">▮ 模拟（未播放）</span><span class="cue">▮ 实际声音</span><span class="vibrate">▮ 实际振动</span>
+     <span class="sim">▮ 模拟声音</span><span id="sleepReplayVibrationLegend" class="vibrate">▮ 振动</span>
     </div>
     <div class="sleep-feedback-timeline-legend">
-     <span id="sleepLoudnessColumnsLegend" style="color:#8bb8ae">▮ 触发用短时响度</span><span class="candidate" id="sleepCandidateLegend">● AI 候选</span>
-     <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度 · 灰色为缺测</span>
+     <span id="sleepLoudnessColumnsLegend" style="color:#8bb8ae">▮ 触发用短时响度</span><span class="candidate" id="sleepCandidateLegend">● 候选</span>
+     <span class="candidate" id="sleepDensityLegend" hidden>▮ 鼾声密度</span>
      <span id="sleepRecordedLoudnessLegend" hidden style="color:#70def2"></span>
-     <span id="sleepGapLegend" hidden style="color:#e3cb8b">▧ 无有效录音 / ┄ 参考均线</span>
+     <span id="sleepGapLegend" hidden style="color:#b4c2c5">▧ 无有效录音</span>
+     <span id="sleepSimThresholdLegend" hidden class="level">┄ 模拟门槛</span>
      <span id="sleepActualMarkerLegend"><span class="cue">● 实际声音</span> <span class="vibrate">● 实际振动</span></span>
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>整晚先看鼾声密度，点色带放大到 10 分钟。模拟使用历史录音，只比较触发，不预测反馈效果。? 表示播放遍数未确认。每根柱取这一段最高的实测短时响度，不代表整段都达到这个值。放大到 1 分钟，每秒一柱。灰色是缺测，黄虚线仅为参考均线。</p>
+     <p>响度柱取该段峰值；一分钟视图每秒一柱。灰色是缺测。「?」表示实播遍数未确认。模拟不是实际播放。</p>
      <div class="sleep-feedback-timeline-legend">
       <span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>
      </div>
      <div id="sleepReplayThresholdLegend" class="sleep-feedback-timeline-legend" hidden>
-      <span class="ai">━ AI 得分（左轴）</span><span class="level">━ 相对响度（右轴）</span>
-      <span class="sim">━ 综合分</span><span>┄ 按当前设置模拟门槛</span>
+      <span class="ai">━ AI 得分</span><span id="sleepReplayCombinedLegend"><span class="level">━ 相对响度</span> <span class="sim">━ 综合分</span></span>
      </div>
     </details>
    </div>
    <p id="sleepCueDetails" hidden class="sub" aria-live="polite"></p>
-   <p id="sleepWaveSelection" class="sub"></p>
    <details id="sleepInterventionTimes" class="sleep-intervention-times" hidden>
     <summary><strong>实际干预时间</strong><span id="sleepInterventionCount"></span></summary>
     <p id="sleepInterventionNote" class="sub"></p>
@@ -838,7 +851,6 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <div class="actions"><button type="button" id="sleepReplayApply" class="primary">应用到夜间设置</button></div>
     <p class="sub" id="sleepReplayStatus" role="status"></p>
-    <label class="sleep-replay-toggle"><input type="checkbox" id="sleepShowReplayMarkers" checked> 显示模拟对照</label>
    </details>
    <div class="sleep-transport">
     <div class="sleep-playbar">
@@ -858,7 +870,7 @@ body.overview-muscle-open{overflow:hidden}
    <div id="sleepRecordedFeedback" class="sleep-recorded-feedback" hidden>
     <div class="sleep-recorded-feedback-head"><strong>录音反馈记录</strong><button type="button" class="secondary mini" id="sleepFeedbackSessionExport">复制精简报告</button></div>
     <p id="sleepRecordedFeedbackSummary" class="sub"></p>
-    <div class="sleep-recorded-feedback-controls"><label><input type="checkbox" id="sleepShowFeedbackMarkers" checked>时间轴标记</label><select id="sleepRecordedFeedbackFilter" aria-label="反馈记录类型"><option value="all">全部事件</option><option value="cue">自动提示</option><option value="snore_detected">鼾声检测时间</option><option value="sound">声音</option><option value="vibrate">震动</option><option value="switch">开关</option><option value="preview">试听</option><option value="manual">手动标记</option><option value="self_report">夜间自报</option><option value="trial_outcome">试验结果</option></select></div>
+    <div class="sleep-recorded-feedback-controls"><select id="sleepRecordedFeedbackFilter" aria-label="反馈记录类型"><option value="all">全部事件</option><option value="cue">自动提示</option><option value="snore_detected">鼾声检测时间</option><option value="sound">声音</option><option value="vibrate">震动</option><option value="switch">开关</option><option value="preview">试听</option><option value="manual">手动标记</option><option value="self_report">夜间自报</option><option value="trial_outcome">试验结果</option></select></div>
     <div id="sleepRecordedFeedbackList"></div>
     <p class="sub">提示事件以系统开始播放/震动为准，非实测声压；持续时间为计划长度。与音频时间轴可能有少量采集缓冲误差。</p>
    </div>
@@ -890,7 +902,6 @@ body.overview-muscle-open{overflow:hidden}
      <span class="sleep-wave-key event">当前模式候选片段</span>
      <span class="sleep-wave-key threshold">红色阈值</span>
     </div>
-    <button type="button" class="secondary mini" id="sleepFocusSelection" disabled>放大游标位置</button>
     <h3>逐小时声音分布</h3>
     <div id="sleepHourlyActivity" class="sleep-hourly-activity"></div>
     <p id="sleepVisualCaveat" class="sub">YAMNet 依据音频内容分类；得分不是实际概率，未经个人录音验证。dB 仅用于辅助波形，不是声压计。</p>
