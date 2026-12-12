@@ -26,11 +26,15 @@ def check_active(meta, previous, current, stagnant, label):
         raise Failure(f"{label}: audio file has not grown for at least 90 seconds")
 
 
-def check_final(meta, audio_sec, required_sec):
+def check_final(meta, audio_sec, required_sec, require_manual=True):
     if meta.get("status") != "completed" or meta.get("duration_is_lower_bound", False):
         raise Failure(f"not finalized normally ({meta.get('status', 'unknown')})")
     if not math.isfinite(audio_sec) or audio_sec < required_sec * MIN_CAPTURE_RATIO:
         raise Failure(f"actual audio {audio_sec:.1f}s; need at least {required_sec * MIN_CAPTURE_RATIO:.1f}s")
+    if require_manual:
+        dfx = meta.get("recording_end_v1") or {}
+        if dfx.get("stop_origin") not in ("app_button", "notification_button") or                 dfx.get("reason") != "user_stop" or dfx.get("audio_finalized") is not True:
+            raise Failure("a manual stop was not recorded as the reason for normal finalization")
 
 
 class Probe:
@@ -90,6 +94,8 @@ def poll_final(probe, session, expect_interrupted=False):
         try:
             meta = probe.meta(session)
             if meta.get("status") != "recording":
+                if expect_interrupted and (meta.get("recording_end_v1") or {}).get("stop_origin") in ("app_button", "notification_button"):
+                    raise Failure("unexpected manual-stop marker after forced process termination")
                 if expect_interrupted and (meta.get("status") != "interrupted" or
                         not meta.get("duration_is_lower_bound") or meta.get("duration_ms", 0) <= 0):
                     raise Failure("Killed session was not recovered as interrupted with a checkpoint")
@@ -152,8 +158,11 @@ def run(probe, args):
     input("现在解锁，确认仍是停止方块，手动停止后回车：")
     meta = poll_final(probe, session)
     audio_sec = probe.duration(session)
-    check_final(meta, audio_sec, age)
-    print(f"PASS: {age:.0f}s screen-off, native file grew, manual stop completed, actual M4A duration {audio_sec:.1f}s")
+    check_final(meta, audio_sec, age, require_manual=not args.legacy_baseline)
+    if args.legacy_baseline:
+        print(f"BASELINE ONLY: {age:.0f}s observed locked; audio track {audio_sec:.1f}s; no stop provenance verified")
+    else:
+        print(f"PASS: {age:.0f}s screen-off, native file grew, manual stop completed, actual M4A duration {audio_sec:.1f}s")
 
 
 def main():
@@ -161,6 +170,7 @@ def main():
     parser.add_argument("--serial", required=True, help="专用测试机的 ADB 序列号")
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--minutes", type=int, default=100, help="锁屏录制时长，至少 100 分钟；整夜用 480")
+    parser.add_argument("--legacy-baseline", action="store_true", help="仅测旧版录制长度，不算手动停止验收")
     parser.add_argument("--interruption", action="store_true", help="单独验证进程被强停后的恢复，不算长录制通过")
     args = parser.parse_args()
     if args.minutes < 100 and not args.interruption:

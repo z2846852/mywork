@@ -4,6 +4,96 @@ const assets=path.resolve(__dirname,"../app/src/main/assets");
 const sleepVisualization=fs.readFileSync(path.join(assets,"sleep_visualization.js"),"utf8");
 const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
+// Run the actual live-overview code with controlled bridge replies and time.
+{
+ const start=sleepJS.indexOf(' let activeNightId=');
+ const end=sleepJS.indexOf(' $("sleepOvernightAll").onclick',start);
+ assert.ok(start>=0&&end>start);
+ const source=sleepJS.slice(start,end);
+ function fixture(){
+  const nodes=new Map(),sent=[];
+  let now=1000;
+  const native={sleepLiveOverview(id,range,request){sent.push({id,range,request,sentAt:now});}};
+  const app=vm.runInNewContext(source+';({requestNight,selectNightRange,acceptNightFrame,applyNightStatus})',{
+   $(id){
+    if(!nodes.has(id))nodes.set(id,{classList:{contains:()=>true},setAttribute(){},getContext(){return null;}});
+    return nodes.get(id);
+   },bridge:()=>native,document:{hidden:false},sleepView:"browser",duration:String,
+   Date:{now:()=>now}
+  });
+  return {
+   sent,step(ms,poll=true){now+=ms;if(poll)app.requestNight();},refresh(){app.requestNight(true);},
+   start(id="night-a"){app.applyNightStatus({recording:true,active_id:id});},
+   stop(){app.applyNightStatus({recording:false});},
+   range(range){app.selectNightRange(range);},
+   response(req,count,extra={}){app.acceptNightFrame({...req,sample_count:count,...extra});},
+   label(){return nodes.get("sleepOvernightStatus")?.textContent;},
+   health(){return nodes.get("sleepOvernightHealth")?.textContent;}
+  };
+ }
+ {
+  const f=fixture();
+  f.start();
+  let applied=0;
+  for(let s=1;s<60;s++){
+   f.step(1000,s%2===0);
+   for(const req of f.sent.filter(r=>r.sentAt===1000+(s-7)*1000)){
+    f.response(req,100+req.request);
+    if(f.label()==="已录 "+(100+req.request))applied++;
+   }
+  }
+  assert.ok(applied>=8,"7s replies still advance the live graph despite 5s retries");
+ }
+ {
+  const f=fixture();
+  f.start(); f.step(6000);
+  assert.equal(f.sent.length,2,"retry can coexist with one slow request");
+  const [first,second]=f.sent;
+  f.response(second,202,{id:"wrong-session"});
+  assert.doesNotMatch(f.label(),/已录/);
+  f.response(second,202,{pcm_idle_ms:12000});
+  f.response(first,101,{pcm_idle_ms:0});
+  assert.equal(f.label(),"已录 202","out-of-order old reply must not replace the displayed frame");
+  assert.match(f.health(),/未写入新音频/,"discarded response must not clear an actual PCM-stall warning");
+ }
+ {
+  const f=fixture();
+  f.start();
+  f.range(-1);
+  f.range(-2);
+  for(let i=0;i<20;i++)f.refresh();
+  assert.equal(f.sent.length,2,"rapid range switches and forced refreshes have a global 2-slot cap");
+  f.response(f.sent[0],101);
+  assert.equal(f.sent.length,3,"obsolete replies release their slots for the current view");
+  assert.equal(f.sent[2].range,-2);
+  f.response(f.sent[1],102);
+  assert.doesNotMatch(f.label(),/已录/,"neither an old range nor the first visit to the current range may paint");
+  f.response(f.sent[2],103);
+  assert.equal(f.label(),"已录 103");
+ }
+ {
+  const f=fixture();
+  f.start();
+  f.stop();f.start("night-a");
+  f.response(f.sent[0],101);
+  assert.doesNotMatch(f.label(),/已录/,"stop/start retires old requests even with the same session ID");
+  f.response(f.sent[1],102);
+  assert.equal(f.label(),"已录 102");
+ }
+ {
+  const f=fixture();
+  f.start(); f.step(6000); f.step(4000);
+  assert.match(f.health(),/不能判断录音/,"a genuinely missing reply still triggers the stale diagnostic");
+  f.step(6000);
+  assert.equal(f.sent.length,3,"no-reply slots eventually expire and can retry");
+  f.response(f.sent[0],101);
+  assert.doesNotMatch(f.label(),/已录/,"expired callbacks cannot revive stale data");
+  f.response(f.sent[2],103);
+  assert.equal(f.label(),"已录 103");
+  assert.equal(f.health(),"","a good fresh reply clears the stale diagnostic");
+ }
+}
+
 // One timeline: complete overview, independently toggleable layers, touch seeking.
 {
  const paths=[],dots=[],bars=[],labels=[],nodes=new Map(),handlers=new Map();

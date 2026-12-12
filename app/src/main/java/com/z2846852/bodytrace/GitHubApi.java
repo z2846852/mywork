@@ -87,6 +87,58 @@ final class GitHubApi {
         }
     }
 
+    /** Match legacy meals as a multiset per day, never rewriting the stored records.
+     * Two identical meals on one side remain two; pulling the same file does not add two more. */
+    static JSONArray mergeDailyRows(String category, JSONArray local, JSONArray remote) throws Exception {
+        java.util.LinkedHashMap<String, JSONObject> rows = new java.util.LinkedHashMap<>();
+        for (int pass = 0; pass < 2; pass++) {
+            JSONArray items = pass == 0 ? local : remote;
+            if (items == null) continue;
+            java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject row = items.getJSONObject(i);
+                String id = row.isNull("id") ? "" : row.optString("id", "");
+                String key;
+                if (!id.isEmpty()) key = "id:" + id;
+                else if ("nutrition".equals(category)) {
+                    String content = canonicalMealValue(row);
+                    int occurrence = counts.merge(content, 1, Integer::sum);
+                    key = "meal:" + occurrence + ":" + content;
+                } else key = (pass == 0 ? "local:" : "remote:") + i;
+                rows.put(key, row); // Remote continues to win on matching UUID.
+            }
+        }
+        JSONArray result = new JSONArray();
+        for (JSONObject row : rows.values()) result.put(row);
+        return result;
+    }
+
+    // Object key order can change on GitHub round trips; array order is significant.
+    private static String canonicalMealValue(Object value) throws Exception {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.TreeSet<String> keys = new java.util.TreeSet<>();
+            java.util.Iterator<String> it = object.keys();
+            while (it.hasNext()) keys.add(it.next());
+            StringBuilder out = new StringBuilder("{");
+            for (String key : keys) {
+                if (out.length() > 1) out.append(',');
+                out.append(JSONObject.quote(key)).append(':').append(canonicalMealValue(object.get(key)));
+            }
+            return out.append('}').toString();
+        }
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            StringBuilder out = new StringBuilder("[");
+            for (int i = 0; i < array.length(); i++) {
+                if (i > 0) out.append(',');
+                out.append(canonicalMealValue(array.get(i)));
+            }
+            return out.append(']').toString();
+        }
+        return value instanceof String ? JSONObject.quote((String) value) : String.valueOf(value);
+    }
+
     /** List and retrieve daily JSON directly. No CSV or Actions required for charts. */
     JSONArray readDaily(String token) throws Exception {
         String listingJson;

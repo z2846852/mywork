@@ -53,9 +53,9 @@ assert.ok(sleep.includes('sleep_feedback_mic')&&sleep.includes('sleep_feedback_o
  "Live input and output streams must be separately handled");
 assert.ok(recorder.includes('ACTION_MONITOR_ON')&&recorder.includes('ACTION_MONITOR_OFF'),
  "Mic-only test lifecycle must exist");
-assert.ok(recorder.includes('if(writer==null&&recordRequested)writer=beginRecording()'),
+assert.ok(/if\(writer==null&&recordRequested\)\{\s*stage="encoder_open";\s*writer=beginRecording\(\);\s*onRecordingOpened\(\);/.test(recorder),
  "Mic-only capture must be upgradable to M4A without a second mic");
-assert.ok(/if\(writer!=null\)\{\s*writer\.write\(pcm,count\);\s*lastRecordedPcmElapsed=SystemClock\.elapsedRealtime\(\);\s*\}/.test(recorder),
+assert.ok(/if\(writer!=null\)\{\s*stage="encoder_write";\s*writer\.write\(pcm,count\);\s*lastRecordedPcmElapsed=SystemClock\.elapsedRealtime\(\);\s*writtenSamples\+=count;\s*\}/.test(recorder),
  "Mic-only mode must not create encoded audio");
 assert.ok(recorder.includes('envelope.add(pcm[i])')&&recorder.includes('SleepAudioAnalyzer.EnvelopeAccumulator'),
  "Mic waveform must come from actual PCM audio");
@@ -133,3 +133,13 @@ assert.ok(exp.includes('!trialId.equals(pending.optString("id"))')&&recorder.inc
 assert.ok(recorder.includes("trace.addEnvelope")&&recorder.includes("block.trace.score")&&recorder.includes("n%30==0"),"Record-relative numeric trace is checkpointed independently of feedback");
 assert.ok(recorder.includes('LiveSleepTrace.applyTo(session,cached)')&&sessions.includes('readLiveCheckpoint(context,id)'),"Persist and recover live traces without discarding partial scores");
 assert.ok(recorder.includes("while(running||!captureDone||!inferenceQueue.isEmpty())"),"Stop drains captured inference windows without feedback");
+
+assert.ok(main.includes(".setAction(SleepRecorderService.ACTION_STOP)")&&
+ recorder.includes(".setAction(ACTION_STOP_NOTIFICATION)")&&
+ recorder.includes("requestStop(SleepRecordingDfx.NONE,true)"),
+ "UI, notification and service destruction must not share a stop origin");
+assert.ok(recorder.includes("persistStopIntent(this,active,origin)")&&
+ recorder.indexOf("persistStopIntent(this,active,origin)")<recorder.indexOf("running=false;",recorder.indexOf("persistStopIntent(this,active,origin)")),
+ "Persist the explicit stop before stopping the capture");
+assert.ok(recorder.includes("finishContainer(started,muxer::stop,this::releaseResources)"),
+ "Muxer stop is a required part of successful finalization, not a best-effort cleanup");

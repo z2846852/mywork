@@ -202,10 +202,19 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     native.sleepFlipCancel=()=>calls.push("cancel");
     window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
      {id:"summary-fixture",status:"completed",duration_ms:7300000,started_ms:1735689600000,
-      snore_metrics:{valid_seconds:7200,snore_seconds:360},comparison_metrics:{valid_seconds:7100,snore_seconds:300}}
+      snore_metrics:{valid_seconds:7200,snore_seconds:360},comparison_metrics:{valid_seconds:7100,snore_seconds:300},
+      recording_end_v1:{v:1,stop_origin:"app_button",reason:"user_stop",pcm_ms:7299000,audio_finalized:true}}
     ],comparison_threshold:.6});
    });
    await expectVisibleText("#sleepNightQuickSnore",/06分00秒.*5.0%/);
+   await expectVisibleText("#sleepRecordingDfx",/页面主动停止.*正常结束/);
+   await page.evaluate(()=>{
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
+      {id:"summary-fixture",status:"interrupted",duration_ms:4770000,started_ms:1735689600000,
+       recording_end_v1:{v:1,stop_origin:"none",reason:"process_exit",pcm_ms:4770000,audio_finalized:false,android_exit_code:3}}
+    ]});
+   });
+   await expectVisibleText("#sleepRecordingDfx",/无主动停止记录.*进程退出.*内存回收.*未正常封装/);
    await page.locator("#sleepOpenTests").click();
    assert.equal(await page.locator("#sleepConsoleTest").isVisible(),true);
    assert.equal(await page.locator("#sleepSpeakerCanvas").isVisible(),true);

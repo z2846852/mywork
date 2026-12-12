@@ -1341,28 +1341,8 @@ public final class MainActivity extends Activity {
                     }
                 }
                 for (String category : new String[]{"workouts", "measurements", "nutrition", "workout_edits"}) {
-                    java.util.LinkedHashMap<String, JSONObject> byId = new java.util.LinkedHashMap<>();
-                    JSONArray oldItems = existing.optJSONArray(category);
-                    JSONArray newItems = incoming.optJSONArray(category);
-                    if (oldItems != null) {
-                        for (int n = 0; n < oldItems.length(); ++n) {
-                            JSONObject row = oldItems.getJSONObject(n);
-                            String id = row.optString("id", "");
-                            if (id.isEmpty()) id = "local:" + n;
-                            byId.put(id, row);
-                        }
-                    }
-                    if (newItems != null) {
-                        for (int n = 0; n < newItems.length(); ++n) {
-                            JSONObject row = newItems.getJSONObject(n);
-                            String id = row.optString("id", "");
-                            if (id.isEmpty()) id = "remote:" + n;
-                            byId.put(id, row);
-                        }
-                    }
-                    JSONArray combined = new JSONArray();
-                    for (JSONObject row : byId.values()) combined.put(row);
-                    existing.put(category, combined);
+                    existing.put(category, GitHubApi.mergeDailyRows(category,
+                            existing.optJSONArray(category), incoming.optJSONArray(category)));
                 }
             }
         }

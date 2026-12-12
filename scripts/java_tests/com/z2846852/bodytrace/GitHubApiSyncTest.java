@@ -112,7 +112,35 @@ public final class GitHubApiSyncTest {
         try{api.verifyPrivateSleepArchiveTarget("fixture");throw new AssertionError("Public repository must be rejected");}
         catch(SecurityException expected){}
     }
+    private static void legacyMealsTest() throws Exception {
+        JSONObject meal = new JSONObject().put("kcal", 500).put("detail",
+                new JSONArray().put(new JSONObject().put("Aa", 1).put("BB", 2)));
+        JSONObject reordered = new JSONObject().put("detail",
+                new JSONArray().put(new JSONObject().put("BB", 2).put("Aa", 1))).put("kcal", 500);
+        JSONArray single = new JSONArray().put(meal);
+        JSONArray merged = null;
+        for (int i = 0; i < 4; i++) {
+            merged = GitHubApi.mergeDailyRows("nutrition", merged, single);
+            check(merged.length() == 1, "legacy meal duplicated after pull");
+        }
+        JSONArray two = new JSONArray().put(reordered).put(reordered);
+        merged = GitHubApi.mergeDailyRows("nutrition", merged, two);
+        check(merged.length() == 2, "second identical meal lost or order-sensitive");
+        merged = GitHubApi.mergeDailyRows("nutrition", merged, single);
+        check(merged.length() == 2 && !merged.getJSONObject(0).has("id"), "local multiplicity or schema changed");
+        merged = GitHubApi.mergeDailyRows("nutrition", merged, new JSONArray().put(new JSONObject().put("kcal", 200)));
+        check(merged.length() == 3, "unrelated meal overwritten");
+        JSONArray local = new JSONArray().put(row(A)).put(row(B));
+        JSONArray remote = new JSONArray().put(row(A).put("reps", 9)).put(row(C));
+        for (String category : new String[]{"nutrition", "workouts", "measurements", "workout_edits"}) {
+            JSONArray rows = GitHubApi.mergeDailyRows(category, local, remote);
+            check(rows.length() == 3 && rows.getJSONObject(0).getInt("reps") == 9 &&
+                    rows.getJSONObject(1).getString("id").equals(B) && rows.getJSONObject(2).getString("id").equals(C),
+                    "UUID precedence/order changed: " + category);
+        }
+    }
     public static void main(String[] args)throws Exception{
+        legacyMealsTest();
         verifySleepArchiveTest();
         gitHistorySizeTest();
         Remote r=new Remote();GitHubApi api=new GitHubApi(r);r.conflict=true;

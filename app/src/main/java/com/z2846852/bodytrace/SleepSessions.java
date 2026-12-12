@@ -452,6 +452,67 @@ final class SleepSessions {
         if(!source.delete())throw new java.io.IOException("无法删除音频，本机文件保留");
         return bytes;
     }
+    private static final String STOP_PREFS="sleep_explicit_stop";
+    static boolean persistStopIntent(Context c,String id,String origin){
+        if(!SleepRecordingDfx.manual(origin))return false;
+        try{return c.getSharedPreferences(STOP_PREFS,Context.MODE_PRIVATE).edit()
+            .putString("session",id).putString("origin",origin).commit();}
+        catch(Exception e){return false;}
+    }
+    static void clearStopIntent(Context c,String id){
+        android.content.SharedPreferences p=c.getSharedPreferences(STOP_PREFS,Context.MODE_PRIVATE);
+        if(id.equals(p.getString("session","")))p.edit().clear().apply();
+    }
+
+    /** The process may have died without a service callback. Do not infer a tap or invent an OS cause. */
+    private static JSONObject recoverInterrupted(Context c,String id,JSONObject s)throws Exception {
+        if(!"recording".equals(s.optString("status"))||SleepRecorderService.isCurrentSession(id))return s;
+        long checkpoint=DurableJsonFiles.recoveredDuration(s.optLong("duration_ms",0),
+            s.optLong("checkpoint_duration_ms",0),s.optString("snore_windows_v1","").length());
+        try{
+            JSONObject live=readLiveCheckpoint(c,id);
+            if(live!=null){
+                checkpoint=Math.max(checkpoint,live.optLong("sample_count")*1000L);
+                s.put("live_analysis_v1",liveTraceInfo(live));
+            }
+        }catch(Exception ignored){}
+        s.put("status","interrupted").put("duration_ms",checkpoint).put("duration_is_lower_bound",true)
+            .put("error","录音异常中断；时长为已保存证据下限，音频可能未完成封装");
+        long start=s.optLong("started_ms",0);
+        if(checkpoint>0&&start>0)s.put("ended_ms",start+checkpoint);
+        JSONObject local=s.optJSONObject(SleepRecordingDfx.LOCAL);
+        if(local!=null){
+            android.content.SharedPreferences pref=c.getSharedPreferences(STOP_PREFS,Context.MODE_PRIVATE);
+            String origin=id.equals(pref.getString("session",""))
+                ?pref.getString("origin",SleepRecordingDfx.NONE):SleepRecordingDfx.NONE;
+            int pid=local.optInt("pid",0);
+            boolean differentProcess=pid>0&&pid!=android.os.Process.myPid();
+            JSONObject evidence=SleepRecordingDfx.end(origin,differentProcess?SleepRecordingDfx.PROCESS_EXIT:
+                SleepRecordingDfx.UNKNOWN,checkpoint,false);
+            if(differentProcess&&start>0&&android.os.Build.VERSION.SDK_INT>=30){
+                try{
+                    android.app.ActivityManager am=c.getSystemService(android.app.ActivityManager.class);
+                    android.app.ApplicationExitInfo match=null;
+                    for(android.app.ApplicationExitInfo info:am.getHistoricalProcessExitReasons(c.getPackageName(),pid,0)){
+                        if(info.getPid()==pid&&c.getPackageName().equals(info.getProcessName())
+                                &&info.getTimestamp()>=start+Math.max(0,checkpoint-60_000)
+                                &&(match==null||info.getTimestamp()<match.getTimestamp()))match=info;
+                    }
+                    if(match!=null){
+                        evidence.put("android_exit_code",match.getReason());
+                        local.put("android_exit_ms",match.getTimestamp());
+                    }
+                }catch(Exception unavailable){
+                    android.util.Log.d("SleepRecorder","No matching system exit evidence",unavailable);
+                }
+            }
+            s.put(SleepRecordingDfx.KEY,evidence);
+        }
+        write(c,s);
+        clearStopIntent(c,id);
+        return s;
+    }
+
     static synchronized java.util.List<String> experimentSyncIds(Context context)throws Exception{
         File[] files=DurableJsonFiles.list(sessionDir(context),"[0-9a-zA-Z_-]{6,80}\\.json");
         if(files==null)throw new IllegalStateException("无法读取本地睡眠目录");
@@ -461,10 +522,10 @@ final class SleepSessions {
             String id=file.getName().substring(0,file.getName().length()-5);
             if(SleepRecorderService.isCurrentSession(id)||(SleepAnalysisService.isRunning()&&id.equals(SleepAnalysisService.currentId())))continue;
             try{
-                JSONObject meta=loadMetadata(context,id);
+                JSONObject meta=recoverInterrupted(context,id,loadMetadata(context,id));
                 String status=meta.optString("status");
-                if(!"completed".equals(status)&&!"interrupted".equals(status)&&!"recording".equals(status))continue;
-                if(meta.optLong("started_ms")<=0||meta.optLong("duration_ms")<=0)continue;
+                if(!"completed".equals(status)&&!"interrupted".equals(status))continue;
+                if(meta.optLong("started_ms")<=0||(meta.optLong("duration_ms")<=0&&!meta.has(SleepRecordingDfx.KEY)))continue;
             }catch(Exception invalid){
                 // Let the per-session snapshot stage report the local error
                 // without preventing other valid sessions from being uploaded.
@@ -477,14 +538,16 @@ final class SleepSessions {
         verifyId(id);
         if(SleepRecorderService.isCurrentSession(id)||(SleepAnalysisService.isRunning()&&id.equals(SleepAnalysisService.currentId())))
             throw new IllegalStateException("请先完成录音及分析");
-        JSONObject meta=loadMetadata(context,id);
+        JSONObject meta=recoverInterrupted(context,id,loadMetadata(context,id));
         long started=meta.getLong("started_ms"),duration=meta.getLong("duration_ms");
-        if(started<=0||duration<=0)throw new IllegalStateException("录音时间不完整");
+        if(started<=0||(duration<=0&&!meta.has(SleepRecordingDfx.KEY)))throw new IllegalStateException("录音时间不完整");
         String date=java.time.Instant.ofEpochMilli(started).atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate().toString();
         JSONObject data=new JSONObject().put("schema_version",1).put("session_id",id)
             .put("date",date).put("timezone","Asia/Shanghai").put("started_ms",started)
             .put("duration_ms",duration).put("duration_is_lower_bound",meta.optBoolean("duration_is_lower_bound",false)).put("date_basis",meta.optString("date_basis","recorded_at"))
             .put("feedback_journal_version",meta.optInt("feedback_journal_version",0));
+        JSONObject diagnostics=SleepRecordingDfx.publicSummary(meta);
+        if(diagnostics!=null)data.put(SleepRecordingDfx.KEY,diagnostics);
         JSONObject original=offlineSnoreMetrics(context,id);
         data.put("snore_metrics",original==null?JSONObject.NULL:original);
         for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1","trigger_diagnostics_v1","feedback_report_v1"})
@@ -726,16 +789,7 @@ final class SleepSessions {
                 if (file.length() > 3_000_000) continue;
                 try {
                     String id=file.getName().replace(".json","");
-                    JSONObject s=loadMetadata(context,id);
-                    // Persist interrupted status and last committed evidence; never claim the M4A was finalized.
-                    if("recording".equals(s.optString("status"))&&!SleepRecorderService.isCurrentSession(id)){
-                        long checkpoint=DurableJsonFiles.recoveredDuration(s.optLong("duration_ms",0),s.optLong("checkpoint_duration_ms",0),s.optString("snore_windows_v1","").length());
-                        try{JSONObject live=readLiveCheckpoint(context,id);if(live!=null){checkpoint=Math.max(checkpoint,live.optLong("sample_count")*1000L);s.put("live_analysis_v1",liveTraceInfo(live));}}catch(Exception ignored){}
-                        s.put("status","interrupted").put("duration_ms",checkpoint).put("duration_is_lower_bound",true)
-                            .put("error","录音异常中断；时长为已保存证据下限，音频可能未完成封装");
-                        if(checkpoint>0&&s.optLong("started_ms",0)>0)s.put("ended_ms",s.optLong("started_ms")+checkpoint);
-                        write(context,s);
-                    }
+                    JSONObject s=recoverInterrupted(context,id,loadMetadata(context,id));
                     // Migrate old inline-array caches once, retaining the data.
                     if(s.has("levels_dbfs")&&s.has("peak_levels_dbfs")){
                         try{
@@ -771,6 +825,8 @@ final class SleepSessions {
                             "source","date_basis","original_name","duration_ms","duration_is_lower_bound","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1","live_analysis_v1","analysis_source"}) {
                         if (s.has(key)) summary.put(key, s.get(key));
                     }
+                    JSONObject diagnostics=SleepRecordingDfx.publicSummary(s);
+                    if(diagnostics!=null)summary.put(SleepRecordingDfx.KEY,diagnostics);
                     boolean external=isExternal(s);
                     summary.put("external_file",external);
                     File audio = external?null:audio(context,s.getString("id"));

@@ -461,6 +461,24 @@
   $("sleepNightHistory").textContent=sessions.slice(0,14).map(s=>{const n=nightMetrics(s);return time(s.started_ms)+" · "+nightMode(n)+" · "+nightRate(n)+" · "+nightValueText(nightValue(s,"snore_seconds"),"snore_seconds")+" · 干预 "+nightValueText(nightValue(s,"intervention_count"),"intervention_count")+" · 评分 "+(s.sleep_quality||"—");}).join("\n")||"暂无记录";
   renderNightHistory();
  }
+ function recordingDfxText(data){
+  if(!data||data.v!==1)return "";
+  const stops={app_button:"页面主动停止",notification_button:"通知栏主动停止",none:"无主动停止记录"};
+  const reasons={user_stop:"正常结束",duration_limit:"达到录音时长上限",service_destroyed:"录音服务被关闭",
+   process_exit:"录音进程退出",mic_start_failed:"麦克风启动失败",mic_read_failed:"麦克风读取失败",
+   encoder_start_failed:"编码器启动失败",encoder_write_failed:"音频写入失败",audio_finalize_failed:"音频封装失败",
+   empty_audio:"未生成有效音频",recording_error:"录音报错",unknown:"原因未确认"};
+  const codes={0:"Android 未知原因",1:"进程自行退出",2:"进程收到信号",3:"系统因内存回收",4:"应用崩溃",
+   5:"原生崩溃",6:"应用无响应",7:"进程初始化失败",8:"权限变化",9:"资源使用过量",
+   10:"系统记录为用户请求",11:"系统记录为用户停止",12:"进程依赖终止",13:"系统其他原因",
+   14:"系统冻结",15:"应用状态变化",16:"应用更新"};
+  const system=Number.isInteger(data.android_exit_code)?
+   (codes[data.android_exit_code]||"Android 退出码 "+data.android_exit_code):"";
+  return [stops[data.stop_origin]||"停止来源未知",reasons[data.reason]||reasons.unknown,system,
+   "已采集 "+duration((Number(data.pcm_ms)||0)/1000),
+   data.audio_finalized?"":"音频未正常封装",
+   data.battery_exempt===false?"仍受系统电池优化":""].filter(Boolean).join(" · ");
+ }
  function render(){
   $("sleepStatus").textContent=recording?
    "● 录音中":"未录音";
@@ -476,6 +494,11 @@
   $("sleepImport").textContent=importing?"…":"＋";
   $("sleepImport").title=importing?"读取音频信息…":"导入本机音频";
   const chosen=current();
+  const dfx=$("sleepRecordingDfx");
+  if(dfx){
+   dfx.textContent=recording?"":recordingDfxText(chosen?.recording_end_v1);
+   dfx.hidden=!dfx.textContent;
+  }
   const audioPruned=chosen?.audio_pruned===true;
   window.BodyTraceSleepVisual?.setAudioAvailable?.(!audioPruned&&!cleanupRunning);
   if($("sleepCleanOldAudio"))$("sleepCleanOldAudio").disabled=recording||busy||cleanupRunning;
@@ -1215,7 +1238,9 @@
  }
  // Read only the recorder's in-memory numeric trace. This never starts, stops,
  // replays or runs a second analysis of the current recording.
- let activeNightId="",nightRange=-2,nightFrame=null,nightSeq=0,nightPending=0,nightSentAt=0,nightLastResponseAt=0;
+ let activeNightId="",nightRange=-2,nightFrame=null,nightSeq=0,nightGeneration=0;
+ let nightAcceptedSeq=0,nightLastResponseAt=0;
+ const nightPending=new Map(),nightMaxPending=2,nightRetryMs=5000,nightExpireMs=15000;
  const nightPanel=$("sleepOvernight"),nightCanvas=$("sleepOvernightGraph");
  function nightVisible(){
   return !!activeNightId&&sleepView==="browser"&&!document.hidden&&
@@ -1224,9 +1249,18 @@
  function requestNight(force=false){
   if(!nightVisible()||!bridge()?.sleepLiveOverview)return;
   updateNightHealth();
-  if(!force&&nightPending&&Date.now()-nightSentAt<5000)return;
-  nightPending=++nightSeq;nightSentAt=Date.now();
-  bridge().sleepLiveOverview(activeNightId,nightRange,nightPending);
+  const now=Date.now();
+  for(const [seq,req] of nightPending){
+   if(now-req.sentAt>=nightExpireMs)nightPending.delete(seq);
+  }
+  if(nightPending.size>=nightMaxPending)return;
+  // Retry without discarding an older reply that can still advance this view.
+  if(!force&&[...nightPending.values()].some(req=>
+   req.generation===nightGeneration&&now-req.sentAt<nightRetryMs))return;
+  const seq=++nightSeq;
+  nightPending.set(seq,{generation:nightGeneration,id:activeNightId,sentAt:now});
+  try{bridge().sleepLiveOverview(activeNightId,nightRange,seq);}
+  catch(_){nightPending.delete(seq);}
  }
  function nightTime(frame,seconds){
   if(frame.started_ms>0)return new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",
@@ -1301,13 +1335,23 @@
  }
  function selectNightRange(range){
   if(nightRange===range)return;
-  nightRange=range;nightFrame=null;
+  nightRange=range;nightFrame=null;nightGeneration++;
   showNightFrame();requestNight(true);
  }
  function acceptNightFrame(evt){
-  if(evt.id!==activeNightId||evt.request!==nightPending)return;
-  nightPending=0;
-  nightLastResponseAt=Date.now();
+  const req=nightPending.get(evt.request);
+  if(!req||evt.id!==req.id)return;
+  nightPending.delete(evt.request);
+  const now=Date.now();
+  if(req.generation!==nightGeneration||evt.request<=nightAcceptedSeq||
+   now-req.sentAt>=nightExpireMs){
+   // A retired view can free the last slot while the current one is empty.
+   // Refresh it promptly rather than waiting for the next interval.
+   if(!nightFrame)requestNight();
+   return;
+  }
+  nightAcceptedSeq=evt.request;
+  nightLastResponseAt=now;
   nightFrame=typeof evt.sample_count==="number"?evt:null;
   if(nightVisible())showNightFrame();
  }
@@ -1315,7 +1359,7 @@
   const next=evt.recording?String(evt.active_id||""):"";
   nightPanel.hidden=!next||sleepView!=="browser";
   if(next===activeNightId){requestNight();return;}
-  activeNightId=next;nightRange=-2;nightFrame=null;nightPending=0;nightLastResponseAt=Date.now();
+  activeNightId=next;nightRange=-2;nightFrame=null;nightGeneration++;nightLastResponseAt=Date.now();
   if(next){showNightFrame();requestNight(true);}
  }
  $("sleepOvernightAll").onclick=()=>selectNightRange(-1);
@@ -1463,11 +1507,14 @@
    render();
   }else if(evt.type==="sleep_recording_finished"){
    // Recording file and metadata have been finalized on the service side.
-   if(evt.saved&&evt.id)pendingAutoAnalyzeId=evt.id;
+   if(evt.id){
+    if(evt.saved)pendingAutoAnalyzeId=evt.id;
+    else {selectedId=evt.id; analysis=null;}
+   }
    $("sleepRecordingResult").textContent=evt.saved?
     "✓ 已保存在 APP 本机存储 · "+((Number(evt.bytes)||0)/1048576).toFixed(2)+
       " MB · "+duration((Number(evt.duration_ms)||0)/1000):
-    "录音保存失败："+(evt.message||"请查看详情");
+    "录音未正常结束："+(evt.message||"请查看录音诊断");
    bridge()?.sleepStatus?.();
   }else if(evt.type==="sleep_exported"){
    $("sleepRecordingResult").textContent="✓ 已导出 M4A 至所选手机文件夹，APP 内原件保留";
