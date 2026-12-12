@@ -177,6 +177,7 @@ jobs:
           node --check app/src/main/assets/sleep.js
           node scripts/test_sleep_startup.js
           node scripts/test_sleep_recording.js
+          python3 scripts/test_sleep_device_verdict.py
           bash scripts/test_sleep_flip.sh
       - name: Validate phone activity sleep inference (all retained event dates)
         id: phone_sleep
