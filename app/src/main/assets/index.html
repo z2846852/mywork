@@ -483,13 +483,14 @@ body.overview-muscle-open{overflow:hidden}
    </details>
   </div>
   <section class="sleep-overnight" id="sleepOvernight" hidden aria-label="本晚实时声音图">
-   <header class="sleep-overnight-head"><strong>实时声音</strong><span>● 录音中</span></header>
+   <header class="sleep-overnight-head"><strong>实时声音</strong><span id="sleepOvernightBadge">● 录音中</span></header>
    <div class="sleep-overnight-actions" role="group" aria-label="实时图时间范围">
     <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="false">全图</button>
     <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="true">最近 1 分钟</button>
     <button type="button" class="secondary mini" id="sleepOvernightMark" disabled>标记鼾声</button>
    </div>
    <p class="sub" id="sleepOvernightStatus">等待读取声音数据…</p>
+   <p class="sub" id="sleepOvernightHealth" role="status" hidden></p>
    <p id="sleepOvernightLoudnessKey" class="sub">绿柱：实测短时响度 · 蓝线：录音时门槛（反馈开启时）</p>
    <canvas id="sleepOvernightGraph" width="720" height="250" role="img" aria-label="本晚实时声音和 AI 鼾声得分"></canvas>
    <div class="sleep-overnight-times"><span id="sleepOvernightFrom">—</span><span id="sleepOvernightTo">—</span></div>

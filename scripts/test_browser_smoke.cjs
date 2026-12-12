@@ -126,10 +126,11 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     window.__recordingMutations=0;
     native.sleepStart=native.sleepStop=()=>window.__recordingMutations++;
     native.sleepLiveOverview=(id,range,request)=>{
+     if(window.__dropSleepFrames)return;
      window.__sleepRange=range;
      const sample_count=8*3600,from_second=range===-1?0:range===-2?sample_count-60:range;
      window.bodyTraceReceive({type:"sleep_live_overview",id,request,sample_count,from_second,
-       to_second:range<0?sample_count:range+60,levels:[-65,-25,-54],peaks:[-58,-8,-49],scores:[null,.9,0]});
+       pcm_idle_ms:window.__pcmIdle??0,to_second:range<0?sample_count:range+60,levels:[-65,-25,-54],peaks:[-58,-8,-49],scores:[null,.9,0]});
     };
     window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"ongoing-smoke",sessions:[]});
    });
@@ -154,6 +155,23 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.evaluate(()=>window.__sleepRange),-2);
    assert.equal(await page.locator("#sleepOvernightTail").getAttribute("aria-pressed"),"true");
    assert.equal(await page.locator("#sleepOvernightDetail").isVisible(),false);
+   await page.evaluate(()=>{window.__pcmIdle=15000;});
+   await page.locator("#sleepOvernightAll").click();
+   assert.match(await page.locator("#sleepOvernightHealth").innerText(),/未写入新音频/);
+   assert.equal(await page.locator("#sleepOvernightBadge").innerText(),"录音停滞");
+   await page.evaluate(()=>{
+    window.__dropSleepFrames=true;
+    window.__realSleepNow=Date.now;
+    Date.now=()=>window.__realSleepNow()+15000;
+   });
+   await page.locator("#sleepOvernightTail").click();
+   assert.match(await page.locator("#sleepOvernightHealth").innerText(),/不能判断录音/);
+   await page.evaluate(()=>{
+    window.__dropSleepFrames=false;window.__pcmIdle=0;Date.now=window.__realSleepNow;
+   });
+   await page.locator("#sleepOvernightAll").click();
+   assert.equal(await page.locator("#sleepOvernightHealth").isVisible(),false);
+   assert.match(await page.locator("#sleepOvernightBadge").innerText(),/录音中/);
    await page.locator("#sleepFeedbackControls summary").first().click();
    assert.equal(await page.locator("#sleepFeedbackPanel").isVisible(),true);
    assert.equal(await page.locator("#sleepMicStart").isVisible(),false);

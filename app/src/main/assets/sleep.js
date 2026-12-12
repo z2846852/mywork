@@ -1215,7 +1215,7 @@
  }
  // Read only the recorder's in-memory numeric trace. This never starts, stops,
  // replays or runs a second analysis of the current recording.
- let activeNightId="",nightRange=-2,nightFrame=null,nightSeq=0,nightPending=0,nightSentAt=0;
+ let activeNightId="",nightRange=-2,nightFrame=null,nightSeq=0,nightPending=0,nightSentAt=0,nightLastResponseAt=0;
  const nightPanel=$("sleepOvernight"),nightCanvas=$("sleepOvernightGraph");
  function nightVisible(){
   return !!activeNightId&&sleepView==="browser"&&!document.hidden&&
@@ -1223,6 +1223,7 @@
  }
  function requestNight(force=false){
   if(!nightVisible()||!bridge()?.sleepLiveOverview)return;
+  updateNightHealth();
   if(!force&&nightPending&&Date.now()-nightSentAt<5000)return;
   nightPending=++nightSeq;nightSentAt=Date.now();
   bridge().sleepLiveOverview(activeNightId,nightRange,nightPending);
@@ -1270,6 +1271,16 @@
   }
   ctx.stroke();
  }
+ function updateNightHealth(){
+  const staleReply=nightLastResponseAt>0&&Date.now()-nightLastResponseAt>=10000;
+  const stalledPcm=Number.isFinite(nightFrame?.pcm_idle_ms)&&nightFrame.pcm_idle_ms>=10000;
+  const health=$("sleepOvernightHealth");
+  health.textContent=staleReply?"实时图暂未更新，不能判断录音是否仍在继续":
+    stalledPcm?"录音已至少 10 秒未写入新音频":"";
+  health.hidden=!health.textContent;
+  $("sleepOvernightBadge").textContent=health.hidden?"● 录音中":
+    staleReply?"状态待确认":"录音停滞";
+ }
  function showNightFrame(){
   const f=nightFrame;
   $("sleepOvernightAll").setAttribute("aria-pressed",String(nightRange===-1));
@@ -1285,6 +1296,7 @@
    "绿柱：实测短时响度 · 暂无实际门槛（反馈关闭或该秒无有效判定）";
   $("sleepOvernightFrom").textContent=f?.sample_count?nightTime(f,f.from_second):"—";
   $("sleepOvernightTo").textContent=f?.sample_count?nightTime(f,f.to_second):"—";
+  updateNightHealth();
   drawNight();
  }
  function selectNightRange(range){
@@ -1295,6 +1307,7 @@
  function acceptNightFrame(evt){
   if(evt.id!==activeNightId||evt.request!==nightPending)return;
   nightPending=0;
+  nightLastResponseAt=Date.now();
   nightFrame=typeof evt.sample_count==="number"?evt:null;
   if(nightVisible())showNightFrame();
  }
@@ -1302,7 +1315,7 @@
   const next=evt.recording?String(evt.active_id||""):"";
   nightPanel.hidden=!next||sleepView!=="browser";
   if(next===activeNightId){requestNight();return;}
-  activeNightId=next;nightRange=-2;nightFrame=null;nightPending=0;
+  activeNightId=next;nightRange=-2;nightFrame=null;nightPending=0;nightLastResponseAt=Date.now();
   if(next){showNightFrame();requestNight(true);}
  }
  $("sleepOvernightAll").onclick=()=>selectNightRange(-1);

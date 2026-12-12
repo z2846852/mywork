@@ -55,7 +55,7 @@ assert.ok(recorder.includes('ACTION_MONITOR_ON')&&recorder.includes('ACTION_MONI
  "Mic-only test lifecycle must exist");
 assert.ok(recorder.includes('if(writer==null&&recordRequested)writer=beginRecording()'),
  "Mic-only capture must be upgradable to M4A without a second mic");
-assert.ok(recorder.includes('if(writer!=null)writer.write(pcm,count)'),
+assert.ok(/if\(writer!=null\)\{\s*writer\.write\(pcm,count\);\s*lastRecordedPcmElapsed=SystemClock\.elapsedRealtime\(\);\s*\}/.test(recorder),
  "Mic-only mode must not create encoded audio");
 assert.ok(recorder.includes('envelope.add(pcm[i])')&&recorder.includes('SleepAudioAnalyzer.EnvelopeAccumulator'),
  "Mic waveform must come from actual PCM audio");

@@ -80,6 +80,7 @@ public final class SleepRecorderService extends Service {
     private static long recordingOriginElapsed;
     private static long recordingBaseSamples;
     private static volatile long capturedSamples;
+    private static volatile long lastRecordedPcmElapsed;
     private static int recordingCueCount,recordingSoundCount,recordingVibrationCount;
     private static volatile String journalError="";
     private static volatile boolean recordingJournalIncomplete;
@@ -297,7 +298,9 @@ public final class SleepRecorderService extends Service {
     static JSONObject liveOverview(String session,int range)throws Exception{
         LiveSleepTrace trace=activeUiTrace;
         return trace!=null&&session.equals(currentId)&&session.equals(trace.id)
-            ?trace.overview(range):new JSONObject().put("id",session);
+            ?trace.overview(range).put("pcm_idle_ms",Math.max(0,
+                SystemClock.elapsedRealtime()-lastRecordedPcmElapsed))
+            :new JSONObject().put("id",session);
     }
 
     static JSONObject feedbackStatus(android.content.Context c) throws Exception {
@@ -423,6 +426,7 @@ public final class SleepRecorderService extends Service {
         AacWriter writer=new AacWriter(SleepSessions.audio(this,id));
         synchronized(SleepRecorderService.class){
             recordingOriginElapsed=SystemClock.elapsedRealtime();recordingBaseSamples=capturedSamples;
+            lastRecordedPcmElapsed=recordingOriginElapsed;
             recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";recordingJournalIncomplete=false;
             snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
@@ -490,7 +494,10 @@ public final class SleepRecorderService extends Service {
                     });
                     windowPos=0;windowMuted=false;windowSecond=(capturedSamples+SAMPLE_RATE-1)/SAMPLE_RATE;traceSecond=0;
                 }
-                if(writer!=null)writer.write(pcm,count);
+                if(writer!=null){
+                    writer.write(pcm,count);
+                    lastRecordedPcmElapsed=SystemClock.elapsedRealtime();
+                }
                 capturedSamples+=count;
                 // Same statistics as offline analysis, with indexed whole-second model windows.
                 boolean muted=SnoreFeedbackController.suppressMicrophone();
@@ -513,7 +520,7 @@ public final class SleepRecorderService extends Service {
                 writer.finish();writer=null;valid=true;
             }
         }catch(Exception e){
-            problem="麦克风采集失败："+e.getClass().getSimpleName()+" "+e.getMessage();
+            problem="录音中断："+e.getClass().getSimpleName()+" "+e.getMessage();
             sendError(problem);
         }finally{
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
@@ -904,7 +911,10 @@ public final class SleepRecorderService extends Service {
 
         void write(short[] pcm,int count) {
             int consumed=0;
+            long deadline=SystemClock.elapsedRealtime()+5000;
             while(consumed<count){
+                if(SystemClock.elapsedRealtime()>=deadline)
+                    throw new IllegalStateException("AAC输入缓冲等待超时");
                 int slot=encoder.dequeueInputBuffer(10000);
                 if(slot<0){drain(false);continue;}
                 ByteBuffer buffer=encoder.getInputBuffer(slot);

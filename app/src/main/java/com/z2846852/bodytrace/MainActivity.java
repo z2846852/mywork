@@ -3199,11 +3199,11 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void sleepLiveOverview(String session,int range,int request){
-            worker.execute(()->{
-                try{reply(SleepRecorderService.liveOverview(session,range)
-                    .put("type","sleep_live_overview").put("request",request));}
-                catch(Exception ignored){}
-            });
+            // A bounded in-memory read on the WebView bridge thread. Never queue
+            // behind network or file work on the Activity's general worker.
+            try{reply(SleepRecorderService.liveOverview(session,range)
+                .put("type","sleep_live_overview").put("request",request));}
+            catch(Exception ignored){}
         }
 
         @JavascriptInterface public void sleepStatus(){
