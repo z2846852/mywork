@@ -188,6 +188,42 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
    assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
   });
+  await run("sleep-live-versus-history",async()=>{
+   await page.evaluate(()=>{
+    window.__dropSleepFrames=false;
+    window.__pcmIdle=0;
+    window.__historySession={id:"old-night-ui",status:"completed",duration_ms:5616000,started_ms:1735689600000};
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[window.__historySession]});
+    window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"current-night-ui",
+      sessions:[{id:"current-night-ui",status:"recording"},window.__historySession]});
+   });
+   const live=page.locator("#sleepOvernight"), history=page.locator("#sleepAnalysisArea");
+   const select=page.locator("#sleepSessionSelect");
+   assert.equal(await live.isVisible(),true);
+   assert.equal(await history.isVisible(),false);
+   assert.equal(await page.locator("#sleepSelectedFile").isVisible(),false);
+   assert.equal(await select.inputValue(),"@live");
+   assert.equal(await select.locator('option[value="current-night-ui"]').count(),0);
+   assert.match(await page.locator("#sleepOvernightCandidateKey").innerText(),/疑似鼾声/);
+   const candidatePixels=await page.locator("#sleepOvernightGraph").evaluate(canvas=>{
+    const context=canvas.getContext("2d");
+    return [154,380,606].map(x=>Array.from(context.getImageData(x,270,1,1).data).slice(0,3).join(","));
+   });
+   assert.deepEqual(candidatePixels,["0,0,0","242,147,169","0,0,0"],"only the scored positive bin is shown");
+   await page.locator("#sleepTimelineHistory").click();
+   assert.equal(await live.isVisible(),false);
+   assert.equal(await history.isVisible(),true);
+   assert.equal(await select.inputValue(),"old-night-ui");
+   await select.selectOption("@live");
+   assert.equal(await live.isVisible(),true);
+   assert.equal(await history.isVisible(),false);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
+    {id:"current-night-ui",status:"completed",duration_ms:28800000,started_ms:1735776000000},
+    window.__historySession]}));
+   assert.equal(await live.isVisible(),false);
+   assert.equal(await page.locator("#sleepTimelineMode").isVisible(),false);
+   assert.equal(await select.inputValue(),"current-night-ui");
+  });
   async function expectVisibleText(selector,pattern){
    await page.locator(selector).waitFor({state:"visible"});
    assert.match(await page.locator(selector).innerText(),pattern);

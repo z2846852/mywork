@@ -259,15 +259,16 @@
    analysis=null;
   }
   selectedId=id;
+  if(activeNightId){showNightHistory=id!==activeNightId;syncTimelinePanels();}
   eventLimit=80;feedbackEventLimit=40;
   render();
   // A local recording is never decoded just because it was opened.
   // Imported audio cannot have a live trace, so keep import analysis.
   const target=current();
-  if(!target||recording||
+  if(!target||id===activeNightId||
     !(target.status==="completed"||target.status==="interrupted"))return;
   if(hasCache(target))readCachedIfAvailable(id);
-  else if(isImported(target)&&!autoAnalysisAttemptedIds.has(id)){
+  else if(!recording&&isImported(target)&&!autoAnalysisAttemptedIds.has(id)){
    autoAnalysisAttemptedIds.add(id);
    analyze();
   }
@@ -526,9 +527,14 @@
   $("sleepAnalyzeHint").hidden=!chosen||busy||!!loadingCachedId||!$("sleepAnalyzeHint").textContent;
   const select=$("sleepSessionSelect");
   select.replaceChildren();
+  if(activeNightId){
+   const live=document.createElement("option");
+   live.value=LIVE_TIMELINE_VALUE;live.textContent="● 当前录音（实时）";select.append(live);
+  }
   const empty=document.createElement("option");empty.value="";empty.textContent="选择录音";
   select.append(empty);
   for(const session of sessions){
+   if(session.id===activeNightId)continue;
    const opt=document.createElement("option");opt.value=session.id;
    const prefix=session.original_name||(
     session.date_basis==="imported_at"?"导入音频":time(session.started_ms));
@@ -536,7 +542,7 @@
     " · "+duration(Number(session.duration_ms||0)/1000);
    select.append(opt);
   }
-  select.value=chosen?.id||"";
+  select.value=activeNightId&&!showNightHistory?LIVE_TIMELINE_VALUE:chosen?.id||"";
   const chosenBytes=Number(chosen?.bytes)||0;
   const chosenDuration=Number(chosen?.duration_ms)||(
    chosen?.ended_ms&&chosen?.started_ms?
@@ -969,7 +975,9 @@
  $("sleepThresholdUp").onclick=()=>setThreshold(Number($("sleepThreshold").value)+.1);
  $("sleepThresholdReset").onclick=restoreBaseline;
  $("sleepSessionSelect").addEventListener("change",()=>{
-  if($("sleepSessionSelect").value)selectSession($("sleepSessionSelect").value);
+  const id=$("sleepSessionSelect").value;
+  if(id===LIVE_TIMELINE_VALUE)setTimelineMode(false);
+  else if(id)selectSession(id);
  });
  $("sleepImport").onclick=()=>{
   if(recording||busy||importing){toast("请先完成当前录音或分析",true);return;}
@@ -1239,11 +1247,12 @@
  // Read only the recorder's in-memory numeric trace. This never starts, stops,
  // replays or runs a second analysis of the current recording.
  let activeNightId="",nightRange=-2,nightFrame=null,nightSeq=0,nightGeneration=0;
- let nightAcceptedSeq=0,nightLastResponseAt=0;
+ let nightAcceptedSeq=0,nightLastResponseAt=0,showNightHistory=false;
+ const LIVE_TIMELINE_VALUE="@live";
  const nightPending=new Map(),nightMaxPending=2,nightRetryMs=5000,nightExpireMs=15000;
  const nightPanel=$("sleepOvernight"),nightCanvas=$("sleepOvernightGraph");
  function nightVisible(){
-  return !!activeNightId&&sleepView==="browser"&&!document.hidden&&
+  return !!activeNightId&&!showNightHistory&&sleepView==="browser"&&!document.hidden&&
    $("page-sleep").classList.contains("active");
  }
  function requestNight(force=false){
@@ -1274,8 +1283,9 @@
   ctx.clearRect(0,0,w,h);
   ctx.fillStyle="#a9cbbf";ctx.font="20px sans-serif";
   ctx.fillText("声音 dBFS",10,22);ctx.fillText("AI 得分",10,184);
+  ctx.fillText("疑似鼾声",10,261);
   ctx.strokeStyle="#294743";ctx.lineWidth=1;
-  for(const y of [34,67,100,133,155,194,236]){
+  for(const y of [34,67,100,133,155,194,236,279]){
    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
   }
   if(!f?.levels?.length)return;
@@ -1291,6 +1301,9 @@
    if(Number.isFinite(score)){
     const v=Math.max(0,Math.min(1,score)),bh=Math.max(2,42*v);
     ctx.fillStyle="#c3a5f0";ctx.fillRect(x-dx*.25,236-bh,Math.max(1,dx*.5),bh);
+    if(score>=AI_DEFAULT_SCORE){
+     ctx.fillStyle="#f293a9";ctx.fillRect(x-dx*.42,266,Math.max(1,dx*.84),11);
+    }
    }
   }
   ctx.fillStyle="#a9cbbf";ctx.font="15px sans-serif";
@@ -1330,6 +1343,7 @@
    "绿柱：实测短时响度 · 暂无实际门槛（反馈关闭或该秒无有效判定）";
   $("sleepOvernightFrom").textContent=f?.sample_count?nightTime(f,f.from_second):"—";
   $("sleepOvernightTo").textContent=f?.sample_count?nightTime(f,f.to_second):"—";
+  $("sleepOvernightCandidateKey").hidden=!f?.scores?.some(Number.isFinite);
   updateNightHealth();
   drawNight();
  }
@@ -1355,13 +1369,37 @@
   nightFrame=typeof evt.sample_count==="number"?evt:null;
   if(nightVisible())showNightFrame();
  }
+ function syncTimelinePanels(){
+  const metrics=sleepView!=="browser",active=!!activeNightId;
+  const live=active&&!showNightHistory;
+  nightPanel.hidden=metrics||!live;
+  $("sleepTimelineMode").hidden=metrics||!active;
+  $("sleepTimelineLive").setAttribute("aria-pressed",String(live));
+  $("sleepTimelineHistory").setAttribute("aria-pressed",String(active&&!live));
+  $("sleepAnalysisArea").hidden=metrics||live;
+  $("sleepSelected").hidden=!metrics&&live;
+  $("sleepSelectedFile").hidden=!metrics&&live;
+ }
+ function setTimelineMode(history){
+  showNightHistory=history;
+  syncTimelinePanels();
+  $("sleepSessionSelect").value=!history&&activeNightId?LIVE_TIMELINE_VALUE:selectedId;
+  if(history&&selectedId)readCachedIfAvailable(selectedId);
+  if(!history){
+   nightLastResponseAt=Date.now();
+   requestNight(true);
+  }
+ }
  function applyNightStatus(evt){
   const next=evt.recording?String(evt.active_id||""):"";
-  nightPanel.hidden=!next||sleepView!=="browser";
-  if(next===activeNightId){requestNight();return;}
-  activeNightId=next;nightRange=-2;nightFrame=null;nightGeneration++;nightLastResponseAt=Date.now();
+  if(next===activeNightId){syncTimelinePanels();requestNight();return;}
+  activeNightId=next;showNightHistory=false;nightRange=-2;nightFrame=null;
+  nightGeneration++;nightLastResponseAt=Date.now();
+  syncTimelinePanels();
   if(next){showNightFrame();requestNight(true);}
  }
+ $("sleepTimelineLive").onclick=()=>setTimelineMode(false);
+ $("sleepTimelineHistory").onclick=()=>setTimelineMode(true);
  $("sleepOvernightAll").onclick=()=>selectNightRange(-1);
  $("sleepOvernightTail").onclick=()=>selectNightRange(-2);
  $("sleepOvernightPrev").onclick=()=>selectNightRange(Math.max(0,nightRange-60));
@@ -1397,6 +1435,7 @@
   if(evt.type==="vivo_sleep"){renderVivoSleep(evt);return;}
   if(evt.type==="sleep_live_overview"){acceptNightFrame(evt);return;}
   if(evt.type==="sleep_status"){
+   const previousActive=activeNightId,wasLive=previousActive&&!showNightHistory;
    applyNightStatus(evt);
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    recording=!!evt.recording;
@@ -1431,7 +1470,11 @@
     selectedId=pendingAutoAnalyzeId;
     analysis=null;
    }
-   if(!sessions.some(x=>x.id===selectedId)){
+   if(wasLive&&!recording&&sessions.some(x=>x.id===previousActive&&x.status!=="recording")){
+    selectedId=previousActive;
+    if(analysis?.id!==selectedId)analysis=null;
+   }
+   if(!sessions.some(x=>x.id===selectedId&&x.id!==activeNightId)){
     selectedId=sessions.find(x=>x.status==="completed"||x.status==="interrupted")?.id||"";
     analysis=null;
    }
@@ -1440,7 +1483,7 @@
     const id=pendingAutoAnalyzeId;
     pendingAutoAnalyzeId="";
     selectSession(id);
-   }else if(!busy&&!analysis&&selectedId)readCachedIfAvailable(selectedId);
+   }else if(!busy&&!analysis&&selectedId&&(!activeNightId||showNightHistory))readCachedIfAvailable(selectedId);
   }else if(evt.type==="sleep_analysis"){
    busy=false;analysisStarting=false;loadingCachedId="";
    completedAnalysisId=evt.id||selectedId;
@@ -1794,10 +1837,9 @@
    const metrics=page==="metrics";
    sleepView=page;
    $("sleepBrowserPanel").classList.toggle("sleep-metrics-active",metrics);
-   $("sleepAnalysisArea").hidden=metrics;
    $("sleepDeviceReports").hidden=metrics;
    $("sleepFeedbackControls").hidden=metrics;
-   nightPanel.hidden=metrics||!activeNightId;
+   syncTimelinePanels();
    for(const [id,pressed] of [["sleepBrowserTab",!metrics],["sleepMetricsTab",metrics]]){
     $(id).classList.toggle("active",pressed);
     $(id).setAttribute("aria-pressed",String(pressed));
