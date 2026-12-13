@@ -271,23 +271,29 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   handlers.get("pointerdown")(e);handlers.get("pointerup")(e);};
  playback({playing:true});
  tapWave(95);
- const runningSeek=window.BodyTraceSleepVisual.state().cursor;
- assert.notEqual(runningSeek,3600);
- assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,runningSeek);
- assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[runningSeek,7200]],"Clicking while playing seeks the native queue");
+ const runningPick=window.BodyTraceSleepVisual.state().cursor;
+ assert.notEqual(runningPick,3600);
+ assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,-1);
+ assert.deepEqual(calls.at(-1),["stop"],"Picking a point must only stop the old queue");
+ playback({playing:true}); // Old native callback must not retake the transport.
+ assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,-1);
+ assert.match(doc.getElementById("sleepPlayTop").textContent,/从 .* 播放/);
+ doc.getElementById("sleepPlayTop").onclick();
+ assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[runningPick,7200]]);
  playback({playing:false,paused:true});
  tapWave(215);
- const pausedSeek=window.BodyTraceSleepVisual.state().cursor;
- assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,pausedSeek);
- assert.deepEqual(calls.at(-1),["stop"],"Paused seeking never starts audio");
+ const pausedPick=window.BodyTraceSleepVisual.state().cursor;
+ assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,-1);
+ assert.deepEqual(calls.at(-1),["stop"],"Paused selection never starts audio");
  doc.getElementById("sleepPlayTop").onclick();
- assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[pausedSeek,7200]]);
+ assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[pausedPick,7200]]);
  playback({playing:false,paused:false});
+ const beforeIdleTap=calls.length;
  tapWave(290);
- assert.equal(window.BodyTraceSleepVisual.state().playheadSeconds,window.BodyTraceSleepVisual.state().cursor);
+ assert.equal(calls.length,beforeIdleTap,"Idle selection is silent");
+ doc.getElementById("sleepPlayTop").onclick();
 
-
- // Native playback is only sought once on release, while the preview cursor follows touch.
+ // Long press and touch drag preview time without issuing playback commands.
  playback({playing:true});
  const touch=(event,x,y)=>handlers.get(event)({changedTouches:[{identifier:3,clientX:x,clientY:y}],cancelable:true,preventDefault(){}});
  const originalCursor=window.BodyTraceSleepVisual.state().cursor;
@@ -296,21 +302,24 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(timers.size,1);for(const [id,cb] of [...timers]){timers.delete(id);cb();}
  const held=window.BodyTraceSleepVisual.state().cursor;
  assert.notEqual(held,originalCursor,"Long press moves the visible cursor before release");
- touch("touchmove",220,217);
+ touch("touchmove",220,217);render();
  const dragged=window.BodyTraceSleepVisual.state().cursor;
  assert.ok(dragged>held,"Horizontal scrub follows the finger before release");
- assert.equal(calls.length,beforeDrag,"Dragging must not restart native audio repeatedly");
+ assert.ok(labels.some(l=>l.label===window.BodyTraceSleepVisual.formatTime(dragged,"density-click")),
+  "Exact time is rendered on the canvas before release");
+ assert.equal(calls.length,beforeDrag,"Dragging must not call the native transport");
  touch("touchend",220,217);
- assert.equal(calls.length,beforeDrag+1);
- assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[dragged,7200]]);
+ assert.deepEqual(calls.slice(beforeDrag),[["stop"]],"Touch release never starts the selected audio");
  touch("touchstart",115,215);touch("touchmove",145,215);
  assert.notEqual(window.BodyTraceSleepVisual.state().cursor,dragged);
  touch("touchcancel",145,215);
  assert.equal(window.BodyTraceSleepVisual.state().cursor,dragged);
- assert.equal(calls.length,beforeDrag+1,"Cancelled gestures never seek");
+ assert.equal(calls.length,beforeDrag+1,"Cancelled gestures leave the transport untouched");
  touch("touchstart",110,215);touch("touchmove",115,250);touch("touchend",115,250);
  assert.equal(window.BodyTraceSleepVisual.state().cursor,dragged,"Vertical page scroll does not change playback position");
  assert.equal(calls.length,beforeDrag+1);
+ doc.getElementById("sleepPlayTop").onclick();
+ assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[dragged,7200]]);
 
  window.BodyTraceSleepVisual.setRecording(true);
  assert.equal(doc.getElementById("sleepPlayTop").disabled,true);

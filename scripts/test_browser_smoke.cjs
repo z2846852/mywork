@@ -344,17 +344,45 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.match(await bottom.innerText(),/播放/);
    const chart=page.locator("#sleepWaveCanvas");
    await emit({playing:true});
-   await chart.click({position:{x:120,y:133}});
-   const playingSeek=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
-   assert.equal(playingSeek.playheadSeconds,playingSeek.cursor);
-   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["play","transport-fixture",[[playingSeek.cursor,120]]]);
+   await chart.scrollIntoViewIfNeeded();
+   const box=await chart.boundingBox(),px=box.x+120,py=box.y+133;
+   const beforeDrag=await page.evaluate(()=>window.__transportCalls.length);
+   await page.mouse.move(px,py);await page.mouse.down();
+   await page.mouse.move(px+40,py,{steps:4});
+   const first=await page.evaluate(()=>({cursor:window.BodyTraceSleepVisual.state().cursor,
+    label:document.querySelector("#sleepWaveSelection").textContent}));
+   await page.mouse.move(px+85,py,{steps:4});
+   const dragging=await page.evaluate(()=>({cursor:window.BodyTraceSleepVisual.state().cursor,
+    label:document.querySelector("#sleepWaveSelection").textContent}));
+   assert.ok(dragging.cursor>first.cursor);
+   assert.notEqual(dragging.label,first.label);
+   assert.match(dragging.label,/\d{2}:\d{2}:\d{2}/);
+   assert.equal(await page.evaluate(()=>window.__transportCalls.length),beforeDrag,
+    "Dragging must not seek, restart, pause or stop native audio");
+   await page.mouse.up();
+   const picked=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   assert.equal(picked.cursor,dragging.cursor);
+   assert.equal(picked.selectionPending,true);
+   assert.deepEqual(await page.evaluate(n=>window.__transportCalls.slice(n),beforeDrag),[["stop"]]);
+   await emit({playing:true,position_ms:34567}); // Older native update still in flight.
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().playheadSeconds),-1);
+   assert.match(await top.innerText(),/从 .* 播放/);
+   await top.click();
+   assert.deepEqual(await page.evaluate(n=>window.__transportCalls.slice(n),beforeDrag),
+    [["stop"],["play","transport-fixture",[[picked.cursor,120]]]]);
    await emit({playing:false,paused:true});
+   const beforeTap=await page.evaluate(()=>window.__transportCalls.length);
    await chart.click({position:{x:230,y:133}});
-   const pausedSeek=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
-   assert.equal(pausedSeek.playheadSeconds,pausedSeek.cursor);
-   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["stop"]);
+   const pausedPick=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   assert.equal(pausedPick.selectionPending,true);
+   assert.deepEqual(await page.evaluate(n=>window.__transportCalls.slice(n),beforeTap),[["stop"]]);
    await bottom.click();
-   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["play","transport-fixture",[[pausedSeek.cursor,120]]]);
+   assert.deepEqual(await page.evaluate(()=>window.__transportCalls.at(-1)),["play","transport-fixture",[[pausedPick.cursor,120]]]);
+   await emit({playing:false,paused:false});
+   const idleCalls=await page.evaluate(()=>window.__transportCalls.length);
+   await chart.click({position:{x:120,y:133}});
+   assert.equal(await page.evaluate(()=>window.__transportCalls.length),idleCalls);
+   assert.match(await top.innerText(),/从 .* 播放/);
   });
   await run("sleep-overview-opens-real-cue",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();

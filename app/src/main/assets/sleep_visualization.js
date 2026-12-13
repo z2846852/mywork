@@ -69,22 +69,23 @@
  const timeModeById=new Map();
  let timeAxisMode="relative";
  let playheadSeconds=-1,playheadActive=false,followPlayback=true;
- let playbackMode="idle",captureActive=false,audioAvailable=true;
+ let playbackMode="idle",captureActive=false,audioAvailable=true,selectionPending=false;
  function renderTransport(){
   const action=playbackMode==="paused"?"继续":playbackMode==="idle"?"播放":"暂停";
   for(const id of ["sleepPlayTop","sleepPlaySelection"]){
    const btn=$(id);if(!btn)continue;
    btn.disabled=!result||!total()||captureActive||!audioAvailable;
-   btn.textContent=(action==="暂停"?"Ⅱ":"▶")+" "+action;
-   btn.setAttribute("aria-label",action+"录音回听");
+   const label=selectionPending&&cursor>=0?"从 "+stamp(cursor)+" 播放":action;
+   btn.textContent=(action==="暂停"&&!selectionPending?"Ⅱ":"▶")+" "+label;
+   btn.setAttribute("aria-label",label+"录音回听");
   }
  }
  function resetTransport(){
-  playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
+  selectionPending=false;playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
  }
  function togglePlayback(){
   if(!result||captureActive||!audioAvailable)return;
-  if(playbackMode==="idle"){playFromCursor();return;}
+  if(selectionPending||playbackMode==="idle"){playFromCursor();return;}
   const native=window.BodyTraceNative;
   if(native?.sleepTogglePlaybackPause)native.sleepTogglePlaybackPause(result.id);
   else if(playbackMode!=="paused")native?.sleepStopPlayback?.();
@@ -668,7 +669,7 @@
   }
   // Playback playhead has its own vivid red vertical cursor. Never move
   // the manual selection cursor to simulate time; native MediaPlayer owns it.
-  if(playheadSeconds>=windowStart&&playheadSeconds<=windowStart+windowSpan){
+  if(!scrubOrigin&&playheadSeconds>=windowStart&&playheadSeconds<=windowStart+windowSpan){
    const x=xAt(playheadSeconds);
    ctx.save();ctx.globalAlpha=playheadActive?1:.70;
    ctx.strokeStyle="#0d1820";ctx.lineWidth=5;
@@ -678,6 +679,15 @@
    ctx.fillStyle="#ff3557";ctx.beginPath();ctx.arc(x,top+5,5,0,Math.PI*2);ctx.fill();
    ctx.fillStyle="#fff4f4";ctx.beginPath();ctx.arc(x,top+5,1.8,0,Math.PI*2);ctx.fill();
    ctx.restore();
+  }
+  // Keep the exact time beside the finger even when the footer is off screen.
+  if((scrubOrigin||selectionPending)&&cursor>=windowStart&&cursor<=windowStart+windowSpan){
+   const label=stamp(cursor);
+   ctx.save();ctx.font="bold 13px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+   const width=ctx.measureText(label).width+14;
+   const x=clamp(xAt(cursor),left+width/2,right-width/2),y=top+19;
+   ctx.fillStyle="#19332f";ctx.fillRect(x-width/2,y-10,width,20);
+   ctx.fillStyle="#ffe7b2";ctx.fillText(label,x,y);ctx.restore();
   }
   updateZoomButtons();
  }
@@ -708,6 +718,7 @@
   if(!keepCue){selectedCue=null;renderCueDetails();}
   if(!result)return;
   cursor=clamp(Math.floor(sec),0,total()-1);
+  if(selectionPending)renderTransport();
   if(cursor<windowStart||cursor>windowStart+windowSpan){
    windowStart=clamp(cursor-windowSpan*.5,0,Math.max(0,total()-windowSpan));
   }
@@ -878,34 +889,32 @@
   }
   $("sleepPlaybackStatus").textContent=skip?"正在准备有效片段连续播放…":
    "正在从 "+stamp(now)+" 播放…";
+  selectionPending=false;
   followPlayback=true;
   playheadSeconds=now;
+  renderTransport();
   schedule();
   window.BodyTraceNative.sleepPlaySequence(result.id,JSON.stringify(ranges),skip);
   return true;
  }
- // Chart taps pick a playback target, not merely the yellow analysis cursor.
- // During playback, rebuild the validated range queue from the new target.
- // While paused, stop the old queue but leave the new target silent until Play.
+ // A completed gesture picks a target. Never seek or autoplay from the
+ // chart; stop the previous queue once, after the selection is committed.
  function selectPlaybackPoint(sec){
-  const mode=playbackMode,hadPlayback=playheadSeconds>=0;
   showCursor(sec);
-  if(captureActive||!hadPlayback&&mode==="idle")return;
-  playheadSeconds=cursor;
-  if((mode==="playing"||mode==="preparing")&&playFromCursor())return;
-  if(mode!=="idle"){
-   window.BodyTraceNative?.sleepStopPlayback?.();
-   playbackMode="idle";
-   renderTransport();
-  }
-  playheadActive=false;
-  if(mode==="paused"||mode==="idle")$("sleepPlaybackStatus").textContent="已定位到 "+stamp(cursor)+" · 按播放继续";
+  if(captureActive||!audioAvailable)return;
+  selectionPending=true;
+  const shouldStop=playbackMode!=="idle";
+  playbackMode="idle";playheadActive=false;playheadSeconds=-1;
+  renderTransport();
+  if(shouldStop)window.BodyTraceNative?.sleepStopPlayback?.();
   schedule();
  }
  function playEvent(index){
   const event=events()[index];
   if(!result||!event||captureActive||!audioAvailable)return;
+  selectionPending=false;
   showCursor(event.start_sec);
+  renderTransport();
   followPlayback=true;
   playheadSeconds=Number(event.start_sec);
   setSpan(Math.min(windowSpan,600),event.start_sec);
@@ -1182,18 +1191,19 @@
   setReplayPreview,
   setCursor:showCursor,
   playFromCursor,playEvent,
+  prepareExternalPlayback(){selectionPending=false;renderTransport();},
   setTimeMode,
   formatTime:(seconds,id)=>result&&result.id===id?stamp(seconds):null,
   state:()=>({id:result?.id||"",seconds:total(),start:windowStart,
    span:windowSpan,cursor,events:events().length,timeAxisMode,
-   axisMin,axisMax,backgroundDb,playheadSeconds,playheadActive,followPlayback})
+   axisMin,axisMax,backgroundDb,playheadSeconds,playheadActive,followPlayback,selectionPending})
  };
  const priorReceive=window.bodyTraceReceive;
  window.bodyTraceReceive=function(evt){
   if(typeof priorReceive==="function")priorReceive(evt);
   if(evt?.type==="sleep_analysis")update(evt);
   else if(evt?.type==="sleep_playback"||evt?.type==="sleep_playback_position"){
-   if(!result||evt.id!==result.id)return;
+   if(!result||evt.id!==result.id||selectionPending)return;
    if(evt.type==="sleep_playback"){
     playbackMode=evt.paused?"paused":evt.preparing?"preparing":evt.playing?"playing":"idle";
     if(evt.paused&&Number.isFinite(evt.position_ms))playheadSeconds=clamp(evt.position_ms/1000,0,total());
