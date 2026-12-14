@@ -76,8 +76,8 @@
    const btn=$(id);if(!btn)continue;
    btn.disabled=!result||!total()||captureActive||!audioAvailable;
    const label=selectionPending&&cursor>=0?"从 "+stamp(cursor)+" 播放":action;
-   btn.textContent=(action==="暂停"&&!selectionPending?"Ⅱ":"▶")+" "+label;
-   btn.setAttribute("aria-label",label+"录音回听");
+   btn.textContent=captureActive?"录音中 · 不可回听":(action==="暂停"&&!selectionPending?"Ⅱ":"▶")+" "+label;
+   btn.setAttribute("aria-label",captureActive?"录音中不可回听":label+"录音回听");
   }
  }
  function resetTransport(){
@@ -1186,7 +1186,8 @@
    panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
   },
   focusFeedback(sec){if(!result)return;showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
-  refreshFilters,refreshLayers,resetTransport,setRecording(active){captureActive=!!active;renderTransport();},
+  refreshFilters,refreshLayers,resetTransport,clear(){update(null);},
+  setRecording(active){captureActive=!!active;renderTransport();},
   setAudioAvailable(available){audioAvailable=!!available;renderTransport();},
   setReplayPreview,
   setCursor:showCursor,
@@ -1201,7 +1202,8 @@
  const priorReceive=window.bodyTraceReceive;
  window.bodyTraceReceive=function(evt){
   if(typeof priorReceive==="function")priorReceive(evt);
-  if(evt?.type==="sleep_analysis")update(evt);
+  if(evt?.type==="sleep_analysis"&&
+    (!window.BodyTraceSleepAcceptsAnalysis||window.BodyTraceSleepAcceptsAnalysis(evt)))update(evt);
   else if(evt?.type==="sleep_playback"||evt?.type==="sleep_playback_position"){
    if(!result||evt.id!==result.id||selectionPending)return;
    if(evt.type==="sleep_playback"){

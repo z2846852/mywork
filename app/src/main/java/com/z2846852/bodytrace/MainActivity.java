@@ -83,6 +83,7 @@ public final class MainActivity extends Activity {
     // Actual decoder clock, rather than a JS timer, drives the red waveform playhead.
     private static final long PLAYBACK_POSITION_POLL_MS=220L;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile int latestSleepCacheRequest;
     private SecureStore vault;
     private JsonStore plain;
     private boolean migrated = false;
@@ -676,6 +677,14 @@ public final class MainActivity extends Activity {
 
     private void reply(JSONObject object) {
         runOnUiThread(() -> {
+            // Sample once at UI dispatch, not before a slow history scan or queued reply.
+            if("sleep_status".equals(object.optString("type"))||
+                    "sleep_feedback_status".equals(object.optString("type"))){
+                String active=SleepRecorderService.currentSessionId();
+                try{object.put("recording",!active.isEmpty()).put("active_id",active)
+                    .put("active_started_ms",SleepRecorderService.currentSessionStart(active));}
+                catch(org.json.JSONException invalid){return;}
+            }
             if("voice_lab".equals(object.optString("type"))&&"pitch".equals(object.optString("mode"))){
                 String state=object.optString("state");
                 if("running".equals(state)&&voiceLab!=null&&voiceLab.isRunning()){
@@ -755,6 +764,9 @@ public final class MainActivity extends Activity {
     /** Load cached envelope on the regular worker only AFTER decoding is done.
      * Large (8h+) arrays must never cross Android's Broadcast/Intent Binder limit. */
     private void deliverSleepAnalysis(String sessionId,int threshold,int minimum,int gap){
+        deliverSleepAnalysis(sessionId,threshold,minimum,gap,0);
+    }
+    private void deliverSleepAnalysis(String sessionId,int threshold,int minimum,int gap,int request){
         try{
             SleepSessions.verifyId(sessionId);
             JSONObject session=SleepSessions.load(this,sessionId);
@@ -775,6 +787,7 @@ public final class MainActivity extends Activity {
             JSONArray events=SleepAudioAnalyzer.detect(levels,shortLevels,threshold,minimum,gap);
             JSONObject answer=message("sleep_analysis");
             answer.put("id",sessionId);
+            if(request>0)answer.put("cache_request",request);
             answer.put("started_ms",session.optLong("started_ms"));
             answer.put("date_basis",session.optString("date_basis",
                 SleepSessions.isExternal(session)?"imported_at":"recorded_at"));
@@ -807,9 +820,17 @@ public final class MainActivity extends Activity {
             answer.put("feedback_journal_version",session.optInt("feedback_journal_version",0));
             try{answer.put("feedback_events",SleepSessions.readFeedback(this,sessionId));}
             catch(Exception failure){answer.put("feedback_journal_error",safeMessage(failure));}
+            if(request>0&&request!=latestSleepCacheRequest)return;
             reply(answer);
-            sendSleepStatus();
-        }catch(Exception e){error("睡眠录音分析结果读取失败："+safeMessage(e));}
+            // Opening a saved local chart doesn't change the listing. Don't
+            // put a full scan between queued selections of different nights.
+            if(request==0||SleepSessions.isExternal(session))sendSleepStatus();
+        }catch(Exception e){sleepCacheError(sessionId,request,"睡眠录音分析结果读取失败："+safeMessage(e));}
+    }
+    private void sleepCacheError(String id,int request,String reason){
+        if(request==0){error(reason);return;}
+        try{reply(message("sleep_cache_error").put("id",id).put("cache_request",request).put("message",reason));}
+        catch(org.json.JSONException ignored){}
     }
 
     private void sendPhoneUsageStatus(){
@@ -835,8 +856,6 @@ public final class MainActivity extends Activity {
     private void sendSleepStatus() {
         try {
             JSONObject result=message("sleep_status");
-            result.put("recording",SleepRecorderService.isRecording());
-            result.put("active_id",SleepRecorderService.currentSessionId());
             result.put("analysis_running",SleepAnalysisService.isRunning());
             result.put("analysis_id",SleepAnalysisService.currentId());
             result.put("analysis_percent",SleepAnalysisService.currentProgress());
@@ -895,16 +914,20 @@ public final class MainActivity extends Activity {
     }
     // Both entry points use this preflight. Never change the system volume or
     // silently disable feedback because of a low volume.
-    private void checkFeedbackMediaVolume(Runnable start){
+    private void checkFeedbackMediaVolume(Runnable start,boolean forRecording){
         if(!SnoreFeedbackController.Settings.load(this).soundEnabled){start.run();return;}
         JSONObject state=SnoreFeedbackController.mediaVolumeStatus(this);
         if(state.optBoolean("at_max")){start.run();return;}
         if(feedbackVolumeDialog!=null&&feedbackVolumeDialog.isShowing())return;
+        Runnable cancelled=()->{
+            if(forRecording)reply(message("sleep_start_cancelled"));
+            refreshFeedbackVolumeStatus();worker.execute(this::sendSleepStatus);
+        };
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("开启鼾声反馈 · 检查媒体音量")
             .setMessage(SnoreFeedbackController.mediaVolumeMessage(state))
             .setPositiveButton("继续开启",(d,w)->start.run())
-            .setNegativeButton("取消",(d,w)->{refreshFeedbackVolumeStatus();worker.execute(this::sendSleepStatus);})
+            .setNegativeButton("取消",(d,w)->cancelled.run())
             .setNeutralButton("调节媒体音量",null).create();
         feedbackVolumeDialog=dialog;
         final Runnable refresh=new Runnable(){public void run(){
@@ -922,26 +945,35 @@ public final class MainActivity extends Activity {
             });
             refresh.run();
         });
-        dialog.setOnCancelListener(d->{refreshFeedbackVolumeStatus();worker.execute(this::sendSleepStatus);});
+        dialog.setOnCancelListener(d->cancelled.run());
         dialog.setOnDismissListener(d->{sleepHandler.removeCallbacks(refresh);feedbackVolumeDialog=null;});
         dialog.show();
     }
+    private void sleepStartFailed(String reason){
+        try{reply(message("sleep_start_failed").put("message",reason));}
+        catch(org.json.JSONException ignored){error(reason);}
+    }
     private void startSleepCapture() {
-        if(sleepCleanupBusy.get()){error("正在归档旧音频，请先等清理完成");return;}
-        if(cueRecorder!=null){error("请先结束提示音录制");return;}
+        if(sleepCleanupBusy.get()){sleepStartFailed("正在归档旧音频，请先等清理完成");return;}
+        if(cueRecorder!=null){sleepStartFailed("请先结束提示音录制");return;}
         if(SleepRecorderService.isRecording()){worker.execute(this::sendSleepStatus);return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            error("没有麦克风权限，无法开始睡眠录音");return;
+            sleepStartFailed("没有麦克风权限，无法开始睡眠录音");return;
         }
-        checkFeedbackMediaVolume(this::startSleepCaptureConfirmed);
+        checkFeedbackMediaVolume(this::startSleepCaptureConfirmed,true);
     }
     private void startSleepCaptureConfirmed(){
         if(SleepRecorderService.isRecording())return;
+        if(SleepAnalysisService.isRunning()||sleepCleanupBusy.get()){
+            sleepStartFailed("请等录音分析或清理完成后再开始录音");return;
+        }
         try{
+            // A previously queued, paused or playing clip must not feed capture.
+            if(sleepPlayer!=null)stopSleepPlayback();
             Intent service=new Intent(this,SleepRecorderService.class).setAction(SleepRecorderService.ACTION_START);
             startForegroundService(service);
             sleepHandler.postDelayed(()->worker.execute(this::sendSleepStatus),1300);
-        }catch(Exception e){error("启动前台录音失败："+safeMessage(e));}
+        }catch(Exception e){sleepStartFailed("启动前台录音失败："+safeMessage(e));}
     }
     private void startMicMonitor() {
         if(cueRecorder!=null){error("请先结束提示音录制");return;}
@@ -967,7 +999,7 @@ public final class MainActivity extends Activity {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             error("没有麦克风权限，无法启动实时反馈");return;
         }
-        checkFeedbackMediaVolume(this::startSnoreFeedbackConfirmed);
+        checkFeedbackMediaVolume(this::startSnoreFeedbackConfirmed,false);
     }
     private void startSnoreFeedbackConfirmed(){
         if(SleepRecorderService.isFeedbackEnabled())return;
@@ -1015,7 +1047,7 @@ public final class MainActivity extends Activity {
         if(requestCode!=SLEEP_AUDIO_PERMISSION_REQUEST)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
             startSleepCapture();
-        else error("麦克风授权被拒绝，未启动录音");
+        else sleepStartFailed("麦克风授权被拒绝，未启动录音");
     }
     private void openFeatureUsage(){
         try{WorkFeatureUsage.onOpen(this,vault.read("token"));}
@@ -3306,13 +3338,18 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void sleepReadCached(String sessionId,int threshold,int seconds,int gap){
+            sleepReadCachedForView(sessionId,threshold,seconds,gap,0);
+        }
+        @JavascriptInterface public void sleepReadCachedForView(String sessionId,int threshold,int seconds,int gap,int request){
+            latestSleepCacheRequest=request;
             worker.execute(()->{
+                if(request>0&&request!=latestSleepCacheRequest)return;
                 try{
                     SleepSessions.verifyId(sessionId);
                     if(threshold<-90||threshold>-5||seconds<1||seconds>120||gap<0||gap>5)
                         throw new IllegalArgumentException("音频筛选参数无效");
-                    deliverSleepAnalysis(sessionId,threshold,seconds,gap);
-                }catch(Exception e){error("睡眠录音缓存读取失败："+safeMessage(e));}
+                    deliverSleepAnalysis(sessionId,threshold,seconds,gap,request);
+                }catch(Exception e){sleepCacheError(sessionId,request,"睡眠录音缓存读取失败："+safeMessage(e));}
             });
         }
         @JavascriptInterface public void sleepPlay(String sessionId,int offset,int duration){

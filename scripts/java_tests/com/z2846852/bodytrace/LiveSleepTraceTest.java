@@ -37,9 +37,13 @@ public final class LiveSleepTraceTest {
   t.score(0,.1,.1,false);t.addEnvelope(-2,-1,-1);
   check(t.snapshot(true).getInt("sample_count")==3&&t.snapshot(true).getJSONArray("ai_snore_scores").getDouble(0)==.82,"finalized trace immutable");
   LiveSleepTrace full=new LiveSleepTrace("overnight",12345L);
+  check(full.overview(-1).getJSONObject("snore_metrics").getInt("valid_seconds")==0,"no scores yet, not a measured zero rate");
   for(int i=0;i<8*3600;i++)full.addEnvelope(i==10?-12:-62,i==10?-3:-49,-56);
   full.score(10,.91,.04,false);full.decisionLimit(8,-50);full.decisionLimit(10,-46);
   full.score(8*3600-2,.0,.2,false);
+  full.observeValidWindow(10,true);
+  full.observeValidWindow(10,true);
+  full.observeValidWindow(8*3600-2,false);
   JSONObject overview=full.overview(-1);
   check(overview.getLong("started_ms")==12345L&&overview.getInt("to_second")==28800,"full chart spans eight hours");
   check(overview.getJSONArray("levels").length()<=360&&overview.getJSONArray("peaks").getDouble(0)==-3,"bounded overview preserves a transient peak");
@@ -47,6 +51,12 @@ public final class LiveSleepTraceTest {
   check(overview.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(0)==-50
       &&overview.getJSONArray("short_levels").getDouble(0)==-56,"Overview uses actual short RMS and bin minimum threshold");
   JSONObject tail=full.overview(-2);
+  for(JSONObject frame:new JSONObject[]{overview,tail,full.overview(60)}){
+   JSONObject metrics=frame.getJSONObject("snore_metrics");
+   check(metrics.getInt("valid_seconds")==2&&metrics.getInt("snore_seconds")==1,
+       "whole-night totals exclude gaps and duplicates and are independent of chart range");
+  }
+  check(!full.snapshot(false).has("snore_metrics"),"UI counters never change the stored trace");
   check(tail.getInt("from_second")==28740&&tail.getInt("to_second")==28800&&tail.getInt("seconds_per_bin")==1,"recent minute has one-second resolution");
   check(tail.getJSONArray("scores").getDouble(58)==0&&tail.getJSONArray("scores").isNull(59),"real zero is not a gap");
   JSONObject older=full.overview(60);

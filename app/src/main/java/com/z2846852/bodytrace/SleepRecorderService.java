@@ -118,6 +118,9 @@ public final class SleepRecorderService extends Service {
             }
             char value=invalid||!Double.isFinite(score)?'?':score>=settings.threshold?(armed?'H':'h'):(armed?'Q':'q');
             SnoreMetrics.record(snoreWindows,index,value);
+            LiveSleepTrace trace=activeUiTrace;
+            if(trace!=null&&session.equals(trace.id)&&SnoreMetrics.valid(value))
+                trace.observeValidWindow(index,SnoreMetrics.hit(value));
             char policyValue=!triggerValid?'?':qualified?(armed?'H':'h'):(armed?'Q':'q');
             SnoreMetrics.record(qualifiedWindows,index,policyValue);
             if(snoreWindows.length()-snoreLastCheckpoint>=30){
@@ -297,6 +300,10 @@ public final class SleepRecorderService extends Service {
     static boolean isMicrophoneActive() { return microphoneActive; }
     static boolean isCurrentSession(String session) { return !session.isEmpty()&&(currentId.equals(session)||lifecycleId.equals(session)); }
     static String currentSessionId() { return currentId; }
+    static long currentSessionStart(String session){
+        LiveSleepTrace trace=activeUiTrace;
+        return trace!=null&&trace.id.equals(session)?trace.startedMs:0L;
+    }
     static boolean isFeedbackEnabled() { return feedbackEnabled; }
 
     static JSONObject liveOverview(String session,int range)throws Exception{

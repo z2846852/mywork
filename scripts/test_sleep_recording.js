@@ -14,11 +14,14 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   const nodes=new Map(),sent=[];
   let now=1000;
   const native={sleepLiveOverview(id,range,request){sent.push({id,range,request,sentAt:now});}};
-  const app=vm.runInNewContext(source+';({requestNight,selectNightRange,acceptNightFrame,applyNightStatus})',{
+  const app=vm.runInNewContext(source+';function changeSelection(id){selectedId=id;} ({requestNight,selectNightRange,acceptNightFrame,applyNightStatus})',{
    $(id){
     if(!nodes.has(id))nodes.set(id,{classList:{contains:()=>true},setAttribute(){},getContext(){return null;}});
     return nodes.get(id);
    },bridge:()=>native,document:{hidden:false},sleepView:"browser",duration:String,
+   sessions:[],recording:false,selectedId:"",explicitSelection:"",stopTimer:0,pendingFinalizedId:"",
+   current(){return null;},
+   finishStart(){},renderRecorderStatus(){},renderQuickSnore(){},
    Date:{now:()=>now}
   });
   return {
@@ -59,13 +62,14 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  {
   const f=fixture();
   f.start();
-  f.range(-1);
+  assert.equal(f.sent[0].range,-1,"show the entire recording by default");
   f.range(-2);
+  f.range(-1);
   for(let i=0;i<20;i++)f.refresh();
   assert.equal(f.sent.length,2,"rapid range switches and forced refreshes have a global 2-slot cap");
   f.response(f.sent[0],101);
   assert.equal(f.sent.length,3,"obsolete replies release their slots for the current view");
-  assert.equal(f.sent[2].range,-2);
+  assert.equal(f.sent[2].range,-1);
   f.response(f.sent[1],102);
   assert.doesNotMatch(f.label(),/已录/,"neither an old range nor the first visit to the current range may paint");
   f.response(f.sent[2],103);

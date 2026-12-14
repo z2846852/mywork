@@ -1134,8 +1134,13 @@ body.workout-edit-open{overflow:hidden}
  width:35px!important;max-width:35px;min-height:36px!important;
  height:36px;margin:0!important;padding:2px!important;font-size:15px!important;
  border-radius:8px;color:#c7e6d8}
-#page-sleep .sleep-active-row #sleepStart{color:#fa9498}
-#page-sleep .sleep-active-row #sleepStart.is-recording{background:#572d3a;color:#ffd5db}
+#page-sleep .sleep-recorder-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+#page-sleep .sleep-recorder-row #sleepStatus{flex:1;min-width:0;font-size:12px;
+ font-variant-numeric:tabular-nums;background:none;border:0;padding:0}
+#page-sleep .sleep-recorder-row #sleepStart{flex:none;width:auto;min-height:40px;
+ margin:0;padding:7px 12px;font-size:13px;color:#ffb9bd;border-color:#92525f}
+#page-sleep .sleep-recorder-row #sleepStart.is-recording{background:#572d3a;color:#ffd5db}
+#page-sleep #sleepReadOnlyHint{color:#d6c692;margin:4px 0;font-size:11px}
 #page-sleep .sleep-active-row .sleep-library-menu{
  position:static;flex:0 0 36px;align-self:center;min-width:36px;
  width:36px;border:0;padding:0;margin:0;background:transparent;overflow:visible}
@@ -2380,7 +2385,7 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .sleep-overnight canvas{display:block;width:100%;height:auto;background:#0d191a;border-radius:7px}
 .sleep-overnight-times{font-size:.76em;color:#a2c7bc;margin:3px 0}
 #sleepFeedbackControls{margin:8px 0}
-.sleep-metrics-active :is(#sleepStart,#sleepImport,#sleepCollectionDetails,
+.sleep-metrics-active :is(.sleep-recorder-row,#sleepStart,#sleepImport,#sleepCollectionDetails,
  #sleepStatus,#sleepRecordingFeedback,#sleepRecordingResult,#sleepImportStatus){display:none}
 
 #sleepReplayLoad{min-height:30px;width:auto;margin:0;padding:4px 8px;font-size:11px}
@@ -2403,6 +2408,8 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #page-sleep .sleep-playbar{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr)}
 #page-sleep .sleep-visual-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #page-sleep #sleepPlayTop{flex:0 0 auto;width:auto;min-height:38px;margin:0;font-size:11px}
+#page-sleep #sleepAnalysisArea :is(#sleepPlayTop,#sleepPlaySelection,.sleep-event-actions button,.actions button):disabled{
+ opacity:.45;filter:grayscale(1);cursor:not-allowed}
 
 #sleepCleanOldAudio{font-size:10px;white-space:normal;line-height:1.2}
 #sleepCleanupStatus{margin:4px 2px 8px;overflow-wrap:anywhere}

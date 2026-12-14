@@ -15,6 +15,7 @@ final class LiveSleepTrace {
     private int limitCount;
     private final boolean[] feedbackMasked=new boolean[LIMIT];
     private int size;
+    private int validSeconds,snoreSeconds,lastMetricSecond=-1;
     private boolean closed;
     LiveSleepTrace(String id){this(id,0L);}
     LiveSleepTrace(String id,long startedMs){
@@ -43,6 +44,15 @@ final class LiveSleepTrace {
         if(!Double.isFinite(limits[second]))limitCount++;
         limits[second]=dbfs;
     }
+    // Count only accepted, valid one-second windows from observeNight.
+    // Never estimate duration from a max-pooled chart bin. UI-only; these
+    // counters are deliberately not part of the persisted trace schema.
+    synchronized void observeValidWindow(int second,boolean hit){
+        if(closed||second<=lastMetricSecond||second>=LIMIT)return;
+        lastMetricSecond=second;
+        validSeconds++;
+        if(hit)snoreSeconds++;
+    }
     // -1: full session as peak-preserving bins. -2: trailing minute.
     // Nonnegative: fixed minute at this recording-relative second.
     synchronized JSONObject overview(int range)throws Exception{
@@ -67,6 +77,7 @@ final class LiveSleepTrace {
             scores.put(Double.isFinite(score)?Double.valueOf(score):JSONObject.NULL);
         }
         return new JSONObject().put("id",id).put("started_ms",startedMs)
+            .put("snore_metrics",new JSONObject().put("valid_seconds",validSeconds).put("snore_seconds",snoreSeconds))
             .put("sample_count",size).put("from_second",start).put("to_second",end)
             .put("seconds_per_bin",stride).put("levels",levels).put("peaks",peaks)
             .put("scores",scores).put("short_levels",shortLevels).put(LOUDNESS_LIMIT,thresholds).put("limited",size>=LIMIT);

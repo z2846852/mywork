@@ -459,11 +459,16 @@ body.overview-muscle-open{overflow:hidden}
      </details>
     </div>
   </div>
-  <div class="sleep-active-row" id="sleepAudioToolbar">
+  <div id="sleepAudioToolbar">
+   <div class="sleep-recorder-row">
+    <div id="sleepStatus" class="sleep-status sleep-top-status" role="status">未录音</div>
+    <button type="button" class="secondary mini" id="sleepStart" aria-label="开始录音" title="开始录音">● 开始录音</button>
+   </div>
+   <p class="sub sleep-recording-feedback" id="sleepRecordingFeedback" hidden></p>
+   <div class="sleep-active-row">
    <label for="sleepSessionSelect" class="sr-only">选择录音</label>
-   <select id="sleepSessionSelect" aria-label="当前录音"><option value="">请选择录音</option></select>
+   <select id="sleepSessionSelect" aria-label="选择录音"><option value="">暂无录音</option></select>
    <button type="button" class="secondary mini" id="sleepNightRefresh" title="刷新全部录音及实验指标" aria-label="刷新录音及实验指标">↻</button>
-   <button type="button" class="secondary mini" id="sleepStart" aria-label="开始录音" title="开始录音">●</button>
    <button type="button" class="secondary mini" id="sleepImport" aria-label="导入音频" title="导入音频">＋</button>
    <details class="sleep-collection sleep-library-menu" id="sleepCollectionDetails">
     <summary aria-label="录音管理" title="录音管理">⋯</summary>
@@ -481,10 +486,9 @@ body.overview-muscle-open{overflow:hidden}
      <div id="sleepHistory" class="sleep-history"></div>
     </div>
    </details>
+   </div>
   </div>
-  <div id="sleepStatus" class="sleep-status sleep-top-status" role="status"></div>
   <p id="sleepRecordingDfx" class="sub" role="status" hidden></p>
-   <p class="sub sleep-recording-feedback" id="sleepRecordingFeedback" hidden></p>
   <div class="sleep-test-shortcut">
    <p id="sleepNightQuickSnore" class="sub" hidden></p>
    <button type="button" class="secondary mini" id="sleepOpenTests">声振 / 翻转测试</button>
@@ -654,7 +658,7 @@ body.overview-muscle-open{overflow:hidden}
   </details>
   <p id="sleepRecordingResult" class="sub sleep-top-feedback" role="status"></p>
   <p id="sleepImportStatus" class="sub sleep-top-feedback" role="status"></p>
-  <div id="sleepSelected" class="sleep-selected">请从下方选择一个已完成的录音</div>
+  <div id="sleepSelected" class="sleep-selected"></div>
   <p id="sleepSelectedFile" class="sub">录音大小和缓存状态将显示在这里</p>
   <section id="sleepNightExperiment" class="sleep-metrics-page" hidden>
    <details class="sleep-metrics-history" open><summary>多晚对比 · 最近 14 次</summary><div class="row wrap"><label class="sub" for="sleepNightHistoryMetric">指标</label><select id="sleepNightHistoryMetric"><option value="episodes_per_hour">鼾声次数 / h</option><option value="snore_seconds">鼾声累计时长</option><option value="snore_fraction">鼾声时间占比</option><option value="intervention_count">干预次数（有输出）</option><option value="sound_count">声音输出次数（含混合）</option><option value="vibration_count">振动输出次数（含混合）</option><option value="sleep_quality">主观睡眠评分</option></select></div><div id="sleepNightHistoryChart" style="display:grid;gap:4px"></div><details><summary>完整数字</summary><div id="sleepNightHistory" class="sub" style="white-space:pre-line"></div></details></details>
@@ -690,21 +694,17 @@ body.overview-muscle-open{overflow:hidden}
 
    <details class="sleep-live-help"><summary>统计口径</summary><p class="sub">仅 AI 鼾声候选，非睡眠时长或呼吸暂停诊断。原始模式优先显示实时记录，旧录音固定 0.15 离线回算。统一回算模式冻结当前反馈 AI 阈值，对所有录音使用相同版本离线模型得分、连续阳性窗口及提示污染排除规则；不覆盖原始指标，不还原缺失反馈或觉醒信息。</p></details>
   </section>
-  <div id="sleepTimelineMode" class="sleep-overnight-actions" role="group" aria-label="声音时间线来源" hidden>
-   <button type="button" class="secondary mini" id="sleepTimelineLive" aria-pressed="true">当前录音</button>
-   <button type="button" class="secondary mini" id="sleepTimelineHistory" aria-pressed="false">历史录音</button>
-  </div>
-  <section class="sleep-overnight" id="sleepOvernight" hidden aria-label="当前录音的实时声音时间线">
+  <section class="sleep-overnight" id="sleepOvernight" hidden aria-label="录制中的声音时间线">
    <header class="sleep-overnight-head"><strong>实时鼾声时间线</strong><span id="sleepOvernightBadge">● 录音中</span></header>
    <div class="sleep-overnight-actions" role="group" aria-label="实时图时间范围">
-    <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="false">整段</button>
-    <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="true">最近 1 分钟</button>
+    <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="true">整段</button>
+    <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="false">最近 1 分钟</button>
     <button type="button" class="secondary mini" id="sleepOvernightMark" disabled>标记鼾声</button>
    </div>
    <p class="sub" id="sleepOvernightStatus">等待读取声音数据…</p>
    <p class="sub" id="sleepOvernightHealth" role="status" hidden></p>
    <p id="sleepOvernightLoudnessKey" class="sub">绿柱：实测短时响度 · 蓝线：录音时门槛（反馈开启时）</p>
-   <canvas id="sleepOvernightGraph" width="720" height="288" role="img" aria-label="当前录音的响度、AI 得分和疑似鼾声"></canvas>
+   <canvas id="sleepOvernightGraph" width="720" height="288" role="img" aria-label="录制中的响度、AI 得分和疑似鼾声"></canvas>
    <p id="sleepOvernightCandidateKey" class="sub" hidden>粉色：疑似鼾声（AI 得分 ≥ 0.15），不是声振提醒。</p>
    <div class="sleep-overnight-times"><span id="sleepOvernightFrom">—</span><span id="sleepOvernightTo">—</span></div>
    <div class="sleep-overnight-actions" id="sleepOvernightDetail" hidden>
@@ -714,6 +714,7 @@ body.overview-muscle-open{overflow:hidden}
 
   </section>
   <div id="sleepAnalysisArea">
+  <p id="sleepReadOnlyHint" class="sub" hidden>录音继续中，可查看图表。为避免录入回放声，暂不支持回听。</p>
   <details id="sleepEditStartRow" class="sleep-time-edit" hidden>
     <summary>校正录制时间</summary>
    <label for="sleepEditStart">录音开始时间 · 北京时间</label>
