@@ -3,6 +3,7 @@ package com.z2846852.bodytrace;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Arrays;
+import java.util.ArrayList;
 
 /** Bounded, recording-relative numeric trace. Missing classifier windows stay
  * null; they are never represented as silent audio or a score of zero. */
@@ -15,6 +16,16 @@ final class LiveSleepTrace {
     private int limitCount;
     private final boolean[] feedbackMasked=new boolean[LIMIT];
     private int size;
+    // A delayed classifier/decision can patch any row already delivered to the
+    // chart. Track a cheap per-second revision rather than assuming a fixed lag.
+    private final int[] changed=new int[LIMIT];
+    private int revision;
+    static final int PAGE=1024,EVENT_PAGE=24;
+    private static final int MAX_EVENTS=12000;
+    private final ArrayList<JSONObject> events=new ArrayList<>();
+    private boolean eventsIncomplete;
+    private static final String[] COLUMNS={"levels_dbfs","peak_levels_dbfs","short_levels_dbfs",
+        "ai_snore_scores","ai_speech_scores","live_loudness_limit_dbfs"};
     private int validSeconds,snoreSeconds,lastMetricSecond=-1;
     private boolean closed;
     LiveSleepTrace(String id){this(id,0L);}
@@ -35,14 +46,14 @@ final class LiveSleepTrace {
     synchronized void score(int second,double snore,double speech,boolean muted){
         if(closed||second<0||second>=size||muted)return;
         if(Double.isFinite(snore)&&Double.isFinite(speech)){
-            data[3][second]=snore;data[4][second]=speech;
+            data[3][second]=snore;data[4][second]=speech;changed[second]=++revision;
         }
     }
     static final String LOUDNESS_LIMIT="live_loudness_limit_dbfs";
     synchronized void decisionLimit(int second,double dbfs){
         if(closed||second<0||second>=size||!Double.isFinite(dbfs))return;
         if(!Double.isFinite(limits[second]))limitCount++;
-        limits[second]=dbfs;
+        limits[second]=dbfs;changed[second]=++revision;
     }
     // Count only accepted, valid one-second windows from observeNight.
     // Never estimate duration from a max-pooled chart bin. UI-only; these
@@ -53,34 +64,80 @@ final class LiveSleepTrace {
         validSeconds++;
         if(hit)snoreSeconds++;
     }
-    // -1: full session as peak-preserving bins. -2: trailing minute.
-    // Nonnegative: fixed minute at this recording-relative second.
-    synchronized JSONObject overview(int range)throws Exception{
-        int end=size, start=range==-1?0:range==-2?Math.max(0,end-60):
-            Math.min(Math.max(0,end-1),Math.max(0,range));
-        if(range>=0)end=Math.min(end,start+60);
-        int stride=Math.max(1,(end-start+359)/360);
-        JSONArray levels=new JSONArray(),peaks=new JSONArray(),scores=new JSONArray(),thresholds=new JSONArray(),shortLevels=new JSONArray();
-        for(int at=start;at<end;at+=stride){
-            double level=Double.NEGATIVE_INFINITY,peak=level,score=level,shortPeak=level,threshold=Double.POSITIVE_INFINITY;
-            for(int i=at;i<Math.min(at+stride,end);i++){
-                if(Double.isFinite(data[0][i]))level=Math.max(level,data[0][i]);
-                if(Double.isFinite(data[1][i]))peak=Math.max(peak,data[1][i]);
-                if(Double.isFinite(data[2][i]))shortPeak=Math.max(shortPeak,data[2][i]);
-                if(Double.isFinite(data[3][i]))score=Math.max(score,data[3][i]);
-                if(Double.isFinite(limits[i]))threshold=Math.min(threshold,limits[i]);
-            }
-            thresholds.put(Double.isFinite(threshold)?Double.valueOf(threshold):JSONObject.NULL);
-            shortLevels.put(Double.isFinite(shortPeak)?Double.valueOf(shortPeak):JSONObject.NULL);
-            levels.put(Double.isFinite(level)?Double.valueOf(level):JSONObject.NULL);
-            peaks.put(Double.isFinite(peak)?Double.valueOf(peak):JSONObject.NULL);
-            scores.put(Double.isFinite(score)?Double.valueOf(score):JSONObject.NULL);
+    // Only the events used by the chart, not the detailed experiment log.
+    // Keep a small immutable projection, never Settings, audio, or clip content.
+    private static final String[] EVENT_FIELDS={"kind","offset_ms","detector_offset_ms","time_ms",
+        "sound_enabled","vibration","score","volume","sound","threshold","minimum",
+        "planned_duration_ms","available","direction","screen_off"};
+    private static final String[] PARAM_FIELDS={"trial_id","direct_repeats","completed_sound_copies",
+        "sound_completed","soundEnabled","actualSoundMs","soundMsMax","trigger_qualified_seconds",
+        "trigger_episodes","trigger_window_seconds","trigger_path","vibrationPattern","vibrationAmplitude"};
+    synchronized void observeEvent(JSONObject event){
+        if(closed)return;
+        switch(event.optString("kind")){
+            case "cue": case "planned": case "execution_completed": case "execution_failed":
+            case "manual": case "preview": case "feedback_on": case "feedback_off":
+            case "phone_flip_monitor": case "phone_flip": break;
+            default:return;
         }
-        return new JSONObject().put("id",id).put("started_ms",startedMs)
-            .put("snore_metrics",new JSONObject().put("valid_seconds",validSeconds).put("snore_seconds",snoreSeconds))
-            .put("sample_count",size).put("from_second",start).put("to_second",end)
-            .put("seconds_per_bin",stride).put("levels",levels).put("peaks",peaks)
-            .put("scores",scores).put("short_levels",shortLevels).put(LOUDNESS_LIMIT,thresholds).put("limited",size>=LIMIT);
+        if(events.size()>=MAX_EVENTS){eventsIncomplete=true;return;}
+        try{
+            JSONObject copy=new JSONObject(event,EVENT_FIELDS);
+            JSONObject params=event.optJSONObject("parameters");
+            if(params!=null)copy.put("parameters",new JSONObject(params,PARAM_FIELDS));
+            events.add(copy);
+        }catch(Exception unavailable){eventsIncomplete=true;}
+    }
+    private static JSONArray numbers(double[] values){
+        JSONArray row=new JSONArray();
+        for(double v:values)row.put(Double.isFinite(v)?Double.valueOf(v):JSONObject.NULL);
+        return row;
+    }
+
+    // Copy bounded primitive slices while holding the writer lock. JSON,
+    // replay and WebView delivery must never run inside that critical section.
+    JSONObject timeline(int from,int seen,int eventFrom)throws Exception{
+        int n,start,end,version,valid,hits,eventStart,eventCount;
+        boolean partial;
+        double[][] rows=new double[COLUMNS.length][];
+        JSONObject[] entries;
+        synchronized(this){
+            n=size;valid=validSeconds;hits=snoreSeconds;version=revision;
+            start=Math.min(n,Math.max(0,from));
+            if(from>=0&&seen!=revision){
+                for(int i=0;i<start;i++)if(changed[i]>seen){start=i;break;}
+            }
+            end=Math.min(n,start+PAGE);
+            eventCount=events.size();eventStart=Math.min(eventCount,Math.max(0,eventFrom));
+            partial=eventsIncomplete;
+            if(from>=0){
+                for(int i=0;i<rows.length;i++)
+                    rows[i]=Arrays.copyOfRange(i==5?limits:data[i],start,end);
+                entries=events.subList(eventStart,Math.min(eventCount,eventStart+EVENT_PAGE)).toArray(new JSONObject[0]);
+            }else entries=null;
+        }
+        JSONObject out=new JSONObject().put("id",id).put("started_ms",startedMs)
+            .put("snore_metrics",new JSONObject().put("valid_seconds",valid).put("snore_seconds",hits))
+            .put("sample_count",n).put("limited",n>=LIMIT);
+        if(from<0)return out; // Recorder health only while browsing another night.
+        for(int i=0;i<rows.length;i++)out.put(COLUMNS[i],numbers(rows[i]));
+        JSONArray marks=new JSONArray();
+        for(JSONObject entry:entries)marks.put(entry);
+        return out.put("from_second",start).put("to_second",end).put("revision",version)
+            .put("feedback_from",eventStart).put("feedback_total",eventCount)
+            .put("feedback_journal_version",1).put("feedback_events",marks)
+            .put("feedback_journal_incomplete",partial);
+    }
+
+    JSONObject replayInput(int count,JSONObject params)throws Exception{
+        double[] rms,shortRms,scores;
+        synchronized(this){
+            if(count<=0||count>size)throw new IllegalArgumentException("录音长度已变化");
+            rms=Arrays.copyOf(data[0],count);
+            shortRms=Arrays.copyOf(data[2],count);
+            scores=Arrays.copyOf(data[3],count);
+        }
+        return params.put("rms",numbers(rms)).put("shortRms",numbers(shortRms)).put("scores",numbers(scores));
     }
 
     synchronized JSONObject snapshot(boolean finish)throws Exception{

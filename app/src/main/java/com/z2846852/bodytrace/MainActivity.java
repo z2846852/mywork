@@ -42,6 +42,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 
 /** Native networking, local encrypted state and offline-first training event queue. */
@@ -84,6 +87,11 @@ public final class MainActivity extends Activity {
     private static final long PLAYBACK_POSITION_POLL_MS=220L;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile int latestSleepCacheRequest;
+    // A queued manual refresh replaces obsolete work; never block audio, YAMNet,
+    // the UI, or cache reads on a full-night feedback simulation.
+    private final ThreadPoolExecutor liveReplayWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private volatile int latestLiveReplay;
     private SecureStore vault;
     private JsonStore plain;
     private boolean migrated = false;
@@ -2960,8 +2968,11 @@ public final class MainActivity extends Activity {
             }catch(Exception ignored){return "{}";}
         }
         @JavascriptInterface public String sleepReplayPreview(String raw) {
-            try{
-                JSONObject input=new JSONObject(raw);
+            try{return computeReplay(new JSONObject(raw)).toString();}
+            catch(Exception e){return "{\"error\":\"模拟失败，请重新分析录音\"}";}
+        }
+
+        private JSONObject computeReplay(JSONObject input)throws Exception{
                 JSONArray scores=input.getJSONArray("scores"), rms=input.getJSONArray("rms"), peaks=input.getJSONArray("shortRms");
                 int size=scores.length();
                 if(size>SnoreMetrics.MAX_SECONDS||rms.length()!=size||peaks.length()!=size)throw new IllegalArgumentException("曲线长度不一致");
@@ -3017,9 +3028,47 @@ public final class MainActivity extends Activity {
                         last=i;gate.reset();response.configure(window,required);
                     }
                 }
-                return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).put("floors",floors).toString();
-            }catch(Exception e){return "{\"error\":\"模拟失败，请重新分析录音\"}";}
+                return new JSONObject().put("markers",markers).put("hits",hits).put("limits",limits).put("floors",floors);
         }
+
+        // Prepare the JS string off the UI thread. No broadcast, audio bytes,
+        // filesystem, or second decoder is involved in the live chart.
+        private void replyLive(JSONObject frame){
+            String script="window.bodyTraceReceive && window.bodyTraceReceive("+frame.toString()+")";
+            runOnUiThread(()->{if(web!=null)web.evaluateJavascript(script,null);});
+        }
+
+        @JavascriptInterface public void sleepLiveReplay(String id,String raw,int count,int request){
+            latestLiveReplay=request;
+            liveReplayWorker.execute(()->{
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                try{
+                    LiveSleepTrace trace=SleepRecorderService.currentTrace(id);
+                    if(trace==null||request!=latestLiveReplay)return;
+                    JSONObject result=computeReplay(trace.replayInput(count,new JSONObject(raw)));
+                    JSONArray markers=result.getJSONArray("markers"),hits=result.getJSONArray("hits"),
+                        limits=result.getJSONArray("limits"),floors=result.getJSONArray("floors");
+                    int mark=0,hit=0;
+                    for(int from=0;from<count;from+=LiveSleepTrace.PAGE){
+                        if(request!=latestLiveReplay||trace!=SleepRecorderService.currentTrace(id)
+                            ||Thread.currentThread().isInterrupted())return;
+                        int end=Math.min(count,from+LiveSleepTrace.PAGE);
+                        JSONArray m=new JSONArray(),h=new JSONArray(),l=new JSONArray(),f=new JSONArray();
+                        while(mark<markers.length()&&markers.getJSONObject(mark).getInt("second")<end)
+                            m.put(markers.get(mark++));
+                        while(hit<hits.length()&&hits.getInt(hit)<end)h.put(hits.get(hit++));
+                        for(int i=from;i<end;i++){l.put(limits.get(i));f.put(floors.get(i));}
+                        replyLive(message("sleep_live_replay").put("id",id).put("request",request)
+                            .put("through_second",count).put("from_second",from).put("to_second",end)
+                            .put("markers",m).put("hits",h).put("limits",l).put("floors",f));
+                    }
+                }catch(Exception failure){
+                    try{replyLive(message("sleep_live_replay").put("id",id).put("request",request).put("error",true));}
+                    catch(org.json.JSONException ignored){}
+                }
+            });
+        }
+
         @JavascriptInterface public boolean sleepFeedbackSave(String raw) {
             try {
                 SnoreFeedbackController.Settings.save(MainActivity.this,raw);
@@ -3210,11 +3259,11 @@ public final class MainActivity extends Activity {
                 sendSleepStatus();
             });
         }
-        @JavascriptInterface public void sleepLiveOverview(String session,int range,int request){
-            // A bounded in-memory read on the WebView bridge thread. Never queue
-            // behind network or file work on the Activity's general worker.
-            try{reply(SleepRecorderService.liveOverview(session,range)
-                .put("type","sleep_live_overview").put("request",request));}
+        @JavascriptInterface public void sleepLiveTimeline(String session,int from,int revision,int eventFrom,int request){
+            // Bounded in-memory read on the WebView bridge thread, independent
+            // of slow history/network operations on the Activity worker.
+            try{replyLive(SleepRecorderService.liveTimeline(session,from,revision,eventFrom)
+                .put("type","sleep_live_timeline").put("request",request));}
             catch(Exception ignored){}
         }
 
@@ -3539,6 +3588,7 @@ public final class MainActivity extends Activity {
         sleepHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
         worker.shutdown();
+        liveReplayWorker.shutdownNow();
         if (web != null) {
             web.removeJavascriptInterface("BodyTraceNative");
             web.destroy();

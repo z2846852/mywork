@@ -23,7 +23,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
   }
  }
  try{
-  browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1});
   page.setDefaultTimeout(5000);
   page.on("pageerror",err=>errors.push(err.message));
@@ -124,56 +124,116 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>{
     const native=window.BodyTraceNative;
     window.__recordingMutations=0;
-    native.sleepStart=native.sleepStop=()=>window.__recordingMutations++;
-    native.sleepLiveOverview=(id,range,request)=>{
-     if(window.__dropSleepFrames)return;
-     window.__sleepRange=range;
-     const sample_count=8*3600,from_second=range===-1?0:range===-2?sample_count-60:range;
-     window.bodyTraceReceive({type:"sleep_live_overview",id,request,sample_count,from_second,
-       pcm_idle_ms:window.__pcmIdle??0,to_second:range<0?sample_count:range+60,levels:[-65,-25,-54],peaks:[-58,-8,-49],scores:[null,.9,0]});
+    native.sleepStart=native.sleepStop=native.sleepAnalyze=()=>window.__recordingMutations++;
+    window.__liveSeconds=28800;
+    window.__timelineReads=[];window.__replays=[];
+    window.__refreshTimeline=()=>document.dispatchEvent(new Event("visibilitychange"));
+    window.__livePage=(id,from,revision,eventFrom,request)=>{
+     const n=id==="short-2"?60:window.__liveSeconds;
+     const out={type:"sleep_live_timeline",id,request,sample_count:n,started_ms:1735776000000,
+      pcm_idle_ms:window.__pcmIdle??0,snore_metrics:{valid_seconds:28000,snore_seconds:280}};
+     if(from<0)return out;
+     const start=revision>0&&from>=28800&&n>28800&&revision<2?28799:from,end=Math.min(n,start+1024);
+     const scores=Array.from({length:end-start},(_,i)=>{
+      const t=start+i;
+      if(t===28799)return n>28800?.96:null;
+      return t%400>=60&&t%400<80?.8+.08*Math.sin(t):t%11===0?null:0;
+     });
+     const levels=scores.map((v,i)=>-61+4*Math.sin((start+i)/24)+5*Math.cos((start+i)*3)+v*26);
+     const marks=n<100?[]:[
+      {kind:"planned",offset_ms:4320000,sound_enabled:true,parameters:{trial_id:"one",direct_repeats:3}},
+      {kind:"cue",offset_ms:4321000,detector_offset_ms:4319000,sound_enabled:true,parameters:{trial_id:"one"}},
+      ...(n>28800?[{kind:"execution_completed",offset_ms:4325000,parameters:{trial_id:"one",completed_sound_copies:2}}]:[])];
+     return {...out,from_second:start,to_second:end,revision:n>28800?2:1,
+      levels_dbfs:levels,peak_levels_dbfs:levels.map(v=>v+12),short_levels_dbfs:levels.map(v=>v+5),
+      ai_snore_scores:scores,ai_speech_scores:scores.map(()=>0),
+      live_loudness_limit_dbfs:levels.map((_,i)=>-50+3*Math.sin((start+i)/25)),
+      feedback_from:eventFrom,feedback_total:marks.length,feedback_events:marks.slice(eventFrom),feedback_journal_version:1};
+    };
+    native.sleepLiveTimeline=(...args)=>{
+     window.__timelineReads.push(args);
+     if(!window.__dropSleepFrames)window.bodyTraceReceive(window.__livePage(...args));
+    };
+    native.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:.6,rise:6,repeat:60});
+    native.sleepReplayPreview=()=>{throw Error("live must not call the synchronous historical simulator");};
+    native.sleepLiveReplay=(id,params,n,request)=>{
+     window.__replays.push([id,params,n,request]);
+     for(let from=0;from<n;from+=1024){
+      const end=Math.min(n,from+1024);
+      window.bodyTraceReceive({type:"sleep_live_replay",id,request,through_second:n,from_second:from,to_second:end,
+       limits:Array(end-from).fill(-50),floors:Array(end-from).fill(-56),hits:from===0?[26]:[],
+       markers:from===0?[{second:26,planned_sound_copies:1}]:[]});
+     }
     };
     window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"ongoing-smoke",sessions:[]});
    });
-   assert.equal(await page.locator("#sleepFeedbackTab").count(),0);
-   assert.equal(await page.locator("#sleepOvernight").isVisible(),true);
-   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/已录\s*8小时00分00秒/);
-   assert.equal(await page.evaluate(()=>window.__sleepRange),-1);
-   assert.equal(await page.locator("#sleepOvernightAll").getAttribute("aria-pressed"),"true");
-   await page.locator("#sleepOvernightGraph").click({position:{x:105,y:35}});
-   const selected=await page.evaluate(()=>window.__sleepRange);
-   assert.equal(selected%60,0);
-   assert.ok(selected>0);
-   assert.equal(await page.locator("#sleepOvernightDetail").isVisible(),true);
-   await page.locator("#sleepOvernightNext").click();
-   assert.equal(await page.evaluate(()=>window.__sleepRange),selected+60);
-   assert.equal(await page.locator("#sleepOvernightDetail").isVisible(),true);
-   assert.match(await page.locator("#sleepOvernightStatus").innerText(),/已录\s*8小时00分00秒/);
-   await page.locator("#sleepOvernightTail").click();
-   assert.equal(await page.evaluate(()=>window.__sleepRange),-2);
-   assert.equal(await page.locator("#sleepOvernightTail").getAttribute("aria-pressed"),"true");
-   assert.equal(await page.locator("#sleepOvernightDetail").isVisible(),false);
-   await page.evaluate(()=>{window.__pcmIdle=15000;});
-   await page.locator("#sleepOvernightAll").click();
-   assert.match(await page.locator("#sleepOvernightHealth").innerText(),/未写入新音频/);
-   assert.equal(await page.locator("#sleepOvernightBadge").innerText(),"录音停滞");
+   const state=()=>page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   const zoom=async size=>{
+    await page.locator('[data-sleep-zoom="'+size+'"]').click();
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   };
+   const poll=()=>page.evaluate(()=>window.__refreshTimeline());
+   const chart=page.locator("#sleepWaveCanvas");
+   await chart.waitFor({state:"visible"});
+   assert.equal(await page.locator("#sleepOvernightGraph,#sleepFeedbackTab").count(),0);
+   assert.equal((await state()).span,28800);
+   assert.equal((await state()).events,72);
+   await expectVisibleText("#sleepStatus",/录音中.*8小时00分00秒/);
+   await expectVisibleText("#sleepReplaySummary",/模拟 1次 .*实际 1次 .*1未确认/);
+   await expectVisibleText("#sleepDensityLegend",/鼾声密度/);
+   await expectVisibleText("#sleepRecordedLoudnessLegend",/当晚实记门槛/);
+   assert.equal(await page.evaluate(()=>window.__replays.length),1);
+   assert.equal(await page.evaluate(()=>window.__timelineReads[0][1]),0);
+   assert.equal(await page.locator("#sleepPlayTop").isDisabled(),true);
+   await page.locator("#sleepChartLayers summary").click();
+   await page.locator("#sleepLayerAi").uncheck();
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="332px");
+   await page.locator("#sleepAllLayers").click();
+   await page.locator("#sleepChartLayers summary").click();
+   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="433px");
+   await zoom(3600);assert.equal((await state()).start,25200);
+   await zoom(600);assert.equal((await state()).start,28200);
+   await zoom(60);assert.equal((await state()).start,28740);
+   await page.evaluate(()=>{window.__liveSeconds+=2;});
+   await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().seconds===28802);
+   assert.equal((await state()).start,28742,"tail follows the recording on the real two-second poll");
+   await expectVisibleText("#sleepReplaySummary",/模拟 .*至 16:00:00/);
+   assert.equal(await page.evaluate(()=>window.__replays.length),1,"no replay on a normal page append");
+   await page.evaluate(()=>window.BodyTraceSleepVisual.setCursor(28799));
+   await expectVisibleText("#sleepWaveSelection",/AI 0.960/);
+   await zoom("all");
+   await expectVisibleText("#sleepReplaySummary",/实际 1次 \/ 2遍/);
+   await page.locator("#sleepInterventionTimes summary").click();
+   await page.locator("#sleepInterventionList button").first().click();
+   await expectVisibleText("#sleepCueDetails",/原计划 ×3.*实播 ×2/);
+   const held=await state();
+   assert.equal(held.span,60);
+   await page.evaluate(()=>{window.__liveSeconds+=2;window.__refreshTimeline();});
+   assert.equal((await state()).start,held.start,"do not steal a deliberately held view");
+   assert.equal((await state()).cursor,held.cursor);
+   await zoom("all");
+   assert.equal((await state()).span,28804);
+   await page.locator("#sleepReplayLoad").click();
+   assert.equal(await page.evaluate(()=>window.__replays.length),2);
+   await page.evaluate(()=>{window.__pcmIdle=15000;});await poll();
+   await expectVisibleText("#sleepStatus",/未写入新音频/);
    await page.evaluate(()=>{
     window.__dropSleepFrames=true;
     window.__realSleepNow=Date.now;
     Date.now=()=>window.__realSleepNow()+15000;
    });
-   await page.locator("#sleepOvernightTail").click();
-   assert.match(await page.locator("#sleepOvernightHealth").innerText(),/不能判断录音/);
+   await poll();
+   await expectVisibleText("#sleepStatus",/不能判断录音/);
    await page.evaluate(()=>{
     window.__dropSleepFrames=false;window.__pcmIdle=0;Date.now=window.__realSleepNow;
    });
-   await page.locator("#sleepOvernightAll").click();
-   assert.equal(await page.locator("#sleepOvernightHealth").isVisible(),false);
-   assert.match(await page.locator("#sleepOvernightBadge").innerText(),/录音中/);
+   await poll();
+   await expectVisibleText("#sleepStatus",/录音中/);
    await page.locator("#sleepFeedbackControls summary").first().click();
    assert.equal(await page.locator("#sleepFeedbackPanel").isVisible(),true);
    assert.equal(await page.locator("#sleepMicStart").isVisible(),false);
    await page.locator("#sleepMetricsTab").click();
-   assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
+   assert.equal(await chart.isVisible(),false);
    assert.equal(await page.locator("#sleepStart").isVisible(),false);
    await page.locator("#sleepBrowserTab").click();
    assert.equal(await page.locator("#sleepStart").isVisible(),true);
@@ -182,8 +242,25 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator("#sleepStop").count(),0);
    await page.locator("#sleepStart").click();
    assert.equal(await page.evaluate(()=>window.__recordingMutations),1);
+   await page.evaluate(()=>{
+    const native=window.BodyTraceNative;
+    native.sleepReadCachedForView=(id,t,m,g,request)=>{
+     const levels=Array(28805).fill(-60);
+     window.bodyTraceReceive({type:"sleep_analysis",id,cache_request:request,started_ms:1735776000000,
+      levels_dbfs:levels,peak_levels_dbfs:levels,short_levels_dbfs:levels,ai_snore_scores:levels.map(()=>0),events:[]});
+    };
+    native.sleepReplayPreview=()=>JSON.stringify({markers:[],hits:[],limits:[],floors:[]});
+    window.bodyTraceReceive({type:"sleep_recording_finished",id:"ongoing-smoke",saved:true});
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[{id:"ongoing-smoke",status:"completed",
+     started_ms:1735776000000,duration_ms:28805000,levels_cached:true}]});
+    delete native.sleepReadCachedForView;
+   });
+   assert.equal(await chart.isVisible(),true);
+   assert.equal((await state()).id,"ongoing-smoke");
+   assert.equal((await state()).span,28805,"same visible chart takes the finalized cache");
+   assert.equal(await page.locator("#sleepPlayTop").isEnabled(),true);
+   assert.equal(await page.evaluate(()=>window.__recordingMutations),1);
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
-   assert.equal(await page.locator("#sleepOvernight").isVisible(),false);
   });
   await run("sleep-start-during-history-read",async()=>{
    const button=page.locator("#sleepStart");
@@ -236,14 +313,14 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
   });
   await run("sleep-one-list-while-recording",async()=>{
    const select=page.locator("#sleepSessionSelect"),button=page.locator("#sleepStart");
-   const live=page.locator("#sleepOvernight"),chart=page.locator("#sleepVisualization");
+   const live=page.locator("#sleepOvernightMark"),chart=page.locator("#sleepVisualization");
    const chartState=()=>page.evaluate(()=>window.BodyTraceSleepVisual.state());
    const sendCache=(index,count=7200)=>page.evaluate(([index,count])=>window.__cacheReply(index,count),[index,count]);
    try{
     await page.evaluate(()=>{
      document.getElementById("sleepFeedbackControls").open=false;
      const native=window.BodyTraceNative,actions=window.__recorderActions=[],reads=window.__cacheReads=[];
-     window.__priorOverview=native.sleepLiveOverview;
+     window.__priorOverview=native.sleepLiveTimeline;
      for(const name of ["sleepStart","sleepStop","sleepAnalyze","sleepPlay","sleepPlaySequence","sleepMicMonitorStart","sleepMicMonitorStop"])
       native[name]=()=>actions.push(name);
      native.sleepReadCachedForView=(id,threshold,min,gap,request)=>reads.push({id,request});
@@ -259,16 +336,6 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
        live_loudness_limit_dbfs:levels.map((_,i)=>-52+2*Math.sin(i/130)),events:[]});
      };
      window.__liveSeconds=28800;
-     native.sleepLiveOverview=(id,range,request)=>{
-      const n=window.__liveSeconds,bins=range===-1?360:60;
-      const scores=Array.from({length:bins},(_,i)=>i%36===9?.9:i%11===0?null:.04);
-      const levels=scores.map((v,i)=>-61+4*Math.sin(i/24)+5*Math.cos(i*3)+v*26);
-      window.bodyTraceReceive({type:"sleep_live_overview",id,request,sample_count:n,
-       from_second:range===-1?0:n-60,to_second:n,started_ms:1735776000000,
-       seconds_per_bin:Math.ceil(n/bins),levels,peaks:levels.map(v=>v+12),short_levels:levels.map(v=>v+5),scores,
-       live_loudness_limit_dbfs:levels.map((_,i)=>-50+3*Math.sin(i/25)),
-       snore_metrics:{valid_seconds:28000,snore_seconds:280}});
-     };
      const old={id:"yesterday",status:"completed",levels_cached:true,duration_ms:7200000,started_ms:1735689600000,bytes:24000000,
       snore_metrics:{valid_seconds:7200,snore_seconds:360}};
      window.__oldRows=[old,{...old,id:"older",started_ms:1735603200000},
@@ -281,6 +348,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     await button.click();
     await page.evaluate(()=>window.bodyTraceReceiveFeedback({type:"sleep_feedback_status",recording:true,
      active_id:"today",active_started_ms:1735776000000,microphone_active:true}));
+    await live.waitFor({state:"visible"});
     assert.equal(await live.isVisible(),true,"fast recorder broadcast precedes the disk listing");
     await sendCache(0);
     await page.evaluate(()=>window.__list());
@@ -289,17 +357,13 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.deepEqual(await select.locator("option").evaluateAll(options=>options.map(o=>o.value)),
       ["today","yesterday","older","unscored"]);
     assert.match(await select.locator('option[value="today"]').textContent(),/录音中.*2025.*08:00/);
-    assert.equal(await page.locator("#sleepOvernightAll").getAttribute("aria-pressed"),"true");
-    assert.match(await page.locator("#sleepOvernightStatus").innerText(),/已录 8小时00分00秒/);
+    await page.locator("#sleepWaveCanvas").waitFor({state:"visible"});
+    assert.equal((await chartState()).id,"today");
+    assert.equal((await chartState()).span,28800);
+    await expectVisibleText("#sleepStatus",/录音中.*8小时00分00秒/);
     await expectVisibleText("#sleepNightQuickSnore",/04分40秒.*1.0%/);
-    const candidatePixels=await page.locator("#sleepOvernightGraph").evaluate(canvas=>{
-     const context=canvas.getContext("2d");
-     return [0,9,15].map(i=>{
-      const [r,g,b,a]=context.getImageData(Math.floor(41+(i+.5)*679/360),270,1,1).data;
-      return a>120&&r>225&&g<170&&b>150; // tolerate subpixel antialiasing of narrow bins
-     });
-    });
-    assert.deepEqual(candidatePixels,[false,true,false],"only a scored positive bin is shown");
+    await expectVisibleText("#sleepDensityLegend",/鼾声密度/);
+    assert.equal((await chartState()).events,72,"AI scored candidate periods on the complete shared renderer");
     await page.locator("#toast").waitFor({state:"hidden"});
     await page.screenshot({path:path.join(out,"sleep-active.png")});
     await select.selectOption("yesterday");
@@ -329,8 +393,10 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     await select.selectOption("older");
     await select.selectOption("today");
     await sendCache(2);
+    await live.waitFor({state:"visible"});
     assert.equal(await live.isVisible(),true,"the picker works while cache reads are pending");
-    assert.equal((await chartState()).id,"");
+    assert.equal((await chartState()).id,"today");
+    assert.equal((await chartState()).seconds,28802);
     await select.selectOption("yesterday");
     await select.selectOption("older");
     await select.selectOption("yesterday");
@@ -392,7 +458,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
      delete native.sleepReadCachedForView;
      delete native.sleepReplaySettingsForPreview;
      delete native.sleepReplayPreview;
-     native.sleepLiveOverview=window.__priorOverview;
+     native.sleepLiveTimeline=window.__priorOverview;
      window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]});
     });
    }

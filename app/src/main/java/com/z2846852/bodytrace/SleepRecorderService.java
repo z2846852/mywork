@@ -156,6 +156,8 @@ public final class SleepRecorderService extends Service {
                 if(offset>=0)event.put("detector_offset_ms",offset);
             }
             SleepSessions.appendFeedback(context,session,event);
+            LiveSleepTrace trace=activeUiTrace;
+            if(trace!=null&&session.equals(trace.id))trace.observeEvent(event);
             if("cue".equals(kind)){
                 recordingCueCount++;
                 if(settings!=null&&settings.actualVibrationMs>0)recordingVibrationCount++;
@@ -185,6 +187,8 @@ public final class SleepRecorderService extends Service {
             if(direction==null)event.put("available",available);
             else event.put("direction",direction).put("screen_off",screenOff);
             SleepSessions.appendFeedback(context,session,event);
+            LiveSleepTrace trace=activeUiTrace;
+            if(trace!=null&&session.equals(trace.id))trace.observeEvent(event);
         }catch(Exception error){recordingJournalIncomplete=true;journalError="手机翻转记录保存失败："+error.getMessage();}
     }
     static void recordPreview(android.content.Context context,SnoreFeedbackController.Settings settings,int duration){
@@ -306,12 +310,18 @@ public final class SleepRecorderService extends Service {
     }
     static boolean isFeedbackEnabled() { return feedbackEnabled; }
 
-    static JSONObject liveOverview(String session,int range)throws Exception{
+    static LiveSleepTrace currentTrace(String session){
         LiveSleepTrace trace=activeUiTrace;
-        return trace!=null&&session.equals(currentId)&&session.equals(trace.id)
-            ?trace.overview(range).put("pcm_idle_ms",Math.max(0,
-                SystemClock.elapsedRealtime()-lastRecordedPcmElapsed))
-            :new JSONObject().put("id",session);
+        return trace!=null&&session.equals(currentId)&&session.equals(trace.id)?trace:null;
+    }
+
+    static JSONObject liveTimeline(String session,int from,int revision,int eventFrom)throws Exception{
+        LiveSleepTrace trace=currentTrace(session);
+        if(trace==null)return new JSONObject().put("id",session);
+        JSONObject page=trace.timeline(from,revision,eventFrom)
+            .put("pcm_idle_ms",Math.max(0,SystemClock.elapsedRealtime()-lastRecordedPcmElapsed));
+        if(recordingJournalIncomplete)page.put("feedback_journal_incomplete",true);
+        return page;
     }
 
     static JSONObject feedbackStatus(android.content.Context c) throws Exception {
@@ -456,6 +466,7 @@ public final class SleepRecorderService extends Service {
             recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";recordingJournalIncomplete=false;
             snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
+            liveTrace=new LiveSleepTrace(id,recordedStartMs);activeUiTrace=liveTrace;
             started=true;currentId=id;lifecycleId="";
             feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
             feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待持续鼾声达到门槛";
@@ -517,8 +528,7 @@ public final class SleepRecorderService extends Service {
                 // Align both recorded envelope and inference blocks to the first
                 // sample written to M4A, even when upgrading mic-only mode.
                 if(writer!=null&&recordEnvelope==null){
-                    final LiveSleepTrace trace=new LiveSleepTrace(id,recordedStartMs);
-                    liveTrace=trace;activeUiTrace=trace;
+                    final LiveSleepTrace trace=liveTrace;
                     recordEnvelope=new SleepAudioAnalyzer.EnvelopeAccumulator(SAMPLE_RATE,1,(rms,peak,shortRms)->{
                         int n=trace.addEnvelope(rms,peak,shortRms);
                         if(n>0&&n%30==0)checkpointLiveTrace(trace);

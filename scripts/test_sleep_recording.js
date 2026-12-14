@@ -4,23 +4,28 @@ const assets=path.resolve(__dirname,"../app/src/main/assets");
 const sleepVisualization=fs.readFileSync(path.join(assets,"sleep_visualization.js"),"utf8");
 const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 
-// Run the actual live-overview code with controlled bridge replies and time.
+// Run the actual live timeline code with controlled bridge replies and time.
 {
  const start=sleepJS.indexOf(' let activeNightId=');
- const end=sleepJS.indexOf(' $("sleepOvernightAll").onclick',start);
+ const end=sleepJS.indexOf(' $("sleepOvernightMark").onclick',start);
  assert.ok(start>=0&&end>start);
  const source=sleepJS.slice(start,end);
  function fixture(){
   const nodes=new Map(),sent=[];
   let now=1000;
-  const native={sleepLiveOverview(id,range,request){sent.push({id,range,request,sentAt:now});}};
-  const app=vm.runInNewContext(source+';function changeSelection(id){selectedId=id;} ({requestNight,selectNightRange,acceptNightFrame,applyNightStatus})',{
+  let painted=0;
+  const native={sleepLiveTimeline(id,from,revision,events,request){sent.push({id,from,revision,events,request,sentAt:now});}};
+  const app=vm.runInNewContext(source+`;
+    function changeSelection(id){selectedId=id;analysis=null;}
+    ({requestNight,acceptNightFrame,applyNightStatus,health:()=>nightWarning,
+     select(id){changeSelection(id);nightGeneration++;showNightFrame();requestNight(true);}})`,{
    $(id){
     if(!nodes.has(id))nodes.set(id,{classList:{contains:()=>true},setAttribute(){},getContext(){return null;}});
     return nodes.get(id);
    },bridge:()=>native,document:{hidden:false},sleepView:"browser",duration:String,
    sessions:[],recording:false,selectedId:"",explicitSelection:"",stopTimer:0,pendingFinalizedId:"",
-   current(){return null;},
+   pendingReplay:null,analysis:null,window:{BodyTraceSleepVisual:{updateLive(a){painted=a.levels_dbfs.length;}}},
+   current(){return null;},initAnalysis(){},renderEvents(){},applyLiveFilters(){},estimateNoiseFloor(){return null;},
    finishStart(){},renderRecorderStatus(){},renderQuickSnore(){},
    Date:{now:()=>now}
   });
@@ -28,10 +33,15 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
    sent,step(ms,poll=true){now+=ms;if(poll)app.requestNight();},refresh(){app.requestNight(true);},
    start(id="night-a"){app.applyNightStatus({recording:true,active_id:id});},
    stop(){app.applyNightStatus({recording:false});},
-   range(range){app.selectNightRange(range);},
-   response(req,count,extra={}){app.acceptNightFrame({...req,sample_count:count,...extra});},
-   label(){return nodes.get("sleepOvernightStatus")?.textContent;},
-   health(){return nodes.get("sleepOvernightHealth")?.textContent;}
+   select:app.select,
+   response(req,count,extra={}){
+    const data=Array(count-req.from).fill(-60);
+    app.acceptNightFrame({...req,sample_count:count,from_second:req.from,to_second:count,revision:req.revision,
+     feedback_events:[],feedback_total:0,feedback_from:0,levels_dbfs:data,short_levels_dbfs:data,peak_levels_dbfs:data,
+     ai_snore_scores:data,ai_speech_scores:data,live_loudness_limit_dbfs:data,...extra});
+   },
+   label(){return painted?"已录 "+painted:"";},
+   health:app.health
   };
  }
  {
@@ -62,16 +72,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  {
   const f=fixture();
   f.start();
-  assert.equal(f.sent[0].range,-1,"show the entire recording by default");
-  f.range(-2);
-  f.range(-1);
+  assert.equal(f.sent[0].from,0,"show the entire recording by default");
+  f.select("history");
+  f.select("night-a");
   for(let i=0;i<20;i++)f.refresh();
-  assert.equal(f.sent.length,2,"rapid range switches and forced refreshes have a global 2-slot cap");
+  assert.equal(f.sent.length,2,"rapid session switches and forced refreshes have a global 2-slot cap");
   f.response(f.sent[0],101);
   assert.equal(f.sent.length,3,"obsolete replies release their slots for the current view");
-  assert.equal(f.sent[2].range,-1);
+  assert.equal(f.sent[2].from,0);
   f.response(f.sent[1],102);
-  assert.doesNotMatch(f.label(),/已录/,"neither an old range nor the first visit to the current range may paint");
+  assert.doesNotMatch(f.label(),/已录/,"neither an old session nor the first visit to the current range may paint");
   f.response(f.sent[2],103);
   assert.equal(f.label(),"已录 103");
  }

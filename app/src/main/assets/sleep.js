@@ -240,6 +240,23 @@
   const missed=Number(info?.missing_seconds)||0,masked=Number(info?.feedback_masked_seconds)||0;
   return {missed,masked,unknown:Math.max(0,missed-masked)};
  }
+ function initAnalysis(evt){
+   const hasAi=aiAvailable();
+   $("sleepDetectionMode").value=detectorModeBySession.get(selectedId)||(hasAi?"ai":"level");
+   const knownScore=$("sleepDetectionMode").value==="speech"?
+    speechThresholdBySession.get(selectedId)??SPEECH_DEFAULT_SCORE:
+    snoreThresholdBySession.get(selectedId)??AI_DEFAULT_SCORE;
+   $("sleepSnoreThreshold").value=knownScore.toFixed(2);
+   $("sleepSnoreThresholdText").textContent=knownScore.toFixed(2);
+   if(!noiseBySession.has(selectedId)){
+    const floor=estimateNoiseFloor(evt.levels_dbfs,evt.peak_levels_dbfs,evt.short_levels_dbfs,evt.captured_in_app===true);
+    if(floor!==null)noiseBySession.set(selectedId,floor);
+   }
+   const known=thresholdBySession.get(selectedId);
+   setThreshold(known??((noiseFloor()??-42)+DEFAULT_ABOVE_BACKGROUND),false);
+   analysis.background_dbfs=noiseFloor();
+   applyLiveFilters(false);
+ }
  function requestCache(id){
   loadingCachedId=id;
   const request=++cacheRequest;
@@ -251,7 +268,7 @@
  }
  function readCachedIfAvailable(id){
   const target=sessions.find(s=>s.id===id);
-  if(busy||id===activeNightId||analysis?.id===id||!hasCache(target)||
+  if(busy||id===activeNightId||(analysis?.id===id&&!analysis.live)||!hasCache(target)||
    !["completed","interrupted"].includes(target.status)||
    !(bridge()?.sleepReadCachedForView||bridge()?.sleepReadCached))return;
   requestCache(id);
@@ -269,6 +286,7 @@
   $("sleepPlaybackStatus").textContent="";
   window.BodyTraceSleepVisual?.clear?.();
   analysis=null;
+  pendingReplay=null;lastReplayKey="";
   selectedId=id;
   eventLimit=80;feedbackEventLimit=40;
  }
@@ -280,7 +298,7 @@
   if(manual){explicitSelection=id;pendingImportId="";pendingFinalizedId="";}
   const switchingLive=activeNightId&&id!==selectedId&&(selectedId===activeNightId||id===activeNightId);
   changeSelection(id);
-  if(switchingLive){nightGeneration++;nightFrame=null;}
+  if(switchingLive)nightGeneration++;
   render();
   if(switchingLive){showNightFrame();requestNight(true);}
   // A local recording is never decoded just because it was opened.
@@ -512,7 +530,7 @@
  }
  function renderRecorderStatus(){
   const elapsed=nightFrame?.sample_count;
-  const warning=$("sleepOvernightHealth").textContent;
+  const warning=nightWarning;
   $("sleepStatus").textContent=stopTimer?"正在停止并保存…":recording?
    (warning||"录音中")+(elapsed?" · "+duration(elapsed):""):startMessage||"未录音";
   $("sleepStatus").classList.toggle("sleep-live",recording);
@@ -558,12 +576,12 @@
   const {missed,masked,unknown}=missingLiveScores();
   $("sleepAnalyze").textContent=loadingCachedId?"读取结果…":
    busy?"AI 分析中":missed?"手动补算":"分析录音";
-  $("sleepAnalyze").hidden=!chosen||audioPruned||ready&&!unknown&&!busy&&!loadingCachedId;
+  $("sleepAnalyze").hidden=viewingLive()||!chosen||audioPruned||ready&&!unknown&&!busy&&!loadingCachedId;
   $("sleepAnalyzeHint").textContent=audioPruned?"音频已清理 · 曲线和事件保留":ready?(missed?
    ["录音时已分析",masked?masked+" 秒反馈已排除":"",unknown?unknown+" 秒无 AI 数据":""].filter(Boolean).join(" · "):
    (analysis.analysis_source==="live_pcm"?"录音时已分析":"")):
    hasCache(chosen)?"已有声音数据":recording?"这条录音没有缓存，录音结束后可手动分析":"无预存分析结果，可手动分析此录音";
-  $("sleepAnalyzeHint").hidden=!chosen||busy||!!loadingCachedId||!$("sleepAnalyzeHint").textContent;
+  $("sleepAnalyzeHint").hidden=viewingLive()||!chosen||busy||!!loadingCachedId||!$("sleepAnalyzeHint").textContent;
   const select=$("sleepSessionSelect");
   select.replaceChildren();
   if(!sessions.length){
@@ -724,23 +742,59 @@
   $("sleepReplayList").replaceChildren();
   window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{status:"unavailable",message});
  }
+ let pendingReplay=null,liveReplaySeq=0,lastReplayKey="",lastReplayAt=0,liveReplayIssue="";
+ function refreshLiveReplay(key,p){
+  const now=Date.now(),source=analysis.ai_snore_scores;
+  if(!bridge()?.sleepLiveReplay){setReplayIssue("需更新 APK");return false;}
+  if(!source.some(Number.isFinite)){setReplayIssue("等待 AI 得分");return false;}
+  if(viewingLive()&&nightVisible()&&!nightLoading()&&
+     (key!==lastReplayKey||now-lastReplayAt>=30000)){
+   lastReplayKey=key;lastReplayAt=now;liveReplayIssue="";
+   const request=++liveReplaySeq;
+   pendingReplay={key,request,source,through:source.length,limits:[],floors:[],hits:[],markers:[]};
+   try{bridge().sleepLiveReplay(selectedId,JSON.stringify(p),source.length,request);}
+   catch(_){pendingReplay=null;liveReplayIssue="重算失败，请重试";}
+  }
+  if(liveReplayIssue){setReplayIssue(liveReplayIssue);return false;}
+  if(replayResult?.key===key&&replayResult.source===source)return true;
+  setReplayIssue(pendingReplay?.key===key?"计算中…":"待重算");
+  return false;
+ }
+ function acceptLiveReplay(evt){
+  const task=pendingReplay;
+  if(!task||evt.request!==task.request||!viewingLive()||evt.id!==selectedId||
+     task.source!==analysis?.ai_snore_scores||task.key!==selectedId+JSON.stringify(replayParams()))return;
+  const from=evt.from_second??0,end=evt.to_second??evt.through_second;
+  if(evt.error||evt.through_second!==task.through||from!==task.limits.length||
+    !Number.isInteger(end)||end<=from||end>task.through||
+    !["markers","hits","limits","floors"].every(k=>Array.isArray(evt[k]))||
+    evt.limits.length!==end-from||evt.floors.length!==end-from){
+   pendingReplay=null;liveReplayIssue="重算失败，请重试";setReplayIssue(liveReplayIssue);return;
+  }
+  for(const key of ["markers","hits","limits","floors"])task[key].push(...evt[key]);
+  if(end!==task.through)return;
+  pendingReplay=null;replayResult=task;
+  renderReplay();
+ }
  function renderReplay(){
   const panel=$("sleepReplayPanel"),valid=analysis?.id===selectedId&&aiAvailable()&&Array.isArray(analysis.short_levels_dbfs)&&analysis.short_levels_dbfs.length===analysis.levels_dbfs.length;
   panel.hidden=!valid;$("sleepReplayControls").hidden=!valid;$("sleepReplayLoad").hidden=!valid;
   if(!valid){window.BodyTraceSleepVisual?.setReplayPreview?.("",null);return;}
-  if(replaySession!==selectedId){replaySession=selectedId;replayResult=null;replayLimit=60;loadReplaySettings();}
+  if(replaySession!==selectedId){replaySession=selectedId;replayResult=null;lastReplayKey="";replayLimit=60;loadReplaySettings();}
   const p=replayParams();
   if(!p){setReplayIssue("参数超出范围");return;}
-  if(!bridge()?.sleepReplayPreview){setReplayIssue("需更新 APK");return;}
   const key=selectedId+JSON.stringify(p);
-  if(replayResult?.key!==key||replayResult.source!==analysis.ai_snore_scores){
+  if(analysis.live){
+   if(!refreshLiveReplay(key,p))return;
+  }else if(replayResult?.key!==key||replayResult.source!==analysis.ai_snore_scores){
+   if(!bridge()?.sleepReplayPreview){setReplayIssue("需更新 APK");return;}
    try{const result=JSON.parse(bridge().sleepReplayPreview(JSON.stringify({...p,scores:analysis.ai_snore_scores,rms:analysis.levels_dbfs,shortRms:analysis.short_levels_dbfs})));
     if(result.error||!Array.isArray(result.markers)||!Array.isArray(result.hits))throw Error("模拟结果不完整");replayResult={...result,key,source:analysis.ai_snore_scores};replayLimit=60;
    }catch(e){setReplayIssue("重算失败，请重试");return;}
   }
   const actual=(analysis.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({second:Number(e.offset_ms)/1000,actual:true,event:e})).filter(e=>Number.isFinite(e.second));
   const simulated=replayResult.markers.map(e=>({...e,actual:false}));
-  $("sleepReplayStatus").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次";
+  $("sleepReplayStatus").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次"+(analysis.live?" · 模拟截至 "+duration(replayResult.through):"");
   const list=$("sleepReplayList");list.replaceChildren();
   const items=[...actual,...simulated].sort((x,y)=>x.second-y.second);
   for(const m of items.slice(0,replayLimit)){
@@ -749,13 +803,13 @@
    label.style.color=m.actual?"#9380ce":"#329875";
    const controls=document.createElement("div");controls.className="actions";
    for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.disabled=name==="回听"&&(recording||cleanupRunning||current()?.audio_pruned===true);btn.onclick=()=>{if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording){window.BodyTraceSleepVisual?.prepareExternalPlayback?.();bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));}};controls.append(btn);}
-   const info=document.createElement("div");info.append(label);if(m.actual){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
+   const info=document.createElement("div");info.append(label);if(m.actual&&!analysis.live){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
   }
   if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
-  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
+  window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{through:replayResult.through,markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};
- $("sleepReplayLoad").onclick=()=>{$("sleepShowReplayMarkers").checked=true;replayResult=null;loadReplaySettings();renderReplay();window.BodyTraceSleepVisual?.refreshLayers?.();};
+ $("sleepReplayLoad").onclick=()=>{$("sleepShowReplayMarkers").checked=true;replayResult=null;lastReplayKey="";loadReplaySettings();renderReplay();window.BodyTraceSleepVisual?.refreshLayers?.();};
  $("sleepReplayApply").onclick=()=>{const p=replayParams();if(!p)return;for(const [id,val] of [["sleepFeedbackTriggerWindow",p.window],["sleepFeedbackMinimum",p.count],["sleepFeedbackThreshold",p.ai],["sleepFeedbackTriggerRise",p.rise],["sleepFeedbackRepeat",p.repeat]])$(id).value=val;$("sleepFeedbackRepeat").dispatchEvent(new Event("input"));$("sleepFeedbackRepeat").dispatchEvent(new Event("change"));};
  const phoneFlipLabel=direction=>({face_up:"翻到屏幕朝上",face_down:"翻到屏幕朝下"}[direction]||"手机翻转");
  let flipHistorySession=null,flipHistoryLimit=30;
@@ -842,8 +896,9 @@
   const panel=$("sleepRecordedFeedback"),root=$("sleepRecordedFeedbackList");
   const valid=analysis?.id===selectedId;
   renderReplay();
-  panel.hidden=!valid;$("sleepFeedbackTimelineLegend").hidden=!valid;
-  root.replaceChildren();if(!valid)return;
+  // The live journal is a chart projection, not the entire exportable log.
+  panel.hidden=!valid||analysis.live;$("sleepFeedbackTimelineLegend").hidden=!valid;
+  root.replaceChildren();if(!valid||analysis.live)return;
   const items=Array.isArray(analysis.feedback_events)?analysis.feedback_events:[];
   const cues=items.filter(e=>e.kind==="cue"),sounds=cues.filter(e=>e.sound_enabled??!e.vibration),vibrations=cues.filter(e=>e.vibration);
   const previews=items.filter(e=>e.kind==="preview").length,manual=items.filter(e=>e.kind==="manual").length;
@@ -1289,18 +1344,19 @@
  }
  // Read only the recorder's in-memory numeric trace. This never starts, stops,
  // replays or runs a second analysis of the current recording.
- let activeNightId="",nightRange=-1,nightFrame=null,nightSeq=0,nightGeneration=0;
+ let activeNightId="",nightFrame=null,nightSeq=0,nightGeneration=0,nightWarning="";
+ const nightColumns=["levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores","live_loudness_limit_dbfs"];
+ let nightData=null,nightCursor=0,nightRevision=0,nightNoiseAt=0;
  let nightAcceptedSeq=0,nightLastResponseAt=0;
  const viewingLive=()=>!!activeNightId&&selectedId===activeNightId;
  const liveLabel=ms=>"● 录音中"+(ms>0?" · "+time(ms):"");
  const nightPending=new Map(),nightMaxPending=2,nightRetryMs=5000,nightExpireMs=15000;
- const nightPanel=$("sleepOvernight"),nightCanvas=$("sleepOvernightGraph");
  function nightVisible(){
   return !!activeNightId&&sleepView==="browser"&&!document.hidden&&
    $("page-sleep").classList.contains("active");
  }
  function requestNight(force=false){
-  if(!nightVisible()||!bridge()?.sleepLiveOverview)return;
+  if(!nightVisible()||!bridge()?.sleepLiveTimeline)return;
   updateNightHealth();
   const now=Date.now();
   for(const [seq,req] of nightPending){
@@ -1310,124 +1366,107 @@
   // Retry without discarding an older reply that can still advance this view.
   if(!force&&[...nightPending.values()].some(req=>
    req.generation===nightGeneration&&now-req.sentAt<nightRetryMs))return;
-  const seq=++nightSeq;
-  nightPending.set(seq,{generation:nightGeneration,id:activeNightId,sentAt:now});
-  // While browsing a different night only poll the small tail for elapsed
-  // time and recorder health. It must never touch the selected night's chart.
-  try{bridge().sleepLiveOverview(activeNightId,viewingLive()?nightRange:-2,seq);}
+  const seq=++nightSeq,from=viewingLive()?nightCursor:-1,events=nightData?.feedback_events.length||0;
+  nightPending.set(seq,{generation:nightGeneration,id:activeNightId,sentAt:now,from,events,revision:nightRevision});
+  try{bridge().sleepLiveTimeline(activeNightId,from,nightRevision,events,seq);}
   catch(_){nightPending.delete(seq);}
- }
- function nightTime(frame,seconds){
-  if(frame.started_ms>0)return new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",
-   hour:"2-digit",minute:"2-digit",...(nightRange===-1?{}:{second:"2-digit"}),hourCycle:"h23"})
-   .format(new Date(frame.started_ms+seconds*1000));
-  return "+ "+duration(seconds);
- }
- function drawNight(){
-  const ctx=nightCanvas.getContext("2d"),w=nightCanvas.width,h=nightCanvas.height,f=nightFrame;
-  if(!ctx)return;
-  ctx.clearRect(0,0,w,h);
-  ctx.fillStyle="#a9cbbf";ctx.font="20px sans-serif";
-  ctx.fillText("声音 dBFS",10,22);ctx.fillText("AI 得分",10,184);
-  ctx.fillText("疑似鼾声",10,261);
-  ctx.strokeStyle="#294743";ctx.lineWidth=1;
-  for(const y of [34,67,100,133,155,194,236,279]){
-   ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
-  }
-  if(!f?.levels?.length)return;
-  const n=f.levels.length,left=41,dx=(w-left)/n;
-  const db=v=>154-Math.max(0,Math.min(1,(v+90)/90))*119;
-  for(let i=0;i<n;i++){
-   const x=left+(i+.5)*dx,level=f.levels[i],peak=(f.short_levels||f.peaks)[i],score=f.scores[i];
-   if(Number.isFinite(peak)||Number.isFinite(level)){
-    const py=db(Number.isFinite(peak)?peak:level),y=Number.isFinite(level)?Math.max(py,db(level)):155;
-    ctx.fillStyle="#326558";ctx.fillRect(x-dx*.35,y,Math.max(1,dx*.7),155-y);
-    ctx.fillStyle="#87dab2";ctx.fillRect(x-dx*.25,py,Math.max(1,dx*.5),Math.max(1,y-py));
-   }
-   if(Number.isFinite(score)){
-    const v=Math.max(0,Math.min(1,score)),bh=Math.max(2,42*v);
-    ctx.fillStyle="#c3a5f0";ctx.fillRect(x-dx*.25,236-bh,Math.max(1,dx*.5),bh);
-    if(score>=AI_DEFAULT_SCORE){
-     ctx.fillStyle="#f293a9";ctx.fillRect(x-dx*.42,266,Math.max(1,dx*.84),11);
-    }
-   }
-  }
-  ctx.fillStyle="#a9cbbf";ctx.font="15px sans-serif";
-  for(const value of [-90,-60,-30,0])ctx.fillText(String(value),4,Math.max(41,db(value)));
-  const limits=f.live_loudness_limit_dbfs||[];
-  ctx.beginPath();ctx.strokeStyle="#70def2";ctx.lineWidth=2;let previous=false;
-  for(let i=0;i<n;i++){
-   const v=limits[i];if(!Number.isFinite(v)){previous=false;continue;}
-   const x=left+(i+.5)*dx,y=db(v);
-   if(previous)ctx.lineTo(x,y);else{ctx.moveTo(x-.5,y);ctx.lineTo(x+.5,y);}
-   previous=true;
-  }
-  ctx.stroke();
  }
  function updateNightHealth(){
   const staleReply=nightLastResponseAt>0&&Date.now()-nightLastResponseAt>=10000;
   const stalledPcm=Number.isFinite(nightFrame?.pcm_idle_ms)&&nightFrame.pcm_idle_ms>=10000;
-  const health=$("sleepOvernightHealth");
-  health.textContent=staleReply?"实时图暂未更新，不能判断录音是否仍在继续":
+  nightWarning=staleReply?"实时图暂未更新，不能判断录音是否仍在继续":
     stalledPcm?"录音已至少 10 秒未写入新音频":"";
-  health.hidden=!health.textContent;
-  $("sleepOvernightBadge").textContent=health.hidden?"● 录音中":
-    staleReply?"状态待确认":"录音停滞";
   renderRecorderStatus();
  }
- function showNightFrame(){
-  const f=nightFrame;
+ function nightLoading(){
+  return nightFrame&&(nightCursor<nightFrame.sample_count||
+   (nightData?.feedback_events.length||0)<nightFrame.feedback_total);
+ }
+ function showNightFrame(changed=false){
   updateNightHealth();
   if(!viewingLive())return;
   renderQuickSnore(current());
-  $("sleepOvernightAll").setAttribute("aria-pressed",String(nightRange===-1));
-  $("sleepOvernightTail").setAttribute("aria-pressed",String(nightRange===-2));
-  $("sleepOvernightDetail").hidden=nightRange<0;
-  $("sleepOvernightPrev").disabled=nightRange<=0;
-  $("sleepOvernightNext").disabled=!f||nightRange+60>=f.sample_count;
-  $("sleepOvernightStatus").textContent=f?.sample_count?
-   "已录 "+duration(f.sample_count)+(f.limited?" · 已达到图表记录上限":""):
-   bridge()?.sleepLiveOverview?"等待读取声音数据…":"请更新完整 APK 后查看实时声音图。";
-  $("sleepOvernightLoudnessKey").textContent=f?.live_loudness_limit_dbfs?.some(Number.isFinite)?
-   "绿柱：实测短时响度 · 蓝线：实际门槛"+(f.seconds_per_bin>1?"（每格最低门槛）":""):
-   "绿柱：实测短时响度 · 暂无实际门槛（反馈关闭或该秒无有效判定）";
-  $("sleepOvernightFrom").textContent=f?.sample_count?nightTime(f,f.from_second):"—";
-  $("sleepOvernightTo").textContent=f?.sample_count?nightTime(f,f.to_second):"—";
-  $("sleepOvernightCandidateKey").hidden=!f?.scores?.some(Number.isFinite);
-  drawNight();
+  const status=$("sleepOvernightStatus");
+  status.textContent=!nightFrame?.sample_count?"等待首秒声音数据…":
+   nightLoading()?"正在读取录音时间线…":nightFrame.limited?"已达到图表记录上限":"";
+  status.hidden=!status.textContent;
+  if(!nightData||!nightCursor||nightLoading())return;
+  if(analysis!==nightData){
+   analysis=nightData;
+   initAnalysis(analysis);
+   nightNoiseAt=nightCursor;
+  }else if(changed){
+   // Avoid re-sorting a whole night every two seconds.
+   if(nightCursor-nightNoiseAt>=30){
+    const floor=estimateNoiseFloor(analysis.levels_dbfs,analysis.peak_levels_dbfs,analysis.short_levels_dbfs,true);
+    if(floor!==null){analysis.background_dbfs=floor;noiseBySession.set(selectedId,floor);updateThreshold();}
+    nightNoiseAt=nightCursor;
+   }
+   applyLiveFilters(false);
+  }else return;
+  renderEvents();
+  window.BodyTraceSleepVisual?.updateLive?.(analysis);
  }
- function selectNightRange(range){
-  if(nightRange===range)return;
-  nightRange=range;nightFrame=null;nightGeneration++;
-  showNightFrame();requestNight(true);
+ function mergeNightPage(evt,req){
+  const from=evt.from_second,end=evt.to_second,marks=evt.feedback_events;
+  // A slow retry may overlap a just-applied page. Accept its newer tail
+  // without duplicating events or letting an older reply roll the view back.
+  const have=nightData?.feedback_events.length||0;
+  if(req.from>nightCursor||req.events>have||req.revision>nightRevision||
+     (req.from!==nightCursor&&end<nightCursor)||
+     !Number.isInteger(from)||from<0||from>req.from||!Number.isInteger(end)||
+     end<from||end>evt.sample_count||!Number.isInteger(evt.revision)||evt.revision<nightRevision||
+     !nightColumns.every(k=>Array.isArray(evt[k])&&evt[k].length===end-from)||
+     evt.feedback_from!==req.events||!Array.isArray(marks)||
+     !Number.isInteger(evt.feedback_total)||req.events+marks.length>evt.feedback_total)return false;
+  if(!nightData){
+   nightData={id:evt.id,live:true,captured_in_app:true,analysis_source:"live_pcm",date_basis:"recorded_at",
+    started_ms:evt.started_ms,feedback_journal_version:evt.feedback_journal_version,feedback_events:[]};
+   for(const key of nightColumns)nightData[key]=[];
+  }
+  for(const key of nightColumns){
+   const target=nightData[key],values=evt[key];
+   for(let i=0;i<values.length;i++)target[from+i]=values[i];
+  }
+  if(req.events+marks.length>have)nightData.feedback_events=nightData.feedback_events.concat(marks.slice(have-req.events));
+  if(evt.feedback_journal_incomplete)nightData.feedback_journal_error="实时提醒记录可能不完整";
+  // Rewind on *any* late inference correction. Continue at the returned
+  // cursor, not the old array length, or further corrected pages can be lost.
+  nightCursor=end;nightRevision=evt.revision;
+  return true;
  }
  function acceptNightFrame(evt){
   const req=nightPending.get(evt.request);
   if(!req||evt.id!==req.id)return;
   nightPending.delete(evt.request);
   const now=Date.now();
-  if(req.generation!==nightGeneration||evt.request<=nightAcceptedSeq||
-   now-req.sentAt>=nightExpireMs){
-   // A retired view can free the last slot while the current one is empty.
-   // Refresh it promptly rather than waiting for the next interval.
-   if(!nightFrame)requestNight();
+  if(req.generation!==nightGeneration||evt.request<=nightAcceptedSeq||now-req.sentAt>=nightExpireMs){
+   if(!nightFrame||nightLoading())requestNight();
    return;
   }
+  if(!Number.isInteger(evt.sample_count)||evt.sample_count<0||evt.sample_count>43200||
+     evt.sample_count<(nightFrame?.sample_count||0))return;
+  if(req.from>=0&&!mergeNightPage(evt,req))return;
   nightAcceptedSeq=evt.request;
   nightLastResponseAt=now;
-  nightFrame=typeof evt.sample_count==="number"?evt:null;
+  nightFrame=evt;
   const active=sessions.find(s=>s.id===activeNightId);
   if(active&&!active.started_ms&&evt.started_ms>0){
    active.started_ms=evt.started_ms;
    const option=$("sleepSessionSelect").options[0];
    if(option?.value===active.id)option.textContent=liveLabel(evt.started_ms);
   }
-  if(nightVisible())showNightFrame();
+  if(!nightVisible())return;
+  showNightFrame(evt.to_second>evt.from_second||evt.feedback_events?.length>0||evt.feedback_journal_incomplete);
+  // Catch up after a locked screen in bounded pages, painting once complete.
+  if(viewingLive()&&nightLoading()&&(nightCursor!==req.from||evt.feedback_events?.length))
+   setTimeout(()=>requestNight(),0);
  }
  function syncTimelinePanels(){
   const metrics=sleepView!=="browser",live=viewingLive();
-  nightPanel.hidden=metrics||!live;
-  $("sleepAnalysisArea").hidden=metrics||live;
+  $("sleepAnalysisArea").hidden=metrics;
+  $("sleepOvernightMark").hidden=!live;
+  if(!live)$("sleepOvernightStatus").hidden=true;
   $("sleepReadOnlyHint").hidden=!recording||live||!selectedId;
   $("sleepSelected").hidden=!metrics&&live;
   $("sleepSelectedFile").hidden=!metrics&&live;
@@ -1447,7 +1486,8 @@
   if(previous===next)return;
   if(stopTimer)finishStop();
   activeNightId=next;
-  nightRange=-1;nightFrame=null;nightGeneration++;nightLastResponseAt=Date.now();
+  nightData=null;nightCursor=nightRevision=nightNoiseAt=0;pendingReplay=null;
+  nightFrame=null;nightWarning="";nightGeneration++;nightLastResponseAt=Date.now();
   for(const row of sessions){
    if(row.id!==next&&row.status==="recording")row.status="saving";
   }
@@ -1465,19 +1505,7 @@
   syncTimelinePanels();
   if(next){showNightFrame();requestNight(true);}
  }
- $("sleepOvernightAll").onclick=()=>selectNightRange(-1);
- $("sleepOvernightTail").onclick=()=>selectNightRange(-2);
- $("sleepOvernightPrev").onclick=()=>selectNightRange(Math.max(0,nightRange-60));
- $("sleepOvernightNext").onclick=()=>selectNightRange(nightRange+60);
  $("sleepOvernightMark").onclick=()=>bridge()?.sleepFeedbackMark?.();
- nightCanvas.addEventListener("click",evt=>{
-  if(nightRange!==-1||!nightFrame?.sample_count)return;
-  const bounds=nightCanvas.getBoundingClientRect();
-  const axisWidth=bounds.width*41/nightCanvas.width;
-  const ratio=Math.max(0,Math.min(1,(evt.clientX-bounds.left-axisWidth)/Math.max(1,bounds.width-axisWidth)));
-  const sec=Math.min(nightFrame.sample_count-1,Math.floor(ratio*nightFrame.to_second));
-  selectNightRange(Math.floor(sec/60)*60);
- });
  setInterval(requestNight,2000);
  document.addEventListener("visibilitychange",()=>requestNight(true));
  document.querySelector('.tabs button[data-page="sleep"]').addEventListener("click",()=>requestAnimationFrame(()=>requestNight(true)));
@@ -1505,7 +1533,8 @@
   }
   if(evt.type==="phone_sleep"){renderPhoneSleep(evt);return;}
   if(evt.type==="vivo_sleep"){renderVivoSleep(evt);return;}
-  if(evt.type==="sleep_live_overview"){acceptNightFrame(evt);return;}
+  if(evt.type==="sleep_live_timeline"){acceptNightFrame(evt);return;}
+  if(evt.type==="sleep_live_replay"){acceptLiveReplay(evt);return;}
   if(evt.type==="sleep_status"){
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    const previous=current();
@@ -1557,7 +1586,7 @@
    if(pendingImportId&&selectedId===pendingImportId&&!busy){
     pendingImportId="";
     selectSession(selectedId,false);
-   }else if(!busy&&!analysis&&selectedId&&!viewingLive())readCachedIfAvailable(selectedId);
+   }else if(!busy&&(!analysis||analysis.live)&&selectedId&&!viewingLive())readCachedIfAvailable(selectedId);
   }else if(evt.type==="sleep_cache_error"){
    if(!cacheReplyMatches(evt))return;
    busy=false;loadingCachedId="";render();toast(evt.message,true);
@@ -1568,20 +1597,7 @@
    clearAnalysisProgress();
    analysis=evt;eventLimit=80;
    const hasAi=aiAvailable();
-   $("sleepDetectionMode").value=detectorModeBySession.get(selectedId)||(hasAi?"ai":"level");
-   const knownScore=$("sleepDetectionMode").value==="speech"?
-    speechThresholdBySession.get(selectedId)??SPEECH_DEFAULT_SCORE:
-    snoreThresholdBySession.get(selectedId)??AI_DEFAULT_SCORE;
-   $("sleepSnoreThreshold").value=knownScore.toFixed(2);
-   $("sleepSnoreThresholdText").textContent=knownScore.toFixed(2);
-   if(!noiseBySession.has(selectedId)){
-    const floor=estimateNoiseFloor(evt.levels_dbfs,evt.peak_levels_dbfs,evt.short_levels_dbfs,evt.captured_in_app===true);
-    if(floor!==null)noiseBySession.set(selectedId,floor);
-   }
-   const known=thresholdBySession.get(selectedId);
-   setThreshold(known??((noiseFloor()??-42)+DEFAULT_ABOVE_BACKGROUND),false);
-   analysis.background_dbfs=noiseFloor();
-   applyLiveFilters(false);
+   initAnalysis(evt);
    render();
    // Only imports may upgrade a legacy RMS-only cache automatically.
    if(!hasAi&&isImported(current())&&!recording&&!startTimer&&!autoAnalysisAttemptedIds.has(selectedId)){

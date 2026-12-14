@@ -17,6 +17,9 @@
  };
  let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false;
  let replayPreview=null;
+ // "all" expands from start, a positive span follows the right edge. A
+ // manual gesture or navigation holds the reviewed interval in place.
+ let liveFollow=null;
  const sessionReplay=()=>replayPreview&&result?.id===replayPreview.id?replayPreview:null;
  const layers={
   level:"sleepLayerLoudness",gate:"sleepLayerThreshold",snore:"sleepLayerSnore",
@@ -24,7 +27,7 @@
  };
  const layer=name=>$(layers[name])?.checked!==false;
  const activeReplay=()=>layer("simulation")&&sessionReplay()?.status==="ready"?sessionReplay():null;
- const densityVisible=()=>layer("snore")&&result?.detection_mode==="ai"&&aiMode()&&windowSpan>=3600;
+ const densityVisible=()=>layer("snore")&&result?.detection_mode==="ai"&&aiMode()&&(windowSpan>=3600||windowStart===0&&windowSpan===total());
  const aiVisible=()=>layer("ai")&&aiMode();
  let selectedCue=null,overviewCues=[],actualLaneBounds=null;
  const actualCues=()=>(result?.feedback_events||[]).filter(e=>e?.kind==="cue"&&
@@ -35,7 +38,7 @@
  const chartExtra=()=>outputLaneCount()*39+(aiVisible()?101:0)+(densityVisible()?46:0);
  function setReplayPreview(id,data){
   replayPreview=data?{id,status:"ready",...data}:null;
-  if(cursor>=0&&result?.id===id)showCursor(cursor,true);
+  if(cursor>=0&&result?.id===id)showCursor(cursor,true,true);
   schedule();
  }
  // Legacy reconstruction: same V6 floor update and recorded input validity.
@@ -506,7 +509,14 @@
      const summarise=g=>g.triggers+"次 / "+g.copies+"遍"+(g.unknown?" + "+g.unknown+"未确认":"");
      const pending=sessionReplay()?.message||"待重算";
      if(simulation&&!replay){ctx.font="10px system-ui,sans-serif";ctx.fillStyle=COLORS.text;ctx.fillText(pending,left,18);}
-     const summary=lanes.map((lane,i)=>lane.label+" "+(lane.isSimulation&&!replay?pending:summarise(grouped[i]))).join(" · ");
+     const summary=lanes.map((lane,i)=>{
+      if(lane.isSimulation){
+       if(!replay)return "模拟 "+pending;
+       if(replay.through<=windowStart)return "模拟 待更新";
+       return "模拟 "+summarise(grouped[i])+(replay.through?"（至 "+stamp(replay.through)+"）":"");
+      }
+      return "实际 "+(result.feedback_journal_error?"日志不完整":summarise(grouped[i]));
+     }).join(" · ");
      const summaryNode=$("sleepReplaySummary");
      if(summaryNode)summaryNode.textContent=summary;
     }
@@ -616,7 +626,7 @@
    ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
    let started=false;
    for(let px=0;px<plotWidth;px++){
-    const i=Math.max(0,Math.min(replay.limits.length-1,Math.floor(windowStart+px/plotWidth*windowSpan)));
+    const i=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
     const v=replay.limits[i];if(gaps.mask[i]||!Number.isFinite(shortLevels[i])||!Number.isFinite(v)||v<backgroundDb+axisMin||v>backgroundDb+axisMax){started=false;continue;}
     const x=left+px+.5,y=yAt(v);
     if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
@@ -694,13 +704,15 @@
  function updateZoomButtons(){
   for(const button of document.querySelectorAll("[data-sleep-zoom]")){
    const size=button.dataset.sleepZoom;
-   const active=size==="all"?Math.abs(windowSpan-total())<.5:
+   const active=result?.live&&liveFollow!==null?size===String(liveFollow):
+    size==="all"?Math.abs(windowSpan-total())<.5:
     Math.abs(windowSpan-Number(size))<.5;
    button.classList.toggle("active",active);
   }
  }
  function setSpan(seconds,focus){
   if(!total())return;
+  liveFollow=null;
   const oldSpan=windowSpan;
   const anchor=Number.isFinite(focus)?focus:
    (playheadSeconds>=0&&playheadActive?playheadSeconds:windowStart+oldSpan/2);
@@ -709,17 +721,19 @@
   schedule();
  }
  function moveSpan(direction){
+  liveFollow=null;
   if(playheadActive)followPlayback=false;
   windowStart=clamp(windowStart+direction*windowSpan*.75,0,
    Math.max(0,total()-windowSpan));
   schedule();
  }
- function showCursor(sec,keepCue=false){
+ function showCursor(sec,keepCue=false,keepWindow=false){
+  if(!keepCue)liveFollow=null;
   if(!keepCue){selectedCue=null;renderCueDetails();}
   if(!result)return;
   cursor=clamp(Math.floor(sec),0,total()-1);
   if(selectionPending)renderTransport();
-  if(cursor<windowStart||cursor>windowStart+windowSpan){
+  if(!keepWindow&&(cursor<windowStart||cursor>windowStart+windowSpan)){
    windowStart=clamp(cursor-windowSpan*.5,0,Math.max(0,total()-windowSpan));
   }
   const value=rms()[cursor],short=shortRms()[cursor],score=aiScores()[cursor];
@@ -759,15 +773,16 @@
   // The P20 reference was computed once on file load by sleep.js.
   // Slider changes must not sort tens of thousands of samples again.
   const isAI=aiMode();
+  const observed=isAI?aiScores().filter(Number.isFinite).length:levels.length;
   const active=isAI?aiScores().filter(v=>Number.isFinite(v)&&v>=Number(result.ai_score_threshold)).length:
    shortRms().filter(v=>v>=result.threshold_dbfs).length;
   const max=events().reduce((n,e)=>Math.max(n,Number(e.end_sec)-Number(e.start_sec)),0);
   const cells=[
    ["合格片段",events().length+" 段"],
    [isAI?"AI 命中时间":"超响度阈值比例",
-    (100*active/levels.length).toFixed(1)+"%"],
+    observed?(100*active/observed).toFixed(1)+"%":"—"],
    ["最长片段",relative(max)],
-   ["本晚背景 P20",backgroundDb.toFixed(1)+" dBFS"]
+   ["本晚背景 P20",Number.isFinite(result.background_dbfs)?backgroundDb.toFixed(1)+" dBFS":"—"]
   ];
   const root=$("sleepSoundStats");root.replaceChildren();
   for(const [name,value] of cells){
@@ -784,8 +799,8 @@
   compact.hidden=warning.hidden;
   if(!compact.hidden)compact.textContent="阈值过低，几乎整晚都超标，请调高红线";
   $("sleepQuickSummary").textContent=
-   events().length+" 段 · "+(active/levels.length*100).toFixed(1)+
-   (isAI?"% AI命中（非概率）":"% 超响度阈值");
+   !observed?"等待有效得分":events().length+" 段 · "+(active/observed*100).toFixed(1)+
+   (isAI?"% AI命中（有效得分）":"% 超响度阈值");
  }
  function plotHourBars(){
   const root=$("sleepHourlyActivity");root.replaceChildren();
@@ -833,7 +848,7 @@
  function refreshFilters(){
   if(!result)return;
   metrics();plotHourBars();refreshLayers();
-  if(cursor>=0)showCursor(cursor,true);
+  if(cursor>=0)showCursor(cursor,true,true);
   $("sleepPreviousEvent").disabled=!events().length;
   $("sleepNextEvent").disabled=!events().length;
  }
@@ -842,7 +857,9 @@
    clearGesture(true);panel.hidden=true;result=null;resetTransport();return;
   }
   const same=result&&result.id===evt.id;
-  if(result?.levels_dbfs!==evt.levels_dbfs||result?.live_loudness_limit_dbfs!==evt.live_loudness_limit_dbfs)
+  const wasLive=!!result?.live;
+  if(evt.live){gapCache=null;axisWindow=null;}
+  if(evt.live||result?.levels_dbfs!==evt.levels_dbfs||result?.live_loudness_limit_dbfs!==evt.live_loudness_limit_dbfs)
    recordingThreshold=recordedLoudness(evt);
   result=evt;panel.hidden=false;
   if(!same){
@@ -851,21 +868,32 @@
    initializeAxis(evt);
    cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;
    resetTransport();followPlayback=true;
-   windowStart=0;windowSpan=total();
+   windowStart=0;windowSpan=total();liveFollow=evt.live?"all":null;
    // Clock time is the default when start time exists; never fabricate it
    // from imported_at. A user's per-recording toggle is retained in memory.
    timeAxisMode=hasRecordingStart()?
     (timeModeById.get(evt.id)||"clock"):"relative";
   }
   else{
-   windowSpan=clamp(windowSpan,5,total());
-   windowStart=clamp(windowStart,0,Math.max(0,total()-windowSpan));
+   if(wasLive||evt.live){
+    initializeAxis(evt);
+    if(cursor>=total())cursor=total()-1;
+   }
+   if(wasLive&&liveFollow!==null&&!pointers.size){
+    windowSpan=liveFollow==="all"?total():Math.min(total(),liveFollow);
+    windowStart=total()-windowSpan;
+   }else{
+    windowSpan=clamp(windowSpan,1,total());
+    windowStart=clamp(windowStart,0,Math.max(0,total()-windowSpan));
+   }
+   if(selectedCue)renderCueDetails();
+   if(!evt.live)liveFollow=null;
   }
   updateTimeModeLabel();
   $("sleepVisualCaveat").textContent=aiMode()?
     result.detection_mode==="speech"?
      "疑似梦话仅表示检测到人声；不能确认说话者在睡眠中，也不上传音频或自动转写。":
-     "AI YAMNet 对每秒音频离线分类；模型得分不是概率，也不是医学诊断。":
+     "AI YAMNet 对每秒音频在本机分类；模型得分不是概率，也不是医学诊断。":
     "纵轴是相对本晚背景的 dB，而非校准声压 dB SPL；横轴可切换录制时钟或相对时长。";
   refreshFilters();
  }
@@ -946,6 +974,13 @@
  for(const zoom of document.querySelectorAll("[data-sleep-zoom]")){
   zoom.onclick=()=>{if(!result)return;
    const size=zoom.dataset.sleepZoom==="all"?total():Number(zoom.dataset.sleepZoom);
+   if(result.live&&(zoom.dataset.sleepZoom==="all"||cursor<0)){
+    liveFollow=zoom.dataset.sleepZoom==="all"?"all":size;
+    selectedCue=null;renderCueDetails();
+    cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;
+    windowSpan=Math.min(total(),size);windowStart=total()-windowSpan;
+    schedule();return;
+   }
    if(zoom.dataset.sleepZoom==="all"&&selectedCue){selectedCue=null;renderCueDetails();if(cursor>=0)showCursor(cursor,true);}
    setSpan(size,cursor>=0?cursor:windowStart+windowSpan/2);
   };
@@ -1048,6 +1083,7 @@
     const center=(gesture.high+gesture.low)/2;
     adjustAxis(center-range/2,center+range/2);
    }else if(gesture.mode==="horizontal"){
+    liveFollow=null;
     const {left,plotWidth}=plotSize();
     windowSpan=clamp(gesture.span*gesture.distanceX/distanceX,5,total());
     windowStart=clamp(gesture.anchor-
@@ -1139,7 +1175,7 @@
   const span=clamp(windowSpan*(evt.deltaY>0?1.2:1/1.2),5,total());
   windowStart=clamp(sec-(localX(evt)-left)/plotWidth*span,
    0,Math.max(0,total()-span));
-  windowSpan=span;schedule();
+  liveFollow=null;windowSpan=span;schedule();
  },{passive:false});
  function renderCueDetails(){
   const detail=$("sleepCueDetails");if(!detail)return;
@@ -1186,7 +1222,7 @@
    panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});
   },
   focusFeedback(sec){if(!result)return;showCursor(sec);setSpan(Math.min(60,total()),sec);panel.scrollIntoView?.({behavior:"smooth",block:"nearest"});},
-  refreshFilters,refreshLayers,resetTransport,clear(){update(null);},
+  refreshFilters,refreshLayers,resetTransport,updateLive:update,clear(){update(null);},
   setRecording(active){captureActive=!!active;renderTransport();},
   setAudioAvailable(available){audioAvailable=!!available;renderTransport();},
   setReplayPreview,

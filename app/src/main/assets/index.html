@@ -694,26 +694,8 @@ body.overview-muscle-open{overflow:hidden}
 
    <details class="sleep-live-help"><summary>统计口径</summary><p class="sub">仅 AI 鼾声候选，非睡眠时长或呼吸暂停诊断。原始模式优先显示实时记录，旧录音固定 0.15 离线回算。统一回算模式冻结当前反馈 AI 阈值，对所有录音使用相同版本离线模型得分、连续阳性窗口及提示污染排除规则；不覆盖原始指标，不还原缺失反馈或觉醒信息。</p></details>
   </section>
-  <section class="sleep-overnight" id="sleepOvernight" hidden aria-label="录制中的声音时间线">
-   <header class="sleep-overnight-head"><strong>实时鼾声时间线</strong><span id="sleepOvernightBadge">● 录音中</span></header>
-   <div class="sleep-overnight-actions" role="group" aria-label="实时图时间范围">
-    <button type="button" class="secondary mini" id="sleepOvernightAll" aria-pressed="true">整段</button>
-    <button type="button" class="secondary mini" id="sleepOvernightTail" aria-pressed="false">最近 1 分钟</button>
-    <button type="button" class="secondary mini" id="sleepOvernightMark" disabled>标记鼾声</button>
-   </div>
-   <p class="sub" id="sleepOvernightStatus">等待读取声音数据…</p>
-   <p class="sub" id="sleepOvernightHealth" role="status" hidden></p>
-   <p id="sleepOvernightLoudnessKey" class="sub">绿柱：实测短时响度 · 蓝线：录音时门槛（反馈开启时）</p>
-   <canvas id="sleepOvernightGraph" width="720" height="288" role="img" aria-label="录制中的响度、AI 得分和疑似鼾声"></canvas>
-   <p id="sleepOvernightCandidateKey" class="sub" hidden>粉色：疑似鼾声（AI 得分 ≥ 0.15），不是声振提醒。</p>
-   <div class="sleep-overnight-times"><span id="sleepOvernightFrom">—</span><span id="sleepOvernightTo">—</span></div>
-   <div class="sleep-overnight-actions" id="sleepOvernightDetail" hidden>
-    <button type="button" class="secondary mini" id="sleepOvernightPrev">前 1 分钟</button>
-    <button type="button" class="secondary mini" id="sleepOvernightNext">后 1 分钟</button>
-   </div>
-
-  </section>
   <div id="sleepAnalysisArea">
+  <p class="sub" id="sleepOvernightStatus" hidden></p>
   <p id="sleepReadOnlyHint" class="sub" hidden>录音继续中，可查看图表。为避免录入回放声，暂不支持回听。</p>
   <details id="sleepEditStartRow" class="sleep-time-edit" hidden>
     <summary>校正录制时间</summary>
@@ -737,9 +719,11 @@ body.overview-muscle-open{overflow:hidden}
    </div>
   </div>
   <div class="sleep-visualization" id="sleepVisualization" hidden>
-   <div class="sleep-visual-head"><h3>声音时间线</h3><button type="button" class="secondary mini" id="sleepPlayTop" disabled>▶ 播放</button></div>
+   <div class="sleep-visual-head"><h3>声音时间线</h3>
+    <button type="button" class="secondary mini" id="sleepOvernightMark" hidden disabled>标记鼾声</button>
+    <button type="button" class="secondary mini" id="sleepPlayTop" disabled>▶ 播放</button></div>
    <div class="sleep-wave-controls" role="group" aria-label="声波缩放">
-    <button type="button" class="mini secondary" data-sleep-zoom="all">整晚</button>
+    <button type="button" class="mini secondary" data-sleep-zoom="all">整段</button>
     <button type="button" class="mini secondary" data-sleep-zoom="3600">1小时</button>
     <button type="button" class="mini secondary" data-sleep-zoom="600">10分钟</button>
     <button type="button" class="mini secondary" data-sleep-zoom="60">1分钟</button>

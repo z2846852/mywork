@@ -37,32 +37,59 @@ public final class LiveSleepTraceTest {
   t.score(0,.1,.1,false);t.addEnvelope(-2,-1,-1);
   check(t.snapshot(true).getInt("sample_count")==3&&t.snapshot(true).getJSONArray("ai_snore_scores").getDouble(0)==.82,"finalized trace immutable");
   LiveSleepTrace full=new LiveSleepTrace("overnight",12345L);
-  check(full.overview(-1).getJSONObject("snore_metrics").getInt("valid_seconds")==0,"no scores yet, not a measured zero rate");
+  check(full.timeline(-1,0,0).getJSONObject("snore_metrics").getInt("valid_seconds")==0,"no scores yet, not a measured zero rate");
   for(int i=0;i<8*3600;i++)full.addEnvelope(i==10?-12:-62,i==10?-3:-49,-56);
   full.score(10,.91,.04,false);full.decisionLimit(8,-50);full.decisionLimit(10,-46);
   full.score(8*3600-2,.0,.2,false);
   full.observeValidWindow(10,true);
   full.observeValidWindow(10,true);
   full.observeValidWindow(8*3600-2,false);
-  JSONObject overview=full.overview(-1);
-  check(overview.getLong("started_ms")==12345L&&overview.getInt("to_second")==28800,"full chart spans eight hours");
-  check(overview.getJSONArray("levels").length()<=360&&overview.getJSONArray("peaks").getDouble(0)==-3,"bounded overview preserves a transient peak");
-  check(overview.getJSONArray("scores").getDouble(0)==.91&&overview.getJSONArray("scores").isNull(1),"score peaks preserved; unknown remains null");
-  check(overview.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(0)==-50
-      &&overview.getJSONArray("short_levels").getDouble(0)==-56,"Overview uses actual short RMS and bin minimum threshold");
-  JSONObject tail=full.overview(-2);
-  for(JSONObject frame:new JSONObject[]{overview,tail,full.overview(60)}){
-   JSONObject metrics=frame.getJSONObject("snore_metrics");
-   check(metrics.getInt("valid_seconds")==2&&metrics.getInt("snore_seconds")==1,
-       "whole-night totals exclude gaps and duplicates and are independent of chart range");
-  }
-  check(!full.snapshot(false).has("snore_metrics"),"UI counters never change the stored trace");
-  check(tail.getInt("from_second")==28740&&tail.getInt("to_second")==28800&&tail.getInt("seconds_per_bin")==1,"recent minute has one-second resolution");
-  check(tail.getJSONArray("scores").getDouble(58)==0&&tail.getJSONArray("scores").isNull(59),"real zero is not a gap");
-  JSONObject older=full.overview(60);
-  check(older.getInt("from_second")==60&&older.getJSONArray("levels").length()==60,"earlier minute remains selectable");
+  int cursor=0,seen=0;
+  JSONObject page=null;
+  do{
+   page=full.timeline(cursor,seen,0);
+   check(page.getLong("started_ms")==12345L&&page.getInt("sample_count")==28800,"eight-hour clock and header");
+   int end=page.getInt("to_second");
+   check(page.getInt("from_second")==cursor&&end>cursor&&end-cursor<=LiveSleepTrace.PAGE,"contiguous bounded pages");
+   for(String k:new String[]{"levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores",LiveSleepTrace.LOUDNESS_LIMIT})
+    check(page.getJSONArray(k).length()==end-cursor,"aligned original seconds: "+k);
+   if(cursor==0){
+    check(page.getJSONArray("peak_levels_dbfs").getDouble(10)==-3&&page.getJSONArray("short_levels_dbfs").getDouble(10)==-56,"no max-pooling or fabricated RMS");
+    check(page.getJSONArray("ai_snore_scores").getDouble(10)==.91&&page.getJSONArray("ai_snore_scores").isNull(11),"missing score is not zero");
+    check(page.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(8)==-50&&page.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(10)==-46,"actual per-second decision limits");
+   }
+   cursor=end;seen=page.getInt("revision");
+  }while(cursor<28800);
+  JSONArray tail=page.getJSONArray("ai_snore_scores");
+  check(tail.getDouble(tail.length()-2)==0&&tail.isNull(tail.length()-1),"real zero versus late score");
+  JSONObject heartbeat=full.timeline(-1,seen,0);
+  check(!heartbeat.has("levels_dbfs")&&!heartbeat.has("feedback_events"),"past-night view receives heartbeat only");
+  JSONObject metrics=heartbeat.getJSONObject("snore_metrics");
+  check(metrics.getInt("valid_seconds")==2&&metrics.getInt("snore_seconds")==1,"metrics exclude duplicates and gaps");
+  check(full.timeline(cursor,seen,0).getJSONArray("levels_dbfs").length()==0,"idle poll does not resend the night");
+  full.score(28799,.77,.03,false);full.decisionLimit(28799,-52);
   full.addEnvelope(-35,-23,-32);
-  check(full.overview(-1).getInt("sample_count")==28801&&full.overview(60).getInt("to_second")==120,"read only, live updates do not shift a fixed minute");
+  JSONObject event=new JSONObject().put("kind","cue").put("offset_ms",20000).put("parameters",
+    new JSONObject().put("trial_id","A").put("not_for_chart",true));
+  full.observeEvent(event);
+  event.getJSONObject("parameters").put("trial_id","changed");
+  full.observeEvent(new JSONObject().put("kind","execution_completed").put("offset_ms",22000)
+    .put("parameters",new JSONObject().put("trial_id","A").put("completed_sound_copies",0)));
+  JSONObject delta=full.timeline(cursor,seen,0);
+  check(delta.getInt("from_second")==28799&&delta.getInt("to_second")==28801,"one late row plus new envelope");
+  check(delta.getJSONArray("ai_snore_scores").getDouble(0)==.77&&delta.getJSONArray("ai_snore_scores").isNull(1),"backfill actual score");
+  check(delta.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(0)==-52,"backfill decision");
+  JSONObject params=delta.getJSONArray("feedback_events").getJSONObject(0).getJSONObject("parameters");
+  check("A".equals(params.getString("trial_id"))&&!params.has("not_for_chart"),"immutable chart-only cue projection");
+  check(delta.getJSONArray("feedback_events").getJSONObject(1).getJSONObject("parameters").getInt("completed_sound_copies")==0,"explicit zero copies retained");
+  check(full.timeline(28801,delta.getInt("revision"),2).getJSONArray("feedback_events").length()==0,"no duplicate cues");
+  full.score(11,.5,.1,false);
+  check(full.timeline(28801,delta.getInt("revision"),2).getInt("from_second")==11,"unexpectedly late correction outside tail is not dropped");
+  for(int i=0;i<50;i++)full.observeEvent(new JSONObject().put("kind","manual").put("offset_ms",i));
+  check(full.timeline(0,0,2).getJSONArray("feedback_events").length()==LiveSleepTrace.EVENT_PAGE,"event payload is bounded");
+  JSONObject replay=full.replayInput(28800,new JSONObject());
+  check(replay.getJSONArray("scores").length()==28800&&replay.getJSONArray("scores").getDouble(28799)==.77,"replay freezes the requested prefix");
+  check(!full.snapshot(false).has("snore_metrics"),"UI counters never change the stored trace");
   System.out.println("LiveSleepTraceTest passed");
  }
 }
