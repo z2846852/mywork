@@ -68,7 +68,7 @@ final class VivoSleepProbe {
             value.put("columns_found",cursor.getColumnCount());
             return value;
         }catch(SecurityException denied){
-            return state("NOT_GRANTED","系统拒绝读取 vivo 健康私有数据，当前 ROM 不允许 BodyTrace 使用该接口。");
+            return state("NOT_GRANTED","系统拒绝读取 vivo 健康私有数据，当前 ROM 不允许 "+context.getString(R.string.app_name)+" 使用该接口。");
         }catch(Exception error){
             return state("ERROR","vivo 健康接口存在，但读取或解析失败："+error.getClass().getSimpleName());
         }

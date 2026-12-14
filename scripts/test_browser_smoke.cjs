@@ -30,6 +30,8 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
   await page.route("**/*",route=>route.abort());
   await run("startup",async()=>{
    await page.setContent(html,{waitUntil:"load"});
+   assert.equal(await page.title(),"My Body");
+   assert.equal(await page.locator(".quick-head-intro").innerText(),"My Body");
    assert.equal(await page.locator(".tabs button").count(),7);
    assert.equal(await page.locator("#page-home").isVisible(),true);
    await page.evaluate(()=>{window.BodyTraceNative={setUiNavigation:n=>window.__savedPage=n};});
@@ -803,8 +805,10 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.locator('.tabs button[data-page="analytics"]').click();
    await page.locator('.tabs button[data-page="settings"]').click();
    assert.equal(await page.locator('#featureUsagePanel').isVisible(),false);
+   assert.match(await page.locator('#page-settings').innerText(),/My Body/);
    await page.locator('#openFeatureUsage').click();
    assert.equal(await page.locator('#page-usage').isVisible(),true);
+   assert.match(await page.locator('#page-usage').innerText(),/My Body/);
    await page.evaluate(()=>window.bodyTraceReceive({type:"feature_usage_status",enabled:false,cloud:false,today:"2026-12-09",
     recent:[{date:"2026-12-08",counts:{training_save:2,sleep_recording:0,unknown:99}}]}));
    assert.match(await page.locator('#featureUsageDayRollup').innerText(),/没有本机记录/);

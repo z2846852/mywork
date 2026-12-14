@@ -42,7 +42,7 @@ public final class PhoneFlipTestService extends Service {
             PendingIntent open=PendingIntent.getActivity(this,NOTIFICATION,new Intent(this,MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_rotate)
-                .setContentTitle("My Work · 手机翻转测试").setContentText("只测翻转，不使用麦克风 · 最长两分钟")
+                .setContentTitle(getString(R.string.app_name)+" · 手机翻转测试").setContentText("只测翻转，不使用麦克风 · 最长两分钟")
                 .setContentIntent(open).setOngoing(true).build();
             if(Build.VERSION.SDK_INT>=34)startForeground(NOTIFICATION,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
             else if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,notification,0);

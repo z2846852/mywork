@@ -1,8 +1,8 @@
-# MyWork
+# My Body
 
 ## My Kit 公共 SDK 与固定签名（开发必读）
 
-公共组件维护在 [My Kit](https://github.com/z2846852/mykit)，本仓库 `mykit.lock` 固定源码版本。CI 配置 `MYKIT_READ_TOKEN` 后从私库精确 checkout 并使用 My Work 兼容源码（ApkDeltaPatch、DurableJsonFiles、GitHubRequestStats、SecureStore、差分脚本），以及原有独立 APK 签名身份；不配置时保留现有本地源码和签名 fallback，保证出包不被跨库权限阻塞。配置方法见 [跨库 SDK 手册](https://github.com/z2846852/mykit/blob/main/docs/cross-repo-sdk.md)。
+公共组件维护在 [My Kit](https://github.com/z2846852/mykit)，本仓库 `mykit.lock` 固定源码版本。CI 配置 `MYKIT_READ_TOKEN` 后从私库精确 checkout 并使用 My Body 兼容源码（ApkDeltaPatch、DurableJsonFiles、GitHubRequestStats、SecureStore、差分脚本），以及原有独立 APK 签名身份；不配置时保留现有本地源码和签名 fallback，保证出包不被跨库权限阻塞。配置方法见 [跨库 SDK 手册](https://github.com/z2846852/mykit/blob/main/docs/cross-repo-sdk.md)。
 
 - 保持现有 applicationId、v0.2.<run>、BodyTrace-release.apk、BodyTrace-updates.json、BTDPAT01 与原签名。不要生成新密钥、使用 Replay/MySoul 的签名或改用 Replay 差分协议。
 - 原公开个人预览签名已在 My Kit 私库按项目归档；原本地文件暂时保留，不要将 PAT 或新私钥提交到代码。跨库 token 仅授权 My Kit Contents Read；Release 仍由本仓库 GITHUB_TOKEN 发布。
@@ -12,7 +12,7 @@
 
 ### 个人自用发布约定
 
-My Work 是仓库所有者自用的 Android 应用。所有者知悉并接受现有发布签名私钥已公开，明确选择继续沿用这套签名，以便原地更新本人手机上的已安装版本。这项决定只适用于 My Work，不是其他项目的签名惯例，也不允许公开新的凭据或个人数据。
+My Body 是仓库所有者自用的 Android 应用。所有者知悉并接受现有发布签名私钥已公开，明确选择继续沿用这套签名，以便原地更新本人手机上的已安装版本。这项决定只适用于 My Body，不是其他项目的签名惯例，也不允许公开新的凭据或个人数据。
 
 - 所有者要求正式更新时，沿用本仓库 `main` → Android 正式构建 → GitHub Release → 应用内「更新」的路径，不改包名、签名或升级文件名。继续执行现有的编译、签名一致性和产物检查。
 - **故障排查、代码审查和优化报告（包括子代理）：** 聚焦本次问题的现象、根因和可验证的改进。现有公开签名是所有者已确认的前提，不再提示这项风险，不列为缺陷或优化项，也不要求重复确认。只有用户明确问签名，或本次实际遇到签名不一致、校验失败、安装失败等与任务直接相关的问题时，才说明当前问题和证据。
@@ -20,7 +20,7 @@ My Work 是仓库所有者自用的 Android 应用。所有者知悉并接受现
 
 > **统一开发与 CI/CD 约定：** `main` 是正式集成和发行分支。按 [AGENTS.md](AGENTS.md) 与 My Kit 风险分流：低风险直提、复杂或高风险 PR、多阶段 Issue 跟踪。用户明确要求与分支保护优先。快速 APK、独立完整回归、签名和数据约束保持不变。
 
-产品统一命名为 MyWork（历史名称 Better / 体迹 BodyTrace）。Android 桌面名称、首页、通知、Release 标题及 Actions APK artifact 均使用 MyWork。保留原 Android 包名、签名、仓库与 BodyTrace 升级文件名（旧版客户端依赖），兼容既有数据和差分升级。
+产品显示名为 **My Body**（原 MyWork / My Work，更早为 Better / 体迹 BodyTrace）。桌面、首页、通知及发行标题保持一致。更名只改显示，不迁移数据：仓库和用量键仍为 `mywork`，包名仍为 `com.z2846852.bodytrace`，沿用原签名、数据路径和 BodyTrace 升级文件名。
 
 个人使用的 Android 数据看板：**健身记录、身体趋势、饮食、睡眠录音与声音分析**。数据优先在手机本地保存，GitHub 用作按需同步和版本化备份。此 README 是跨 ChatGPT / Codex 窗口接手项目的**唯一概要入口**。
 

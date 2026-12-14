@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""On-device MyWork recording soak; no server access and no changes to phone settings."""
+"""On-device My Body recording soak; no server access and no changes to phone settings."""
 import argparse
 import json
 import math
@@ -109,7 +109,7 @@ def poll_final(probe, session, expect_interrupted=False):
 def run(probe, args):
     initial = probe.read("ls", "files")
     known = set(probe.read("ls", "files/sleep_sessions").splitlines()) if "sleep_sessions" in initial.splitlines() else set()
-    input("在专用测试机打开 MyWork → 睡眠，现在点开始录音；看见录音中后回车：")
+    input("在专用测试机打开 My Body → 睡眠，现在点开始录音；看见录音中后回车：")
     new = set(probe.read("ls", "files/sleep_sessions").splitlines()) - known
     ids = [x[:-5] for x in new if x.endswith(".json") and ID_RE.fullmatch(x[:-5])]
     if len(ids) != 1:
@@ -123,7 +123,7 @@ def run(probe, args):
         if probe.meta(session).get("status") != "recording" or probe.size(session) <= 1024:
             raise Failure("capture did not reach the fault-injection step")
         old_pid = probe.process()
-        input("仅在这台测试机：系统设置强行停止 MyWork，再打开睡眠页（不要点新录音），然后回车：")
+        input("仅在这台测试机：系统设置强行停止 My Body，再打开睡眠页（不要点新录音），然后回车：")
         if probe.process() == old_pid:
             raise Failure("process did not change; interruption was not exercised")
         final = poll_final(probe, session, expect_interrupted=True)
@@ -142,7 +142,7 @@ def run(probe, args):
         if not probe.screen_off():
             raise Failure(f"{age:.0f}s: device screen was not off during the soak")
         if probe.process() != pid:
-            raise Failure(f"{age:.0f}s: MyWork process changed before manual stop")
+            raise Failure(f"{age:.0f}s: My Body process changed before manual stop")
         current = probe.size(session)
         check_active(probe.meta(session), size, current, now - last_grow, f"{age:.0f}s")
         if current < size:

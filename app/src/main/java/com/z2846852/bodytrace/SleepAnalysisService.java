@@ -113,7 +113,7 @@ public final class SleepAnalysisService extends Service {
 
     private Notification ongoingNotification(int percent){
         return baseNotification()
-            .setContentTitle("体迹 · 分析整晚音频")
+            .setContentTitle(getString(R.string.app_name)+" · 分析整晚音频")
             .setContentText("正在处理："+percent+"% · 可以锁屏或切换应用")
             .setProgress(100,percent,false)
             .setOngoing(true)
@@ -150,7 +150,7 @@ public final class SleepAnalysisService extends Service {
         Notification note=baseNotification()
             .setSmallIcon(success?android.R.drawable.stat_sys_download_done:
                 android.R.drawable.stat_notify_error)
-            .setContentTitle("体迹 · "+title)
+            .setContentTitle(getString(R.string.app_name)+" · "+title)
             .setContentText(success?"点击打开 App 查看波形与声音片段":"点击打开 App 查看错误提示")
             .setProgress(0,0,false)
             .setAutoCancel(true)

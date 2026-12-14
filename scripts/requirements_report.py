@@ -114,7 +114,7 @@ def render(sha, values, output, root=ROOT, summary=None):
     if set(values) - set(SUITES) or any(v not in ("success","failure","skipped","cancelled","missing") for v in values.values()):
         raise ValueError("Invalid suite outcome")
     entries, tests = registry(root)
-    lines = ["# My Work 需求验收报告", "", "测试源提交：" + sha, "",
+    lines = ["# My Body 需求验收报告", "", "测试源提交：" + sha, "",
              "仅依据实际 CI 步骤结果；套件关联通过不代表单个 TC 独立通过或真机验收。", "",
              "## 按模块查找需求验收", ""]
     current = None
