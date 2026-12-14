@@ -1853,6 +1853,21 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #page-body .body-panel-title>span{color:#91b9a5;font-size:10px;text-align:right;line-height:1.3}
 #page-body .body-trends-panel{padding:11px 10px 12px;margin-top:9px;
  background:linear-gradient(145deg,#1c2d30,#152824);border-color:#3a5c51}
+/* Leave the last date clear of the floating scroll shortcut. */
+#page-body #labPanel{font-variant-numeric:tabular-nums;margin-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
+#labPanel .lab-cursor{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#labPanel .lab-cursor button{min-width:44px;height:38px;padding:0;color:#cce5dc;font-size:22px;
+ line-height:1;background:#1d3330;border:1px solid #3b5951;border-radius:10px}
+#labPanel button:disabled{opacity:.35}
+#labDate{font-size:13px;text-align:center;font-weight:650;overflow-wrap:anywhere}
+#labLegend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 0 5px}
+#labLegend button{display:grid;gap:2px;justify-items:center;background:#10221f;
+ border:1px solid #34504b;border-radius:10px;padding:6px 0;color:var(--metric);
+ font-size:11px;letter-spacing:0;min-width:0;white-space:nowrap}
+#labLegend button[aria-pressed=true]{border-color:var(--metric)}
+#labLegend strong{font-size:16px;line-height:1.2}
+#labPlot{display:block;width:100%;cursor:crosshair}
+#labPanel .lab-hint{text-align:center;font-size:11px;color:#99b8af;margin-top:4px}
 #page-body .body-trend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #page-body .body-trend-card{display:flex;min-width:0;flex-direction:column;text-align:left;
  padding:9px 8px 7px;cursor:pointer;overflow:hidden;

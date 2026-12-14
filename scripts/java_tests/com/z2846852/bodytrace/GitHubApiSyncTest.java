@@ -139,7 +139,36 @@ public final class GitHubApiSyncTest {
                     "UUID precedence/order changed: " + category);
         }
     }
+    private static void labTrendReadTest() throws Exception {
+        Remote repo = new Remote();
+        repo.renamed = true;
+        JSONObject sample = new JSONObject().put("date", "2031-08-10").put("metric", "TEST C")
+                .put("value", "8.70").put("source", "demo").put("extra", "unused");
+        JSONArray rows = new JSONArray().put(sample);
+        JSONObject fixture = new JSONObject().put("version", 1).put("rows", rows);
+        GitHubApi api = new GitHubApi((method, address, token, json, missing) -> {
+            if (address.equals(Remote.NEW)) return repo.request(method,address,token,json,missing);
+            check(method.equals("GET") && address.equals(Remote.NEW+"/contents/data/lab-trends.json?ref=main")
+                    && json == null && !missing, "read-only lab endpoint");
+            return new JSONObject().put("encoding", "base64").put("content", Base64.getEncoder()
+                    .encodeToString(fixture.toString().getBytes(StandardCharsets.UTF_8))).toString();
+        });
+        JSONObject out = api.readLabTrends("fixture").getJSONObject(0);
+        check(out.length()==4 && "TEST C".equals(out.getString("metric")) &&
+                out.getDouble("value")==8.7 && !out.has("extra"), "Only chart fields");
+        for (String bad : new String[]{"", "NaN", "-7", "1e40"}) {
+            sample.put("value", bad);
+            try { api.readLabTrends("fixture"); throw new AssertionError("bad result"); }
+            catch (IllegalArgumentException expected) {}
+        }
+        sample.put("value", "8.70");
+        rows.put(sample);
+        try { api.readLabTrends("fixture"); throw new AssertionError("duplicate lab result"); }
+        catch (IllegalArgumentException expected) {}
+    }
+
     public static void main(String[] args)throws Exception{
+        labTrendReadTest();
         legacyMealsTest();
         verifySleepArchiveTest();
         gitHistorySizeTest();

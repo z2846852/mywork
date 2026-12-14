@@ -1047,6 +1047,20 @@ body.overview-muscle-open{overflow:hidden}
 <p class="note">参考预设是常见估算值，不是品牌检测报告。尤其汤类差异很大，需要按实际食材与份量填写。只有你录入的数据会被保存，不推断不存在的食物。</p>
 </div>
 </div>
+<div class="panel body-trends-panel" id="labPanel">
+ <div class="body-panel-title"><h2>血脂趋势</h2><span id="labCount"></span></div>
+ <div class="note" id="labEmpty">同步后显示历次检验结果</div>
+ <div id="labDetail" hidden>
+  <div class="lab-cursor">
+   <button type="button" id="labPrev" aria-label="上一次检验">‹</button>
+   <span id="labDate" aria-live="polite"></span>
+   <button type="button" id="labNext" aria-label="下一次检验">›</button>
+  </div>
+  <div id="labLegend" aria-label="选择指标以高亮曲线"></div>
+  <svg id="labPlot" viewBox="0 0 340 210" role="img" aria-label="血脂趋势，按检验次序等距排列"></svg>
+  <div class="lab-hint">点图查看当次结果 · 点指标高亮曲线</div>
+ </div>
+</div>
 </section>
 
 <section class="page" id="page-voice">

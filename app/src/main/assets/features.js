@@ -1730,9 +1730,98 @@ window.BodyTraceDrawExerciseTarget=function(exerciseId,container){
  }
  return target||region;
 };
+// One equally spaced column per dated sample, including repeated values on other days.
+const labColors={"L":"#b392ff","H":"#c4df50","TEST C":"#73aaff","TG3":"#42d9be"};
+let labSamples=[],labIndex=0,labFocus="";
+function setLabTrends(rows){
+ // Follow new results when viewing latest; preserve a historical selection.
+ const grouped=new Map(),previous=labIndex<labSamples.length-1?labSamples[labIndex]?.key:null;
+ for(const row of rows){
+  if(!Object.prototype.hasOwnProperty.call(labColors,row.metric)||!Number.isFinite(row.value))continue;
+  const key=row.date+"/"+row.source;
+  if(!grouped.has(key))grouped.set(key,{key,date:row.date,source:row.source,values:{}});
+  grouped.get(key).values[row.metric]=row.value;
+ }
+ labSamples=[...grouped.values()].sort((a,b)=>a.date.localeCompare(b.date));
+ const retained=labSamples.findIndex(sample=>sample.key===previous);
+ labIndex=retained<0?labSamples.length-1:retained;
+ $("labEmpty").hidden=!!labSamples.length;
+ $("labDetail").hidden=!labSamples.length;
+ $("labCount").textContent=labSamples.length?"共 "+labSamples.length+" 次 · 按次排列":"";
+ $("labLegend").replaceChildren();
+ $("labPlot").replaceChildren();
+ if(!labSamples.length)return;
+ for(const [metric,color] of Object.entries(labColors)){
+  const button=document.createElement("button");
+  button.type="button";button.dataset.metric=metric;button.style.setProperty("--metric",color);
+  button.append(metric,document.createElement("strong"));
+  button.onclick=()=>{labFocus=labFocus===metric?"":metric;drawLabTrends()};
+  $("labLegend").append(button);
+ }
+ drawLabTrends();
+}
+function drawLabTrends(){
+ const sample=labSamples[labIndex],last=labSamples.length-1;
+ if(!sample)return;
+ $("labPrev").disabled=labIndex===0;
+ $("labNext").disabled=labIndex===last;
+ $("labDate").textContent=sample.date+" · "+sample.source;
+ for(const button of $("labLegend").children){
+  const metric=button.dataset.metric;
+  button.setAttribute("aria-pressed",String(labFocus===metric));
+  button.firstElementChild.textContent=sample.values[metric]?.toFixed(2)??"—";
+ }
+ const svg=$("labPlot");
+ svg.replaceChildren();
+ function add(tag,attrs,text){
+  const element=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attrs))element.setAttribute(k,v);
+  if(text!=null)element.textContent=text;
+  svg.append(element);
+ }
+ const peak=labSamples.reduce((max,s)=>Math.max(max,...Object.values(s.values)),0);
+ const step=Math.max(1,Math.ceil(peak/4));
+ const x=i=>last?28+300*i/last:178,y=v=>180-42*v/step;
+ const label={fill:"#9fbcb4","font-size":12};
+ for(let i=0;i<=4;i++){
+  const h=y(i*step);
+  add("line",{x1:28,x2:328,y1:h,y2:h,stroke:"#344e49"});
+  add("text",{...label,x:20,y:h+4,"text-anchor":"end"},i*step);
+ }
+ const ticks=last>2?[0,Math.round(last/2),last]:last?[0,last]:[0];
+ for(const i of ticks){
+  const anchor=!last?"middle":i===0?"start":i===last?"end":"middle";
+  add("text",{...label,x:x(i),y:202,"text-anchor":anchor},labSamples[i].date);
+ }
+ add("line",{x1:x(labIndex),x2:x(labIndex),y1:6,y2:180,stroke:"#cbe5d8","stroke-dasharray":"3 3"});
+ for(const [metric,color] of Object.entries(labColors)){
+  const opacity=labFocus&&labFocus!==metric ? .18 : 1;
+  let d="",move=true;
+  labSamples.forEach(({values},i)=>{
+   const value=values[metric];
+   if(value==null){move=true;return}
+   d+=(move?"M":"L")+x(i)+" "+y(value);move=false;
+  });
+  add("path",{d,stroke:color,opacity,"stroke-width":labFocus===metric?3:2,fill:"none","stroke-linejoin":"round"});
+  labSamples.forEach(({values},i)=>{
+   if(values[metric]!=null)add("circle",{cx:x(i),cy:y(values[metric]),r:i===labIndex?4.6:2.3,
+    opacity,fill:color,stroke:i===labIndex?"#11201d":"none","stroke-width":1.5});
+  });
+ }
+}
+$("labPrev").onclick=()=>{if(labIndex>0){labIndex--;drawLabTrends()}};
+$("labNext").onclick=()=>{if(labIndex<labSamples.length-1){labIndex++;drawLabTrends()}};
+$("labPlot").onclick=e=>{
+ const box=$("labPlot").getBoundingClientRect();
+ const fraction=((e.clientX-box.left)*340/box.width-28)/300;
+ labIndex=Math.round(Math.max(0,Math.min(1,fraction))*(labSamples.length-1));
+ drawLabTrends();
+};
+
 const originalReceive = window.bodyTraceReceive;
 window.bodyTraceReceive=function(evt){
   if(typeof originalReceive==="function") originalReceive(evt);
+  if(evt.type==="lab_trends")setLabTrends(evt.rows);
   if(evt.type==="measurement_local_saved"){
     const parsed=evt.view_model?.view_schema_version===1?fromViewModel(evt.view_model):null;
     if(parsed){

@@ -139,6 +139,34 @@ final class GitHubApi {
         return value instanceof String ? JSONObject.quote((String) value) : String.valueOf(value);
     }
 
+    /** Read-only history, separate from editable daily records. Only cache a valid snapshot. */
+    JSONArray readLabTrends(String token) throws Exception {
+        String url = REPO + "/contents/data/lab-trends.json?ref=main";
+        JSONObject meta = new JSONObject(request("GET", url, token, null));
+        if (!"base64".equals(meta.optString("encoding"))) throw new IllegalArgumentException();
+        byte[] bytes = Base64.decode(meta.getString("content"), Base64.DEFAULT);
+        if (bytes.length > 512 * 1024) throw new IllegalArgumentException();
+        JSONObject doc = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        if (doc.getInt("version") != 1) throw new IllegalArgumentException();
+        JSONArray rows = doc.getJSONArray("rows");
+        JSONArray safe = new JSONArray();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            String date = row.getString("date");
+            String source = row.getString("source");
+            String metric = row.getString("metric");
+            String value = row.getString("value");
+            if (!date.matches("\\d{4}-\\d{2}-\\d{2}") || !java.time.LocalDate.parse(date).toString().equals(date)
+                    || !(row.get("source") instanceof String) || source.trim().isEmpty() || source.length() > 64
+                    || !metric.matches("L|H|TEST C|TG3") || !value.matches("\\d{1,6}(\\.\\d{1,2})?")
+                    || !seen.add(date + "/" + source + "/" + metric)) throw new IllegalArgumentException();
+            safe.put(new JSONObject().put("date", date).put("source", source)
+                    .put("metric", metric).put("value", Double.parseDouble(value)));
+        }
+        return safe;
+    }
+
     /** List and retrieve daily JSON directly. No CSV or Actions required for charts. */
     JSONArray readDaily(String token) throws Exception {
         String listingJson;

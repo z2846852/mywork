@@ -1507,6 +1507,12 @@ public final class MainActivity extends Activity {
             rawHistory.put("notes", localRawNotes());
             reply(rawHistory);
             sendCatalog(plain.getCatalog());
+            try {
+                JSONArray cached = plain.getLabTrends();
+                if (cached != null) reply(message("lab_trends").put("rows", cached));
+            } catch (Exception invalidCache) {
+                error("血脂趋势缓存读取失败，请重新同步");
+            }
             sendSyncHistory("history"); // Local-only metadata, zero network calls.
             sendSleepSyncCounts();
             // Offline-first local restore; daily GitHub sync starts only after the UI is ready.
@@ -1649,6 +1655,15 @@ public final class MainActivity extends Activity {
             catch (Exception catalogError) {
                 complete=false;
                 error("动作目录尚未同步，保留本机设置：" + safeMessage(catalogError));
+            }
+            try {
+                JSONArray labs = github.readLabTrends(token);
+                plain.putLabTrends(labs);
+                reply(message("lab_trends").put("rows", labs));
+            } catch (Exception unavailable) {
+                complete = false;
+                // Do not log parser errors: they could contain raw results.
+                error("血脂趋势未同步，已保留本机数据");
             }
             try {
                 JSONArray remote = github.readDaily(token);

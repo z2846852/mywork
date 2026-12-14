@@ -100,6 +100,15 @@ final class JsonStore {
         atomicWrite(new File(root, "raw_entries.json"), list.toString(2) + "\n");
     }
 
+    synchronized JSONArray getLabTrends() throws Exception {
+        String data = read(new File(root, "lab-trends.json"));
+        return data == null ? null : new JSONArray(data);
+    }
+
+    synchronized void putLabTrends(JSONArray rows) throws Exception {
+        atomicWrite(new File(root, "lab-trends.json"), rows.toString());
+    }
+
     /** User-editable exercise catalog persists across APK upgrades. */
     synchronized JSONObject getCatalog() throws Exception {
         String s = read(new File(root, "exercise_catalog.json"));

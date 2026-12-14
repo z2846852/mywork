@@ -71,6 +71,48 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("body-lab-trends",async()=>{
+   await page.locator('.tabs button[data-page="body"]').click();
+   const panel=page.locator("#labPanel"),plot=page.locator("#labPlot");
+   assert.equal(await page.locator("#page-body > :last-child").getAttribute("id"),"labPanel");
+   assert.equal(await panel.locator("#labEmpty").isVisible(),true);
+   const rows=Array.from({length:14},(_,i)=>["L","H","TEST C","TG3"].map((metric,m)=>({
+    date:"2031-03-"+String(i+1).padStart(2,"0"),source:"fixture",metric,
+    value:[4,1,7,2][m]+(i%4)/5
+   }))).flat().reverse();
+   const load=data=>page.evaluate(entries=>window.bodyTraceReceive({type:"lab_trends",rows:entries}),data);
+   await load(rows.slice(4));
+   assert.equal(await panel.locator("#labDate").textContent(),"2031-03-13 · fixture");
+   await load(rows);
+   assert.equal(await plot.locator("path").count(),4);
+   assert.equal(await plot.locator("circle").count(),56);
+   assert.equal(await panel.locator("#labDate").textContent(),"2031-03-14 · fixture");
+   assert.deepEqual(await panel.locator("#labLegend strong").allTextContents(),["4.20","1.20","7.20","2.20"]);
+   for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    assert.ok(await panel.evaluate(p=>p.scrollWidth<=p.clientWidth && p.getBoundingClientRect().right<=innerWidth));
+   }
+   await page.setViewportSize({width:390,height:844});
+   await plot.click({position:{x:20,y:78}});
+   assert.equal(await panel.locator("#labDate").textContent(),"2031-03-01 · fixture");
+   assert.equal(await panel.locator("#labPrev").isDisabled(),true);
+   await panel.locator("#labNext").click();
+   assert.equal(await panel.locator("#labDate").textContent(),"2031-03-02 · fixture");
+   await panel.locator('[data-metric="H"]').click();
+   assert.equal(await plot.locator('path[opacity="1"]').count(),1);
+   await panel.locator('[data-metric="H"]').click();
+   assert.equal(await plot.locator('path[opacity="1"]').count(),4);
+   await load(rows);
+   assert.equal(await plot.locator("circle").count(),56);
+   assert.equal(await panel.locator("#labDate").textContent(),"2031-03-02 · fixture");
+   await load([{...rows[0],source:"<b>fixture</b>"}]);
+   assert.equal(await plot.locator("circle").count(),1);
+   assert.equal(await panel.locator("#labDate b").count(),0);
+   assert.deepEqual(await panel.locator("#labLegend strong").allTextContents(),["—","—","—","2.20"]);
+   await load([]);
+   assert.equal(await plot.isVisible(),false);
+   assert.equal(await panel.locator("#labEmpty").isVisible(),true);
+  });
   await run("voice-pitch-live",async()=>{
    await page.locator('.tabs button[data-page="voice"]').click();
    await page.evaluate(()=>{
