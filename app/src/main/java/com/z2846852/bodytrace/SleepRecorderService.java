@@ -292,6 +292,13 @@ public final class SleepRecorderService extends Service {
     private synchronized void stopPhoneFlipMonitor(){
         if(phoneFlipMonitor!=null){phoneFlipMonitor.close();phoneFlipMonitor=null;}
     }
+    static final String EXTRA_RESUME="resume_recording_id";
+    private String resumeId="";
+    private JSONObject resumeMeta;
+    private JSONArray priorEvents;
+    private LiveSleepTrace restoredTrace;
+    private long prefixMs;
+    private static volatile JSONArray recordingBreaks;
     private String id;
     private long startMs;
     private volatile long startElapsed;
@@ -302,7 +309,7 @@ public final class SleepRecorderService extends Service {
 
     static boolean isRecording() { return !currentId.isEmpty(); }
     static boolean isMicrophoneActive() { return microphoneActive; }
-    static boolean isCurrentSession(String session) { return !session.isEmpty()&&(currentId.equals(session)||lifecycleId.equals(session)); }
+    static boolean isCurrentSession(String session) { return !session.isEmpty()&&(currentId.equals(session)||lifecycleId.equals(session)||SleepRecovery.owns(session)); }
     static String currentSessionId() { return currentId; }
     static long currentSessionStart(String session){
         LiveSleepTrace trace=activeUiTrace;
@@ -320,6 +327,7 @@ public final class SleepRecorderService extends Service {
         if(trace==null)return new JSONObject().put("id",session);
         JSONObject page=trace.timeline(from,revision,eventFrom)
             .put("pcm_idle_ms",Math.max(0,SystemClock.elapsedRealtime()-lastRecordedPcmElapsed));
+        if(recordingBreaks!=null)page.put(RecordingBreaks.KEY,recordingBreaks);
         if(recordingJournalIncomplete)page.put("feedback_journal_incomplete",true);
         return page;
     }
@@ -370,14 +378,20 @@ public final class SleepRecorderService extends Service {
             return START_NOT_STICKY;
         }
         if(ACTION_START.equals(action)){
+            String resume=intent.getStringExtra(EXTRA_RESUME);
+            if(SleepRecovery.busy()||(resume!=null&&(running||microphoneActive))){
+                sendError("请先完成正在进行的录音或断点处理");
+                if(!running&&!microphoneActive)stopSelf(startId);
+                return START_NOT_STICKY;
+            }
             if(running){
                 if(!isRecording())recordRequested=true; // upgrade mic-only capture in place
-            }else startCapture(true);
+            }else startCapture(true,resume);
             sendFeedbackStatus();
             return START_NOT_STICKY;
         }
         if(ACTION_MONITOR_ON.equals(action)){
-            if(!running)startCapture(false);
+            if(!running)startCapture(false,null);
             sendFeedbackStatus();
             return START_NOT_STICKY;
         }
@@ -397,7 +411,7 @@ public final class SleepRecorderService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void startCapture(boolean saveAudio) {
+    private void startCapture(boolean saveAudio,String resume) {
         if(running||microphoneActive)return;
         if(captureThread!=null&&captureThread.isAlive()){
             sendError("上一段录音正在收尾");
@@ -413,7 +427,8 @@ public final class SleepRecorderService extends Service {
                 startForeground(NOTIFICATION_ID,notification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else startForeground(NOTIFICATION_ID,notification());
-            id=null;
+            id=null;resumeId=resume==null?"":resume;resumeMeta=null;prefixMs=0;
+            restoredTrace=null;priorEvents=null;recordingBreaks=null;
             startElapsed=SystemClock.elapsedRealtime();
             recordRequested=saveAudio;
             renewCaptureWakeLock();
@@ -436,38 +451,100 @@ public final class SleepRecorderService extends Service {
         }
     }
 
+    // Called only for the explicit Continue action. Scan before opening the
+    // microphone, so a slow disk cannot overflow the AudioRecord buffer.
+    private void prepareResume()throws Exception {
+        resumeMeta=SleepRecovery.claim(this,resumeId,true);
+        File file=SleepRecovery.journal(this,resumeId);
+        AacJournal.Scan scan=AacJournal.scan(file,null);
+        if(!RecordingBreaks.canResume(resumeMeta,scan.durationMs))
+            throw new IllegalStateException("没有可续录的有效时长，请停止并保存");
+        prefixMs=scan.durationMs;
+        restoredTrace=new LiveSleepTrace(resumeId,resumeMeta.getLong("started_ms"));
+        int seconds=(int)(prefixMs/1000);
+        restoredTrace.restore(SleepRecovery.checkpoint(this,resumeId),seconds,
+            resumeMeta.optString("snore_windows_v1",""));
+        priorEvents=SleepSessions.readFeedback(this,resumeId);
+        for(int i=0;i<priorEvents.length();i++){
+            JSONObject event=priorEvents.getJSONObject(i);
+            if(event.optLong("offset_ms")<=prefixMs)restoredTrace.observeEvent(event);
+        }
+        AacJournal.repairTail(file,scan);
+    }
+
     private AacWriter beginRecording() throws Exception {
         if(!recordRequested||!running)throw new IllegalStateException("录音启动已取消");
         recordedStartMs=System.currentTimeMillis();
-        startMs=recordedStartMs;
-        id=startMs+"-"+UUID.randomUUID().toString().substring(0,8);
-        lifecycleId=id;
+        boolean resume=resumeMeta!=null;
+        startMs=resume?resumeMeta.getLong("started_ms"):recordedStartMs;
+        String target=resume?resumeId:startMs+"-"+UUID.randomUUID().toString().substring(0,8);
+        lifecycleId=target;
         PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
-        // Recording has its own time budget, even after a long microphone-only test.
         renewCaptureWakeLock();
         startElapsed=SystemClock.elapsedRealtime();
         JSONObject local=new JSONObject().put("pid",android.os.Process.myPid())
+            .put("segment_started_ms",recordedStartMs)
             .put("battery_exempt",pm.isIgnoringBatteryOptimizations(getPackageName()))
             .put("wake_lock_held",wakeLock!=null&&wakeLock.isHeld())
             .put("app_version_code",getPackageManager().getPackageInfo(getPackageName(),0).versionCode);
-        JSONObject session=new JSONObject()
-            .put("id",id).put("started_ms",startMs)
+        JSONObject session=resume?resumeMeta:new JSONObject()
+            .put("id",target).put("started_ms",startMs)
             .put("status","recording").put("codec","AAC-LC")
-            .put("source","local-microphone").put("feedback_journal_version",1)
-            .put(SleepRecordingDfx.LOCAL,local);
-        SleepSessions.write(this,session);
-        return new AacWriter(SleepSessions.audio(this,id));
+            .put("source","local-microphone").put("feedback_journal_version",1);
+        session.put(SleepRecordingDfx.LOCAL,local).put(RecordingBreaks.CHECKPOINT,true);
+        AacWriter writer=new AacWriter(SleepSessions.audio(this,target),SleepRecovery.journal(this,target),resume);
+        try{
+            if(resume)recordingBreaks=RecordingBreaks.resume(session,prefixMs,recordedStartMs);
+            synchronized(stopGuard){
+                if(!running)throw new IllegalStateException("录音启动已取消");
+                SleepSessions.write(this,session);
+                id=target;
+            }
+            return writer;
+        }catch(Exception e){writer.close();throw e;}
+    }
+
+    private void restoreMetrics(){
+        int seconds=(int)(prefixMs/1000);
+        snoreWindows.append(RecordingBreaks.prefix(resumeMeta.optString("snore_windows_v1",""),seconds));
+        snoreLastCheckpoint=snoreWindows.length();
+        JSONArray configs=resumeMeta.optJSONArray("snore_settings_v1");
+        if(configs!=null)snoreConfig.changes=configs;
+        JSONObject diagnostics=resumeMeta.optJSONObject("trigger_diagnostics_v1");
+        if(diagnostics!=null){
+            qualifiedWindows.append(RecordingBreaks.prefix(diagnostics.optString("qualified_windows_v1",""),seconds));
+            diagnosticMaxCount=diagnostics.optInt("max_trigger_count");
+            JSONObject counts=diagnostics.optJSONObject("gate_window_counts");
+            if(counts!=null)for(java.util.Iterator<String> it=counts.keys();it.hasNext();){
+                String key=it.next();triggerDiagnostics.put(key,counts.optInt(key));
+            }
+        }
+        for(int i=0;i<priorEvents.length();i++){
+            JSONObject event=priorEvents.optJSONObject(i);
+            if(event!=null&&"cue".equals(event.optString("kind"))&&event.optLong("offset_ms")<=prefixMs){
+                recordingCueCount++;
+                if(event.optBoolean("sound_enabled"))recordingSoundCount++;
+                if(event.optBoolean("vibration"))recordingVibrationCount++;
+            }
+        }
+        recordingJournalIncomplete=true; // Last event may have been torn at interruption.
+        priorEvents=null;resumeMeta=null;
     }
 
     private void onRecordingOpened() throws Exception {
         synchronized(SleepRecorderService.class){
-            recordingOriginElapsed=SystemClock.elapsedRealtime();recordingBaseSamples=capturedSamples;
-            lastRecordedPcmElapsed=recordingOriginElapsed;
+            long now=SystemClock.elapsedRealtime();
+            recordingOriginElapsed=now-prefixMs;
+            recordingBaseSamples=capturedSamples-((prefixMs+999)/1000)*SAMPLE_RATE;
+            lastRecordedPcmElapsed=now;
             recordingCueCount=0;recordingSoundCount=0;recordingVibrationCount=0;journalError="";recordingJournalIncomplete=false;
             snoreWindows.setLength(0);qualifiedWindows.setLength(0);snoreConfig.changes=new JSONArray();snoreConfig.last="";snoreLastCheckpoint=0;
             triggerDiagnostics.clear();diagnosticMaxCount=0;
-            liveTrace=new LiveSleepTrace(id,recordedStartMs);activeUiTrace=liveTrace;
+            liveTrace=restoredTrace!=null?restoredTrace:new LiveSleepTrace(id,recordedStartMs);
+            if(restoredTrace!=null)restoreMetrics();
+            activeUiTrace=liveTrace;
             started=true;currentId=id;lifecycleId="";
+            if(!resumeId.isEmpty())SleepRecovery.release(resumeId);
             feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
             feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待持续鼾声达到门槛";
             feedbackEnabled=true;
@@ -486,8 +563,12 @@ public final class SleepRecorderService extends Service {
         AacWriter writer=null;
         boolean valid=false;
         String problem="", stage="mic_open", reason=SleepRecordingDfx.UNKNOWN;
-        long writtenSamples=0;
+        long writtenSamples=0,mediaMs=0;
         try {
+            if(!resumeId.isEmpty()){
+                prepareResume();
+                if(!running)throw new IllegalStateException("已取消续录");
+            }
             int minimum=AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(minimum<=0)throw new IllegalStateException("设备不支持16kHz麦克风");
@@ -511,8 +592,12 @@ public final class SleepRecorderService extends Service {
             long windowSecond=0;
             boolean windowMuted=false;
             int traceSecond=0;
+            // A 64ms AAC frame rarely ends on a second. Keep all new audio but
+            // mark that split analysis second unknown; never stitch a classifier
+            // window across an outage or shift subsequent timestamps.
+            int alignmentSamples=(int)((1000-prefixMs%1000)%1000)*SAMPLE_RATE/1000;
             SleepAudioAnalyzer.EnvelopeAccumulator recordEnvelope=null;
-            while(running&&SystemClock.elapsedRealtime()-startElapsed<MAX_DURATION_MS){
+            while(running&&SystemClock.elapsedRealtime()-startElapsed+prefixMs<MAX_DURATION_MS){
                 stage="mic_read";
                 int count=record.read(pcm,0,pcm.length,AudioRecord.READ_BLOCKING);
                 if(count<0){
@@ -533,7 +618,7 @@ public final class SleepRecorderService extends Service {
                         int n=trace.addEnvelope(rms,peak,shortRms);
                         if(n>0&&n%30==0)checkpointLiveTrace(trace);
                     });
-                    windowPos=0;windowMuted=false;windowSecond=(capturedSamples+SAMPLE_RATE-1)/SAMPLE_RATE;traceSecond=0;
+                    windowPos=0;windowMuted=false;windowSecond=(capturedSamples+SAMPLE_RATE-1)/SAMPLE_RATE;traceSecond=(int)((prefixMs+999)/1000);
                 }
                 if(writer!=null){
                     stage="encoder_write";
@@ -547,6 +632,10 @@ public final class SleepRecorderService extends Service {
                 boolean muted=SnoreFeedbackController.suppressMicrophone();
                 for(int i=0;i<count;i++){
                     envelope.add(pcm[i]);
+                    if(alignmentSamples>0){
+                        if(--alignmentSamples==0)liveTrace.addEnvelope(Double.NaN,Double.NaN,Double.NaN);
+                        continue;
+                    }
                     if(recordEnvelope!=null)recordEnvelope.add(pcm[i]);
                     window[windowPos++]=pcm[i];
                     windowMuted|=muted;
@@ -563,11 +652,13 @@ public final class SleepRecorderService extends Service {
             synchronized(stopGuard){
                 captureEnding=true;
                 reason=SleepRecordingDfx.outcome(stopOrigin,serviceDestroyed,
-                    SystemClock.elapsedRealtime()-startElapsed>=MAX_DURATION_MS);
+                    SystemClock.elapsedRealtime()-startElapsed+prefixMs>=MAX_DURATION_MS);
             }
             if(writer!=null){
                 stage="encoder_finish";
-                writer.finish();writer=null;valid=true;
+                writer.finish();writer=null;
+                if(prefixMs>0)mediaMs=SleepRecovery.materialize(this,id);
+                valid=true;
             }
         }catch(Exception e){
             synchronized(stopGuard){captureEnding=true;}
@@ -594,7 +685,13 @@ public final class SleepRecorderService extends Service {
                 inferenceThread=null;
             }
             inferenceQueue.clear();
-            finalizeSession(valid,problem,reason,writtenSamples*1000L/SAMPLE_RATE);
+            priorEvents=null;
+            if(!resumeId.isEmpty()&&id==null){
+                lifecycleId="";
+                try{broadcast(new JSONObject().put("type","sleep_start_failed").put("message",problem+"；原断点已保留"));}catch(Exception ignored){}
+            }else finalizeSession(valid,problem,reason,prefixMs+writtenSamples*1000L/SAMPLE_RATE,mediaMs);
+            if(!resumeId.isEmpty()&&resumeMeta!=null)SleepRecovery.release(resumeId);
+            resumeMeta=null;restoredTrace=null;
             if(activeUiTrace==liveTrace)activeUiTrace=null;
             releaseWakeLock();
             sendFeedbackStatus();
@@ -846,7 +943,7 @@ public final class SleepRecorderService extends Service {
         }
     }
 
-    private void finalizeSession(boolean valid,String problem,String reason,long pcmMs){
+    private void finalizeSession(boolean valid,String problem,String reason,long pcmMs,long mediaMs){
         if(id==null||id.isEmpty()){currentId="";lifecycleId="";return;}
         lifecycleId=id;
         boolean hadStarted=started;
@@ -862,8 +959,7 @@ public final class SleepRecorderService extends Service {
             JSONObject session;
             try{session=SleepSessions.load(this,id);}
             catch(Exception e){session=new JSONObject().put("id",id).put("started_ms",startMs);}
-            long ended=System.currentTimeMillis();
-            elapsed=Math.max(0,ended-startMs);
+            elapsed=pcmMs; // Exclude wall gaps and flush/remux time from captured audio.
             File audio=SleepSessions.audio(this,id);
             bytes=audio.isFile()?audio.length():0;
             if(valid&&bytes<=1024)reason="empty_audio";
@@ -873,8 +969,8 @@ public final class SleepRecorderService extends Service {
             session.put(SleepRecordingDfx.KEY,SleepRecordingDfx.end(origin,reason,pcmMs,finalized));
             if(saved||finalized)session.remove("duration_is_lower_bound");
             else session.put("duration_is_lower_bound",true);
-            if(!saved)elapsed=pcmMs;
-            session.put("ended_ms",saved?ended:startMs+elapsed).put("duration_ms",elapsed)
+            if(mediaMs>0)elapsed=mediaMs;
+            session.put("ended_ms",startMs+elapsed+RecordingBreaks.gapTotal(session)).put("duration_ms",elapsed)
                 .put("audio_bytes",bytes).put("status",saved?"completed":"interrupted");
             if(!saved){
                 if(failure.isEmpty())failure="录音未能正常完成，音频可能不完整";
@@ -898,10 +994,13 @@ public final class SleepRecorderService extends Service {
                     session.put("live_analysis_v1",SleepSessions.liveTraceInfo(cached));
                     if(saved)LiveSleepTrace.applyTo(session,cached);
                     SleepSessions.writeLiveCheckpoint(this,id,cached);
+                    session.remove("live_checkpoint_unavailable");
                 }catch(Exception e){android.util.Log.w("SleepFeedback","Live analysis finalization failed; audio retained",e);}
             }
+            if(saved)session.remove(RecordingBreaks.CHECKPOINT);
             SleepSessions.write(this,session);
             SleepSessions.clearStopIntent(this,id);
+            if(saved)SleepRecovery.cleanup(this,id);
         }catch(Exception e){
             saved=false;
             failure="录音数据保存失败："+e.getClass().getSimpleName();
@@ -965,6 +1064,7 @@ public final class SleepRecorderService extends Service {
     private static final class AacWriter implements AutoCloseable {
         private final MediaCodec encoder;
         private final MediaMuxer muxer;
+        private final AacJournal journal;
         private final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         private int track=-1;
         private boolean started;
@@ -972,7 +1072,7 @@ public final class SleepRecorderService extends Service {
         private boolean eosReached;
         private long samplesQueued;
 
-        AacWriter(File destination) throws Exception {
+        AacWriter(File destination,File shadow,boolean resume) throws Exception {
             MediaFormat format=MediaFormat.createAudioFormat(
                 MediaFormat.MIMETYPE_AUDIO_AAC,SAMPLE_RATE,1);
             format.setInteger(MediaFormat.KEY_AAC_PROFILE,
@@ -980,18 +1080,23 @@ public final class SleepRecorderService extends Service {
             format.setInteger(MediaFormat.KEY_BIT_RATE,24000);
             format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,8192);
             encoder=MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            AacJournal opened=null;
             try{
                 encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
                 encoder.start();
-                muxer=new MediaMuxer(destination.getAbsolutePath(),
+                journal=opened=new AacJournal(shadow);
+                // A continuation appends only to the durable journal. Never
+                // truncate the first recording while opening a new encoder.
+                muxer=resume?null:new MediaMuxer(destination.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             }catch(Exception error){
+                if(opened!=null)try{opened.close();}catch(Exception ignored){}
                 try{encoder.release();}catch(Exception ignored){}
                 throw error;
             }
         }
 
-        void write(short[] pcm,int count) {
+        void write(short[] pcm,int count) throws Exception {
             int consumed=0;
             long deadline=SystemClock.elapsedRealtime()+5000;
             while(consumed<count){
@@ -1014,7 +1119,7 @@ public final class SleepRecorderService extends Service {
             }
         }
 
-        void finish() {
+        void finish() throws Exception {
             if(finished)return;
             int tries=0;
             while(tries++<100){
@@ -1029,17 +1134,22 @@ public final class SleepRecorderService extends Service {
             for(int i=0;i<500&&!eosReached;i++)drain(true);
             if(!eosReached)throw new IllegalStateException("AAC编码完成超时");
             finished=true;
-            SleepRecordingDfx.finishContainer(started,muxer::stop,this::releaseResources);
+            if(muxer==null){
+                releaseResources();
+                if(!started)throw new IllegalStateException("续录编码器未就绪");
+            }else SleepRecordingDfx.finishContainer(started,muxer::stop,this::releaseResources);
         }
 
-        private void drain(boolean wait){
+        private void drain(boolean wait)throws Exception{
             while(true){
                 int index=encoder.dequeueOutputBuffer(info,wait?10000:0);
                 if(index==MediaCodec.INFO_TRY_AGAIN_LATER)return;
                 if(index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
                     if(started)throw new IllegalStateException("重复的AAC输出格式");
-                    track=muxer.addTrack(encoder.getOutputFormat());
-                    muxer.start();
+                    if(muxer!=null){
+                        track=muxer.addTrack(encoder.getOutputFormat());
+                        muxer.start();
+                    }
                     started=true;
                     continue;
                 }
@@ -1051,7 +1161,8 @@ public final class SleepRecorderService extends Service {
                     if(!started)throw new IllegalStateException("AAC格式尚未就绪");
                     buffer.position(info.offset);
                     buffer.limit(info.offset+info.size);
-                    muxer.writeSampleData(track,buffer,info);
+                    journal.write(buffer);
+                    if(muxer!=null)muxer.writeSampleData(track,buffer,info);
                 }
                 boolean eos=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;
                 encoder.releaseOutputBuffer(index,false);
@@ -1062,14 +1173,15 @@ public final class SleepRecorderService extends Service {
         @Override public void close(){
             if(finished)return;
             finished=true;
-            if(started)try{muxer.stop();}catch(Exception ignored){}
+            if(started&&muxer!=null)try{muxer.stop();}catch(Exception ignored){}
             releaseResources();
         }
 
         private void releaseResources(){
             try{encoder.stop();}catch(Exception ignored){}
             try{encoder.release();}catch(Exception ignored){}
-            try{muxer.release();}catch(Exception ignored){}
+            if(muxer!=null)try{muxer.release();}catch(Exception ignored){}
+            try{journal.close();}catch(Exception error){android.util.Log.w("SleepRecorder","录音断点写入失败",error);}
         }
     }
 }

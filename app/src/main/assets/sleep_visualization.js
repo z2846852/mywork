@@ -152,9 +152,17 @@
   return !!result&&result.date_basis!=="imported_at"&&
    Number.isFinite(Number(result.started_ms))&&Number(result.started_ms)>0;
  }
+ function recordingWall(sec){
+  const offset=sec*1000;
+  let wall=Number(result.started_ms)+offset;
+  for(const gap of result.recording_breaks_v1||[]){
+   if(gap.offset_ms<=offset)wall+=gap.gap_ms;
+  }
+  return wall;
+ }
  function stamp(sec){
   if(timeAxisMode!=="clock"||!hasRecordingStart())return "+"+relative(sec);
-  return new Date(Number(result.started_ms)+sec*1000).toLocaleTimeString(
+  return new Date(recordingWall(sec)).toLocaleTimeString(
    "zh-CN",{timeZone:"Asia/Shanghai",hour12:false,
     hour:"2-digit",minute:"2-digit",second:"2-digit"});
  }
@@ -168,8 +176,11 @@
    timeAxisMode==="clock"&&basis==="filename_inferred"?
     "开始时间由文件名推断":
    "";
-  $("sleepTimeModeHint").textContent=warning;
-  $("sleepTimeModeHint").hidden=!warning;
+  const breaks=(result?.recording_breaks_v1||[]).map(g=>
+   "断点 +"+relative(g.offset_ms/1000)+" · "+(g.clock_changed?"系统时间有变化":"中断约 "+relative(g.gap_ms/1000)));
+  const hint=[warning,...breaks].filter(Boolean).join("；");
+  $("sleepTimeModeHint").textContent=hint;
+  $("sleepTimeModeHint").hidden=!hint;
  }
  function setTimeMode(mode){
   if(mode==="clock"&&!hasRecordingStart()){
@@ -671,6 +682,16 @@
    }
    ctx.globalAlpha=1;
   }
+  // The player has no silence inserted. Mark the exact media boundary.
+  for(const gap of result.recording_breaks_v1||[]){
+   const sec=gap.offset_ms/1000;
+   if(sec<windowStart||sec>windowStart+windowSpan)continue;
+   const x=xAt(sec);
+   ctx.strokeStyle="#ffa552";ctx.lineWidth=2;
+   ctx.beginPath();ctx.moveTo(x,extra?5:top);ctx.lineTo(x,bottom);ctx.stroke();
+   ctx.fillStyle="#ffa552";ctx.textAlign="left";
+   ctx.fillText("断点",Math.min(x+3,right-32),top+14);
+  }
   if(cursor>=windowStart&&cursor<=windowStart+windowSpan){
    const x=xAt(cursor);
    ctx.strokeStyle="#ffe7b2";ctx.lineWidth=1.4;
@@ -741,7 +762,7 @@
    const detector=Number.isFinite(short)?short:value;
    const delta=detector-backgroundDb;
    const datePrefix=timeAxisMode==="clock"&&hasRecordingStart()?
-    new Date(Number(result.started_ms)+cursor*1000).toLocaleDateString(
+    new Date(recordingWall(cursor)).toLocaleDateString(
      "zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit"})+" ":"";
    $("sleepWaveSelection").textContent=datePrefix+stamp(cursor)+
     (aiMode()?" · AI "+(Number.isFinite(score)?score.toFixed(3):"缺测"):

@@ -171,6 +171,8 @@ public final class SleepAnalysisService extends Service {
             decodeWakeLock.acquire(3L*60*60*1000);
             publishProgress(id,0);
             JSONObject session=SleepSessions.load(this,id);
+            if(SleepRecovery.owns(id)||SleepRecovery.pending(this,session))
+                throw new IllegalStateException("请先处理录音断点");
             // Cache is valid without the original file. Only a cache miss
             // requires reading the persisted external document or local audio.
             JSONArray levels=session.optJSONArray("levels_dbfs");
@@ -217,7 +219,7 @@ public final class SleepAnalysisService extends Service {
                     preciseDuration:(long)levels.length()*1000L);
                 if(session.has("started_ms"))
                     session.put("ended_ms",session.optLong("started_ms")+
-                        session.optLong("duration_ms"));
+                        session.optLong("duration_ms")+RecordingBreaks.gapTotal(session));
                 // Cache even if the Activity has been closed or the device locked.
                 SleepSessions.write(this,session);
             }

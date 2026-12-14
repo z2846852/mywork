@@ -48,6 +48,14 @@ final class SleepRecordingDfx {
         if(raw==null||raw.optInt("v")!=1)return null;
         JSONObject out=end(raw.optString("stop_origin"),raw.optString("reason"),
             raw.optLong("pcm_ms"),raw.optBoolean("audio_finalized"));
+        if(raw.optBoolean("saved_after_interruption"))out.put("saved_after_interruption",true);
+        org.json.JSONArray breaks=data.optJSONArray("recording_breaks_v1");
+        if(breaks!=null&&breaks.length()>0){
+            out.put("interruption_count",breaks.length());
+            JSONObject last=breaks.optJSONObject(breaks.length()-1);
+            JSONObject previous=last!=null?last.optJSONObject("previous_end"):null;
+            if(previous!=null)out.put("last_interruption",allowedReason(previous.optString("reason")));
+        }
         if(raw.has("android_exit_code")){
             int code=raw.optInt("android_exit_code",-1);
             if(code>=0&&code<=64)out.put("android_exit_code",code);

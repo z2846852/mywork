@@ -797,6 +797,7 @@ public final class MainActivity extends Activity {
             answer.put("id",sessionId);
             if(request>0)answer.put("cache_request",request);
             answer.put("started_ms",session.optLong("started_ms"));
+            answer.put(RecordingBreaks.KEY,session.optJSONArray(RecordingBreaks.KEY));
             answer.put("date_basis",session.optString("date_basis",
                 SleepSessions.isExternal(session)?"imported_at":"recorded_at"));
             answer.put("original_name",session.optString("original_name",""));
@@ -880,6 +881,13 @@ public final class MainActivity extends Activity {
                 row.put("experiment_sync_state",sleepArchiveSynced(uploads,row.getString("id"))?"synced":"pending");
             }
             result.put("sessions",listed);
+            for(int i=0;i<listed.length();i++){
+                JSONObject row=listed.getJSONObject(i);
+                if(row.optBoolean("recovery_pending")){
+                    runOnUiThread(()->offerSleepRecovery(row,false));
+                    break;
+                }
+            }
             reply(result);
             sendSleepSyncCounts();
             reply(SleepRecorderService.feedbackStatus(this));
@@ -961,16 +969,73 @@ public final class MainActivity extends Activity {
         try{reply(message("sleep_start_failed").put("message",reason));}
         catch(org.json.JSONException ignored){error(reason);}
     }
-    private void startSleepCapture() {
+    private static final int SLEEP_CONTINUE_REQUEST=7240;
+    private String pendingResumeId="", offeredRecoveryId="";
+    private android.app.AlertDialog recoveryDialog;
+    private boolean recoverySaving;
+    private void offerSleepRecovery(JSONObject row,boolean explicit){
+        String id=row.optString("id");
+        if(isFinishing()||isDestroyed()||!row.optBoolean("recovery_pending")
+                ||SleepRecorderService.isCurrentSession(id)||SleepRecorderService.isMicrophoneActive()
+                ||SleepRecovery.busy()||recoverySaving||recoveryDialog!=null||feedbackVolumeDialog!=null
+                ||!pendingResumeId.isEmpty()||(!explicit&&offeredRecoveryId.equals(id)))return;
+        offeredRecoveryId=id;
+        boolean saveOnly=row.optBoolean("recovery_save_only");
+        long sec=row.optLong("duration_ms")/1000;
+        String start=java.time.Instant.ofEpochMilli(row.optLong("started_ms")).atOffset(BEIJING)
+            .format(DateTimeFormatter.ofPattern("MM月dd日 HH:mm"));
+        String hint=sec>0?"，已记录到约 "+String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60):"";
+        android.app.AlertDialog.Builder builder=new android.app.AlertDialog.Builder(this)
+            .setTitle(saveOnly?"录音尚未保存完成":"上次录音未正常结束")
+            .setMessage(start+" 开始"+hint+"。\n"+(saveOnly?"可以重新保存已写入的音频。":
+                "继续录音会重新打开麦克风，接在同一条记录后面。中断期间没有声音，时间线上会标出断点。"))
+            .setNeutralButton("稍后",null)
+            .setNegativeButton("停止并保存",(d,w)->saveInterruptedRecording(id));
+        if(!saveOnly)builder.setPositiveButton("继续录音",(d,w)->{
+            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+                pendingResumeId=id;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},SLEEP_CONTINUE_REQUEST);
+            }else startSleepCapture(id);
+        });
+        recoveryDialog=builder.create();
+        recoveryDialog.setOnDismissListener(d->recoveryDialog=null);
+        recoveryDialog.show();
+    }
+
+    private void saveInterruptedRecording(String id){
+        if(recoverySaving)return;
+        if(sleepCleanupBusy.get()||SleepRecorderService.isMicrophoneActive()||SleepAnalysisService.isRunning()){
+            sleepStartFailed("请先完成录音、分析或清理，断点已保留");return;
+        }
+        recoverySaving=true;
+        if(sleepPlayer!=null)stopSleepPlayback();
+        android.widget.Toast.makeText(this,"正在恢复并保存录音…",android.widget.Toast.LENGTH_SHORT).show();
+        worker.execute(()->{
+            try{
+                JSONObject saved=SleepRecovery.save(this,id);
+                reply(message("sleep_recording_finished").put("id",id).put("saved",true)
+                    .put("bytes",saved.getLong("audio_bytes")).put("duration_ms",saved.getLong("duration_ms")));
+                runOnUiThread(()->android.widget.Toast.makeText(this,"已保存中断前的录音",android.widget.Toast.LENGTH_SHORT).show());
+            }catch(Exception error){sleepStartFailed("保存未完成，断点已保留："+safeMessage(error));}
+            finally{
+                runOnUiThread(()->recoverySaving=false);
+                sendSleepStatus();
+            }
+        });
+    }
+
+    private void startSleepCapture(){startSleepCapture(null);}
+    private void startSleepCapture(String resumeId) {
+        if(recoverySaving||SleepRecovery.busy()){sleepStartFailed("正在处理录音断点");return;}
         if(sleepCleanupBusy.get()){sleepStartFailed("正在归档旧音频，请先等清理完成");return;}
         if(cueRecorder!=null){sleepStartFailed("请先结束提示音录制");return;}
         if(SleepRecorderService.isRecording()){worker.execute(this::sendSleepStatus);return;}
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             sleepStartFailed("没有麦克风权限，无法开始睡眠录音");return;
         }
-        checkFeedbackMediaVolume(this::startSleepCaptureConfirmed,true);
+        checkFeedbackMediaVolume(()->startSleepCaptureConfirmed(resumeId),true);
     }
-    private void startSleepCaptureConfirmed(){
+    private void startSleepCaptureConfirmed(String resumeId){
         if(SleepRecorderService.isRecording())return;
         if(SleepAnalysisService.isRunning()||sleepCleanupBusy.get()){
             sleepStartFailed("请等录音分析或清理完成后再开始录音");return;
@@ -979,6 +1044,10 @@ public final class MainActivity extends Activity {
             // A previously queued, paused or playing clip must not feed capture.
             if(sleepPlayer!=null)stopSleepPlayback();
             Intent service=new Intent(this,SleepRecorderService.class).setAction(SleepRecorderService.ACTION_START);
+            if(resumeId!=null){
+                service.putExtra(SleepRecorderService.EXTRA_RESUME,resumeId);
+                reply(message("sleep_resuming").put("id",resumeId));
+            }
             startForegroundService(service);
             sleepHandler.postDelayed(()->worker.execute(this::sendSleepStatus),1300);
         }catch(Exception e){sleepStartFailed("启动前台录音失败："+safeMessage(e));}
@@ -1050,6 +1119,13 @@ public final class MainActivity extends Activity {
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
                 startSnoreFeedback();
             else error("麦克风权限被拒绝，实时反馈未启动");
+            return;
+        }
+        if(requestCode==SLEEP_CONTINUE_REQUEST){
+            String id=pendingResumeId;pendingResumeId="";
+            if(!id.isEmpty()&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+                startSleepCapture(id);
+            else sleepStartFailed("未获麦克风权限，录音断点已保留");
             return;
         }
         if(requestCode!=SLEEP_AUDIO_PERMISSION_REQUEST)return;
@@ -3270,6 +3346,17 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void sleepStatus(){
             worker.execute(MainActivity.this::sendSleepStatus);
         }
+        @JavascriptInterface public void sleepRecover(String sessionId){
+            worker.execute(()->{
+                try{
+                    JSONObject s=SleepSessions.loadMetadata(MainActivity.this,sessionId);
+                    if(!SleepRecovery.pending(MainActivity.this,s))throw new IllegalStateException("断点已处理");
+                    s.put("recovery_pending",true).put("recovery_save_only",
+                        !RecordingBreaks.canResume(s,Math.max(1,s.optLong("duration_ms"))));
+                    runOnUiThread(()->offerSleepRecovery(s,true));
+                }catch(Exception e){sleepStartFailed("无法打开录音断点："+safeMessage(e));sendSleepStatus();}
+            });
+        }
         @JavascriptInterface public void sleepStart(){
             runOnUiThread(()->{
                 if(SleepRecorderService.isRecording()){
@@ -3319,6 +3406,7 @@ public final class MainActivity extends Activity {
                 try{
                     SleepSessions.verifyId(sessionId);
                     JSONObject metadata=SleepSessions.loadMetadata(MainActivity.this,sessionId);
+                    if(SleepRecovery.pending(MainActivity.this,metadata))throw new IllegalStateException("请先保存录音断点");
                     if(SleepSessions.isExternal(metadata))
                         throw new IllegalArgumentException("请直接在原文件所在位置管理导入录音");
                     File file=SleepSessions.audio(MainActivity.this,sessionId);
@@ -3461,6 +3549,7 @@ public final class MainActivity extends Activity {
             worker.execute(()->{
                 try{
                     SleepSessions.verifyId(sessionId);
+                    synchronized(SleepSessions.class){
                     if(SleepRecorderService.isCurrentSession(sessionId))
                         throw new IllegalStateException("不能删除正在录制的文件");
                     if(SleepAnalysisService.isRunning()&&
@@ -3470,6 +3559,7 @@ public final class MainActivity extends Activity {
                     // External SAF files are NEVER deleted or modified here.
                     // Old imported copies / our own recorder files are app-owned.
                     if(!SleepSessions.isExternal(session)){
+                        SleepRecovery.cleanup(MainActivity.this,sessionId);
                         File audio=SleepSessions.audio(MainActivity.this,sessionId);
                         if(audio.exists()&&!audio.delete())
                             throw new IllegalStateException("无法删除 App 内音频副本");
@@ -3494,6 +3584,7 @@ public final class MainActivity extends Activity {
                     notice.put("id",sessionId);
                     notice.put("original_preserved",SleepSessions.isExternal(session));
                     reply(notice);
+                    }
                     sendSleepStatus();
                 }catch(Exception e){error("删除睡眠录音失败："+safeMessage(e));}
             });
@@ -3576,6 +3667,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if(recoveryDialog!=null)recoveryDialog.dismiss();
         if(cueRecorder!=null)stopCueRecord(false);
         if(ipaSamplePlayer!=null)ipaSamplePlayer.stop();
         if(voiceLab!=null)voiceLab.cancel(false);

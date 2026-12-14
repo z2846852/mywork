@@ -264,6 +264,54 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.evaluate(()=>window.__recordingMutations),1);
    await page.evaluate(()=>window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]}));
   });
+  await run("sleep-interruption-resume",async()=>{
+   const button=page.locator("#sleepRecover");
+   await page.evaluate(()=>{
+    const n=window.BodyTraceNative;
+    window.__recActions=[];
+    n.sleepRecover=id=>window.__recActions.push(id);
+    window.__recoveryReads=[];
+    n.sleepReadCachedForView=(id,t,m,g,req)=>window.__recoveryReads.push({id,req});
+    n.sleepStart=n.sleepStop=()=>window.__recActions.push("unexpected");
+    window.__pendingNight={id:"broken-1",started_ms:1735776000000,status:"interrupted",
+     recovery_pending:true,live_cache_available:true,source:"local-microphone",duration_ms:7200000,bytes:1000000};
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[window.__pendingNight]});
+   });
+   assert.equal(await button.isVisible(),true);
+   assert.deepEqual(await page.evaluate(()=>window.__recActions),[],"no automatic microphone restart");
+   await button.click();
+   assert.deepEqual(await page.evaluate(()=>window.__recActions),["broken-1"],"button opens the matching native choice only");
+   await page.evaluate(()=>{
+    const n=window.BodyTraceNative;
+    window.__oldTimeline=n.sleepLiveTimeline;
+    n.sleepLiveTimeline=(...args)=>window.bodyTraceReceive({...window.__livePage(...args),
+     recording_breaks_v1:[{offset_ms:7200000,gap_ms:1800000}]});
+    window.__liveSeconds=7260;
+    window.bodyTraceReceive({type:"sleep_resuming",id:"broken-1"});
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[window.__pendingNight]});
+    window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"broken-1",sessions:[window.__pendingNight]});
+    window.bodyTraceReceive({type:"sleep_cache_error",id:"broken-1",cache_request:window.__recoveryReads[0].req});
+   });
+   await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().span===7260);
+   assert.equal(await button.isVisible(),false);
+   assert.equal(await page.locator("#sleepSessionSelect option").count(),1);
+   assert.match(await page.locator("#sleepTimeModeHint").textContent(),/02:00:00.*00:30:00/);
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7200,"broken-1")),"10:30:00");
+   assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7199,"broken-1")),"09:59:59");
+   assert.equal(await page.locator("#sleepPlayTop").isDisabled(),true);
+   await page.evaluate(()=>{
+    window.BodyTraceNative.sleepLiveTimeline=window.__oldTimeline;
+    delete window.BodyTraceNative.sleepRecover;
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[{...window.__pendingNight,
+     recovery_pending:false,status:"completed"}]});
+   });
+   assert.equal(await button.isVisible(),false);
+   assert.equal(await page.evaluate(()=>window.__recoveryReads.length),2,"request fresh saved chart after same-ID continuation");
+   await page.evaluate(()=>{
+    delete window.BodyTraceNative.sleepReadCachedForView;
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[]});
+   });
+  });
   await run("sleep-start-during-history-read",async()=>{
    const button=page.locator("#sleepStart");
    try{

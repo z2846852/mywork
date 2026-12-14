@@ -475,11 +475,12 @@ final class SleepSessions {
                 checkpoint=Math.max(checkpoint,live.optLong("sample_count")*1000L);
                 s.put("live_analysis_v1",liveTraceInfo(live));
             }
-        }catch(Exception ignored){}
+        }catch(Exception damaged){s.put("live_checkpoint_unavailable",true);}
         s.put("status","interrupted").put("duration_ms",checkpoint).put("duration_is_lower_bound",true)
             .put("error","录音异常中断；时长为已保存证据下限，音频可能未完成封装");
         long start=s.optLong("started_ms",0);
-        if(checkpoint>0&&start>0)s.put("ended_ms",start+checkpoint);
+        long lastWall=start+checkpoint+RecordingBreaks.gapTotal(s);
+        if(checkpoint>0&&start>0)s.put("ended_ms",lastWall);
         JSONObject local=s.optJSONObject(SleepRecordingDfx.LOCAL);
         if(local!=null){
             android.content.SharedPreferences pref=c.getSharedPreferences(STOP_PREFS,Context.MODE_PRIVATE);
@@ -495,7 +496,7 @@ final class SleepSessions {
                     android.app.ApplicationExitInfo match=null;
                     for(android.app.ApplicationExitInfo info:am.getHistoricalProcessExitReasons(c.getPackageName(),pid,0)){
                         if(info.getPid()==pid&&c.getPackageName().equals(info.getProcessName())
-                                &&info.getTimestamp()>=start+Math.max(0,checkpoint-60_000)
+                                &&info.getTimestamp()>=Math.max(local.optLong("segment_started_ms",start),lastWall-60_000)
                                 &&(match==null||info.getTimestamp()<match.getTimestamp()))match=info;
                     }
                     if(match!=null){
@@ -557,7 +558,7 @@ final class SleepSessions {
         data.put("comparison_metrics",comparison==null?JSONObject.NULL:comparison);
         data.put("comparison_threshold",threshold);
         data.put("events",readFeedback(context,id));
-        JSONObject live=readLiveCheckpoint(context,id);
+        JSONObject live=meta.optBoolean("live_checkpoint_unavailable")?null:readLiveCheckpoint(context,id);
         if(live!=null)data.put("live_analysis_v1",liveTraceInfo(live));
         if(meta.has("analysis_source"))data.put("analysis_source",meta.getString("analysis_source"));
         return data;
@@ -577,7 +578,7 @@ final class SleepSessions {
         JSONObject doc=load(context,id);
         // An interrupted/incomplete live cache is still valuable cloud evidence.
         // Never expose it as a complete display cache or compute zeros for gaps.
-        if(doc.optJSONArray("levels_dbfs")==null){
+        if(doc.optJSONArray("levels_dbfs")==null&&!doc.optBoolean("live_checkpoint_unavailable")){
             JSONObject live=readLiveCheckpoint(context,id);
             if(live!=null)doc=live;
         }
@@ -721,7 +722,7 @@ final class SleepSessions {
     }
 
     private static boolean hasLiveTrace(Context context,JSONObject meta){
-        return !isExternal(meta)&&!"imported-audio".equals(meta.optString("source"))&&
+        return !meta.optBoolean("live_checkpoint_unavailable")&&!isExternal(meta)&&!"imported-audio".equals(meta.optString("source"))&&
             ("completed".equals(meta.optString("status"))||"interrupted".equals(meta.optString("status")))&&
             DurableJsonFiles.hasCommittedFile(liveCheckpointFile(context,meta.optString("id")));
     }
@@ -824,6 +825,13 @@ final class SleepSessions {
                     for (String key : new String[]{"id","started_ms","ended_ms","status","error",
                             "source","date_basis","original_name","duration_ms","duration_is_lower_bound","snore_metrics","sleep_quality","sleep_quality_at_ms","wearable_review_v1","feedback_report_v1","live_analysis_v1","analysis_source"}) {
                         if (s.has(key)) summary.put(key, s.get(key));
+                    }
+                    if(s.has(RecordingBreaks.KEY))summary.put(RecordingBreaks.KEY,s.get(RecordingBreaks.KEY));
+                    if(SleepRecovery.pending(context,s)){
+                        summary.put("recovery_pending",true)
+                            .put("recovery_save_only",!RecordingBreaks.canResume(s,Math.max(1,s.optLong("duration_ms"))));
+                    }else if("interrupted".equals(s.optString("status"))&&"local-microphone".equals(s.optString("source"))){
+                        summary.put("no_audio_checkpoint",true);
                     }
                     JSONObject diagnostics=SleepRecordingDfx.publicSummary(s);
                     if(diagnostics!=null)summary.put(SleepRecordingDfx.KEY,diagnostics);

@@ -268,7 +268,7 @@
  }
  function readCachedIfAvailable(id){
   const target=sessions.find(s=>s.id===id);
-  if(busy||id===activeNightId||(analysis?.id===id&&!analysis.live)||!hasCache(target)||
+  if(busy||(startTimer&&target?.recovery_pending)||id===activeNightId||(analysis?.id===id&&!analysis.live)||!hasCache(target)||
    !["completed","interrupted"].includes(target.status)||
    !(bridge()?.sleepReadCachedForView||bridge()?.sleepReadCached))return;
   requestCache(id);
@@ -366,7 +366,7 @@
  }
  function wearableTemplate(chosen){
   const iso=ms=>new Date(ms+8*3600000).toISOString().slice(0,19)+"+08:00";
-  return {schema_version:1,coverage_start:iso(Number(chosen.started_ms)),coverage_end:iso(Number(chosen.started_ms)+Number(chosen.duration_ms)),uncertainty_seconds:120,baseline_bpm:null,sleep_score:null,sleep_minutes:null,awake:[],heart_rate_peaks:[]};
+  return {schema_version:1,coverage_start:iso(Number(chosen.started_ms)),coverage_end:iso(recordedWall(chosen,Number(chosen.duration_ms))),uncertainty_seconds:120,baseline_bpm:null,sleep_score:null,sleep_minutes:null,awake:[],heart_rate_peaks:[]};
  }
  function renderWearable(chosen){
   const data=chosen.wearable_review_v1,root=$("sleepWearableTimeline"),summary=$("sleepWearableSummary"),editor=$("sleepWearableJson");
@@ -439,7 +439,7 @@
    const rows=Array.isArray(report.hourly)?report.hourly:[];
    const max=Math.max(1,...rows.map(h=>Number(h.armed_qualified_seconds)||0));
    for(const h of rows){
-    const label=chosen.date_basis==="imported_at"?"+"+h.offset_seconds/3600+"h":clock(Number(chosen.started_ms)+h.offset_seconds*1000);
+    const label=chosen.date_basis==="imported_at"?"+"+h.offset_seconds/3600+"h":clock(recordedWall(chosen,h.offset_seconds*1000));
     const v=h.armed_valid_seconds>0?nightNumber(h.armed_qualified_seconds):null;
     nightBar(hours,label,v,max,v===null?"无有效开启数据":nightFmt(v),false);
    }
@@ -491,7 +491,7 @@
   const max=Math.max(1,...hourly.map(h=>h.valid_seconds>0?Number(h.episodes_per_hour)||0:0));
   hourly.forEach((h,i)=>{
    const offset=Number(h.offset_seconds)||i*3600;
-   const label=chosen.date_basis==="imported_at"?"+"+(offset/3600)+"h":clock(Number(chosen.started_ms)+offset*1000);
+   const label=chosen.date_basis==="imported_at"?"+"+(offset/3600)+"h":clock(recordedWall(chosen,offset*1000));
    nightBar(chart,label,h.valid_seconds>0?nightNumber(h.episodes_per_hour):null,max,nightRate(h),m.source==="offline");
   });
   if(!hourly.length)chart.textContent="暂无小时指标";
@@ -500,6 +500,13 @@
   $("sleepNightDetail").textContent=[...hourLines,...responses,...(m?.source==="offline"?["历史回算不能还原实时反馈后的未检出时长"]:[])].join("\n")||"暂无有效记录";
   $("sleepNightHistory").textContent=sessions.slice(0,14).map(s=>{const n=nightMetrics(s);return time(s.started_ms)+" · "+nightMode(n)+" · "+nightRate(n)+" · "+nightValueText(nightValue(s,"snore_seconds"),"snore_seconds")+" · 干预 "+nightValueText(nightValue(s,"intervention_count"),"intervention_count")+" · 评分 "+(s.sleep_quality||"—");}).join("\n")||"暂无记录";
   renderNightHistory();
+ }
+ function recordedWall(session,offsetMs){
+  let value=Number(session.started_ms)+offsetMs;
+  for(const gap of session.recording_breaks_v1||[]){
+   if(gap.offset_ms<=offsetMs)value+=gap.gap_ms;
+  }
+  return value;
  }
  function recordingDfxText(data){
   if(!data||data.v!==1)return "";
@@ -515,7 +522,7 @@
   const system=Number.isInteger(data.android_exit_code)?
    (codes[data.android_exit_code]||"Android 退出码 "+data.android_exit_code):"";
   return [stops[data.stop_origin]||"停止来源未知",reasons[data.reason]||reasons.unknown,system,
-   "已采集 "+duration((Number(data.pcm_ms)||0)/1000),
+   data.saved_after_interruption?"已保存断点前音频":(Number(data.pcm_ms)>0?"已采集 "+duration(data.pcm_ms/1000):""),
    data.audio_finalized?"":"音频未正常封装",
    data.battery_exempt===false?"仍受系统电池优化":""].filter(Boolean).join(" · ");
  }
@@ -560,24 +567,37 @@
   $("sleepImport").textContent=importing?"…":"＋";
   $("sleepImport").title=importing?"读取音频信息…":"导入本机音频";
   const chosen=current();
+  const recovery=$("sleepRecover");
+  if(recovery){
+   const interrupted=chosen?.recovery_pending?chosen:sessions.find(item=>item.recovery_pending);
+   recovery.hidden=recording||!interrupted;
+   recovery.disabled=!!startTimer||cleanupRunning||!!runningAnalysisId;
+   if(interrupted){
+    recovery.textContent=(interrupted.recovery_save_only?"重试保存":"处理录音断点")+" · "+time(interrupted.started_ms);
+    recovery.onclick=()=>bridge()?.sleepRecover?.(interrupted.id);
+   }
+  }
   const dfx=$("sleepRecordingDfx");
   if(dfx){
-   dfx.textContent=recordingDfxText(chosen?.recording_end_v1);
+   const unavailable=chosen?.no_audio_checkpoint&&!chosen.recording_end_v1?.audio_finalized;
+   dfx.textContent=chosen?.id===activeNightId?"":chosen?.recovery_pending?"录音未正常结束，断点仍保存在手机上":
+    unavailable?"没有可续录的音频断点，未封装的旧录音可能无法播放":recordingDfxText(chosen?.recording_end_v1);
    dfx.hidden=!dfx.textContent;
   }
   const audioPruned=chosen?.audio_pruned===true;
-  window.BodyTraceSleepVisual?.setAudioAvailable?.(!audioPruned&&!cleanupRunning);
+  window.BodyTraceSleepVisual?.setAudioAvailable?.(!audioPruned&&!chosen?.recovery_pending&&!cleanupRunning);
   if($("sleepCleanOldAudio"))$("sleepCleanOldAudio").disabled=recording||busy||cleanupRunning;
   renderNightExperiment(chosen);
   renderQuickSnore(chosen);
-  $("sleepAnalyze").disabled=!chosen||recording||!!startTimer||busy||cleanupRunning||audioPruned||!!loadingCachedId||
+  $("sleepAnalyze").disabled=!chosen||recording||!!startTimer||busy||cleanupRunning||audioPruned||!!chosen?.recovery_pending||!!loadingCachedId||
    !(chosen.status==="completed"||chosen.status==="interrupted");
   const ready=analysis?.id===selectedId&&aiAvailable();
   const {missed,masked,unknown}=missingLiveScores();
   $("sleepAnalyze").textContent=loadingCachedId?"读取结果…":
    busy?"AI 分析中":missed?"手动补算":"分析录音";
   $("sleepAnalyze").hidden=viewingLive()||!chosen||audioPruned||ready&&!unknown&&!busy&&!loadingCachedId;
-  $("sleepAnalyzeHint").textContent=audioPruned?"音频已清理 · 曲线和事件保留":ready?(missed?
+  $("sleepAnalyzeHint").textContent=chosen?.recovery_pending?
+   (chosen.recovery_save_only?"请先保存录音断点":"请先继续录音或停止并保存"):audioPruned?"音频已清理 · 曲线和事件保留":ready?(missed?
    ["录音时已分析",masked?masked+" 秒反馈已排除":"",unknown?unknown+" 秒无 AI 数据":""].filter(Boolean).join(" · "):
    (analysis.analysis_source==="live_pcm"?"录音时已分析":"")):
    hasCache(chosen)?"已有声音数据":recording?"这条录音没有缓存，录音结束后可手动分析":"无预存分析结果，可手动分析此录音";
@@ -593,7 +613,7 @@
    const prefix=session.original_name||(
     session.date_basis==="imported_at"?"导入音频":time(session.started_ms));
    opt.textContent=session.id===activeNightId?liveLabel(session.started_ms):
-    session.status==="saving"?prefix+" · 保存中":(hasCache(session)?"✓ ":"")+prefix+
+    session.recovery_pending?"断点 · "+prefix:session.status==="saving"?prefix+" · 保存中":(hasCache(session)?"✓ ":"")+prefix+
     " · "+duration(Number(session.duration_ms||0)/1000);
    select.append(opt);
   }
@@ -658,7 +678,7 @@
     "导入录音 · 原始开始时间未提供":time(item.started_ms))+
     " · "+statusText(item.status);
    const extra=document.createElement("div");extra.className="sub";
-   const millis=Number(item.duration_ms)>0?Number(item.duration_ms):
+   const millis=item.recovery_pending?Number(item.duration_ms||0):Number(item.duration_ms)>0?Number(item.duration_ms):
     (item.ended_ms||Date.now())-item.started_ms;
    const sourceLabel=item.external_file?"引用原文件 · 不占用音频副本空间":
     item.source==="imported-audio"?"旧版导入副本":"APP 内录制";
@@ -679,7 +699,7 @@
    choose.textContent=item.id===selectedId?"已选中":"查看";
    choose.onclick=()=>{selectSession(item.id);$("sleepCollectionDetails").open=false;};
    actions.append(choose);
-   if(!item.external_file&&item.source==="local-microphone"&&
+   if(!item.recovery_pending&&!item.external_file&&item.source==="local-microphone"&&
        item.status!=="recording"&&item.status!=="saving"&&Number(item.bytes)>1024){
     const exportButton=document.createElement("button");
     exportButton.type="button";exportButton.className="mini secondary";
@@ -916,7 +936,7 @@
    if(Number.isFinite(e.detector_offset_ms))meta.push("检测 "+(window.BodyTraceSleepVisual?.formatTime?.(e.detector_offset_ms/1000,analysis.id)||duration(e.detector_offset_ms/1000)));
    const row=document.createElement("div");row.className="sleep-recorded-feedback-row";const info=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("small");title.textContent=label+" · "+name;detail.textContent=meta.join(" · ");info.append(title,detail);
    const controls=document.createElement("div");controls.className="actions";const focus=document.createElement("button"),play=document.createElement("button");focus.type=play.type="button";focus.className=play.className="secondary mini";focus.textContent="定位";play.textContent="回听";const from=Math.max(0,Math.floor(sec)-3),end=Math.min(analysis.levels_dbfs.length,Math.ceil(sec+Math.max(3,(Number(e.planned_duration_ms)||0)/1000+3)));
-   const locate=()=>e.kind==="cue"?window.BodyTraceSleepVisual?.focusActualCue?.(e):window.BodyTraceSleepVisual?.focusFeedback?.(sec);focus.onclick=locate;play.onclick=()=>{locate();window.BodyTraceSleepVisual?.prepareExternalPlayback?.();bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||cleanupRunning||current()?.audio_pruned===true||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
+   const locate=()=>e.kind==="cue"?window.BodyTraceSleepVisual?.focusActualCue?.(e):window.BodyTraceSleepVisual?.focusFeedback?.(sec);focus.onclick=locate;play.onclick=()=>{locate();window.BodyTraceSleepVisual?.prepareExternalPlayback?.();bridge()?.sleepPlay?.(analysis.id,from,Math.max(1,end-from));};play.disabled=recording||cleanupRunning||current()?.audio_pruned===true||current()?.recovery_pending||end<=from;controls.append(focus,play);row.append(info,controls);root.append(row);
   }
   if(filtered.length>feedbackEventLimit){const more=document.createElement("button");more.type="button";more.className="secondary mini";more.textContent="更多 "+feedbackEventLimit+"/"+filtered.length;more.onclick=()=>{feedbackEventLimit+=40;renderRecordedFeedback();};root.append(more);}
   if(!filtered.length&&analysis.feedback_journal_version&&!analysis.feedback_journal_error)root.textContent="当前筛选没有记录";
@@ -965,7 +985,7 @@
    const play=document.createElement("button");
    play.type="button";play.className="mini secondary";
    play.textContent="回听";
-   play.disabled=recording||cleanupRunning||current()?.audio_pruned===true;
+   play.disabled=recording||cleanupRunning||current()?.audio_pruned===true||!!current()?.recovery_pending;
    play.onclick=()=>window.BodyTraceSleepVisual?.playEvent?.(i);
    const focus=document.createElement("button");
    focus.type="button";focus.className="mini secondary sleep-event-focus";
@@ -1421,7 +1441,7 @@
      !Number.isInteger(evt.feedback_total)||req.events+marks.length>evt.feedback_total)return false;
   if(!nightData){
    nightData={id:evt.id,live:true,captured_in_app:true,analysis_source:"live_pcm",date_basis:"recorded_at",
-    started_ms:evt.started_ms,feedback_journal_version:evt.feedback_journal_version,feedback_events:[]};
+    started_ms:evt.started_ms,recording_breaks_v1:evt.recording_breaks_v1,feedback_journal_version:evt.feedback_journal_version,feedback_events:[]};
    for(const key of nightColumns)nightData[key]=[];
   }
   for(const key of nightColumns){
@@ -1480,7 +1500,7 @@
   if(next){
    const row=sessions.find(s=>s.id===next);
    const started=row?.started_ms||evt.active_started_ms||(previous===next?nightFrame?.started_ms:0);
-   sessions=[{...row,id:next,status:"recording",started_ms:started||undefined},
+   sessions=[{...row,id:next,status:"recording",recovery_pending:false,started_ms:started||undefined},
     ...sessions.filter(s=>s.id!==next)];
   }
   if(previous===next)return;
@@ -1492,6 +1512,9 @@
    if(row.id!==next&&row.status==="recording")row.status="saving";
   }
   if(next){
+   // A pending cache reply and the resumed recorder have the same ID but
+   // different data lifetimes. Retire the old request before accepting live data.
+   if(selectedId===next)changeSelection("");
    pendingFinalizedId="";
    $("sleepRecordingResult").textContent="";
    if(!explicitSelection||selectedId===previous||!current()){
@@ -1535,6 +1558,17 @@
   if(evt.type==="vivo_sleep"){renderVivoSleep(evt);return;}
   if(evt.type==="sleep_live_timeline"){acceptNightFrame(evt);return;}
   if(evt.type==="sleep_live_replay"){acceptLiveReplay(evt);return;}
+  if(evt.type==="sleep_resuming"){
+   // This explicit action selects the pending night, not an unrelated history row.
+   pendingImportId="";explicitSelection="";
+   changeSelection("");
+   startMessage="正在检查断点并续录…";
+   clearTimeout(startTimer);
+   startTimer=setTimeout(()=>{finishStart("续录尚未确认，请检查通知");render();bridge()?.sleepStatus?.();},30000);
+   document.querySelector('.tabs button[data-page="sleep"]')?.click();
+   $("sleepBrowserTab")?.click();
+   render();return;
+  }
   if(evt.type==="sleep_status"){
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    const previous=current();
@@ -1619,7 +1653,7 @@
    const target=sessions.find(x=>x.id===evt.id);
    if(target){
     target.started_ms=evt.started_ms;
-    target.ended_ms=Number(evt.started_ms)+Number(target.duration_ms||0);
+    target.ended_ms=recordedWall(target,Number(target.duration_ms||0));
     target.date_basis="user_supplied";
    }
    if(analysis?.id===evt.id){
@@ -1647,6 +1681,9 @@
    // The session keeps its ID across finalization. Don't select a different
    // night behind the user's back; the refreshed list resolves its cache.
    if(activeNightId&&evt.id!==activeNightId)return;
+   if(evt.saved&&evt.id===selectedId&&current()?.recovery_pending){
+    changeSelection("");changeSelection(evt.id);
+   }
    if(evt.saved&&evt.id&&(!explicitSelection||selectedId===evt.id)&&
      !sessions.some(s=>s.id===evt.id&&s.status==="completed"))pendingFinalizedId=evt.id;
    $("sleepRecordingResult").textContent=evt.saved?

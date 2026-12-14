@@ -35,6 +35,28 @@ final class LiveSleepTrace {
         for(double[] row:data)Arrays.fill(row,Double.NaN);
         Arrays.fill(limits,Double.NaN);
     }
+    /** Restore only the media-backed prefix. A checkpoint can lag the encoder;
+     * NaN is important here: unobserved seconds are not quiet, or zero AI scores. */
+    synchronized void restore(JSONObject checkpoint,int seconds,String windows){
+        if(size!=0||closed||seconds<0||seconds>LIMIT)throw new IllegalArgumentException("断点长度无效");
+        size=seconds;
+        if(checkpoint!=null&&id.equals(checkpoint.optString("id"))){
+            for(int k=0;k<COLUMNS.length;k++){
+                JSONArray column=checkpoint.optJSONArray(COLUMNS[k]);
+                if(column==null)continue;
+                int end=Math.min(size,Math.min(column.length(),checkpoint.optInt("sample_count")));
+                for(int i=0;i<end;i++){
+                    double value=column.optDouble(i,Double.NaN);
+                    if(!Double.isFinite(value))continue;
+                    if(k==5){limits[i]=value;limitCount++;}else data[k][i]=value;
+                }
+            }
+        }
+        for(int i=0;i<Math.min(windows.length(),size);i++){
+            char value=windows.charAt(i);
+            if("qQhH".indexOf(value)>=0)observeValidWindow(i,value=='H'||value=='h');
+        }
+    }
     synchronized int addEnvelope(double rms,double peak,double shortRms){
         if(closed||size>=LIMIT)return size;
         data[0][size]=rms;data[1][size]=peak;data[2][size]=shortRms;
