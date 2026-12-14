@@ -47,6 +47,33 @@ final class ApkUpdateManager {
     private final File dir;
     private File pendingApk;
     private long pendingVersion;
+    private android.content.SharedPreferences readyPrefs(){
+        return context.getSharedPreferences("apk_ready",Context.MODE_PRIVATE);
+    }
+    private void rememberReady(File apk,long version,String hash,String method)throws Exception{
+        if(!readyPrefs().edit().putLong("version",version).putString("hash",hash)
+            .putString("method",method).commit())
+            throw new java.io.IOException("无法保存已验证 APK 记录");
+        pendingApk=apk;
+        pendingVersion=version;
+    }
+    // No release or network access: restore and revalidate the local signed APK.
+    synchronized JSONObject cachedReady()throws Exception{
+        File apk=new File(dir,"verified.apk");
+        long version=readyPrefs().getLong("version",0);
+        String hash=readyPrefs().getString("hash","");
+        if(version<=currentVersion()||!validHash(hash)||!apk.isFile())return null;
+        try{validateApk(apk,version,hash);}
+        catch(Exception e){
+            readyPrefs().edit().clear().apply();
+            pendingApk=null;pendingVersion=0;
+            return null;
+        }
+        pendingApk=apk;pendingVersion=version;
+        return status("ready","已下载并验证，可直接安装 v0.2."+version)
+            .put("latest_version",version).put("size_bytes",apk.length())
+            .put("method",readyPrefs().getString("method","cached"));
+    }
 
     ApkUpdateManager(Context context){
         this.context=context.getApplicationContext();
@@ -392,6 +419,11 @@ final class ApkUpdateManager {
         File staged=new File(dir,"incoming-"+targetVersion+".apk");
         File finalApk=new File(dir,"verified.apk");
         File patchFile=new File(dir,"incoming.btpatch");
+        if(readyPrefs().getLong("version",0)==targetVersion &&
+            fullDigest.equals(readyPrefs().getString("hash",""))){
+            JSONObject cached=cachedReady();
+            if(cached!=null)return cached;
+        }
         File installed=baseApk();
         boolean patched=false;
         String note="";
@@ -467,8 +499,7 @@ final class ApkUpdateManager {
             Files.deleteIfExists(finalApk.toPath());
             if(!staged.renameTo(finalApk))
                 throw new IllegalStateException("保存已验证的 APK 失败");
-            pendingApk=finalApk;
-            pendingVersion=targetVersion;
+            rememberReady(finalApk,targetVersion,fullDigest,patched?"delta":"full");
             result.put("state","ready");
             result.put("method",patched?"delta":"full");
             result.put("message",(patched?"差分更新":"完整 APK")+"已下载并验证，可安装 "+
@@ -518,8 +549,7 @@ final class ApkUpdateManager {
             Files.deleteIfExists(verified.toPath());
             if(!staged.renameTo(verified))
                 throw new IllegalStateException("保存已验证的 APK 失败");
-            pendingApk=verified;
-            pendingVersion=version;
+            rememberReady(verified,version,ApkDeltaPatch.sha256(verified),"local_delta");
             return status("ready","本地差分补丁已验证，准备安装 v0.2."+version)
                 .put("method","local_delta").put("latest_version",version);
         }finally{

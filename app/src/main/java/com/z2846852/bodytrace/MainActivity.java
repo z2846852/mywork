@@ -52,6 +52,69 @@ public final class MainActivity extends Activity {
     private WebView web;
     private UiBundleManager uiBundles;
     private ApkUpdateManager apkUpdates;
+    private boolean apkForeground=false,apkPreparing=false,apkManualRequested=false;
+    private boolean apkPromptShowing=false;
+    private android.content.SharedPreferences apkAutoPrefs(){
+        return getSharedPreferences("apk_daily_update",MODE_PRIVATE);
+    }
+    private void offerPreparedApk(JSONObject status){
+        if(!apkForeground||isFinishing()||isDestroyed()||apkPromptShowing)return;
+        long version=status.optLong("latest_version",0);
+        if(version<=0||apkAutoPrefs().getLong("prompted_version",0)==version)return;
+        android.app.AlertDialog prompt=new android.app.AlertDialog.Builder(this)
+            .setTitle("新版已准备好")
+            .setMessage("v0.2."+version+" 已下载并校验，可直接安装，无需联网。")
+            .setPositiveButton("立刻更新",(d,w)->startApkUpdate(false))
+            .setNegativeButton("稍后再更",null).create();
+        apkPromptShowing=true;
+        prompt.setOnDismissListener(d->apkPromptShowing=false);
+        prompt.show();
+        apkAutoPrefs().edit().putLong("prompted_version",version).apply();
+    }
+    private void startApkUpdate(boolean automatic){
+        if(isFinishing()||isDestroyed()||apkUpdates==null)return;
+        if(apkPreparing){if(!automatic)apkManualRequested=true;return;}
+        apkPreparing=true;apkManualRequested=!automatic;
+        worker.execute(()->{
+            JSONObject result=null;
+            try{
+                // Manual installs use the verified local copy before any GitHub request.
+                result=automatic?null:apkUpdates.cachedReady();
+                if(result==null)result=apkUpdates.checkAndPrepare(automatic?s->{}:MainActivity.this::reply);
+                reply(result);
+            }catch(Exception e){
+                try{result=message("apk_update").put("state","error")
+                    .put("message","APK 更新失败："+safeMessage(e));}
+                catch(Exception ignored){}
+            }
+            final JSONObject status=result;
+            runOnUiThread(()->{
+                boolean manual=apkManualRequested;
+                apkPreparing=false;apkManualRequested=false;
+                if(automatic)apkAutoPrefs().edit().putString("last_result",
+                    status==null?"unknown":status.optString("state")).apply();
+                if(status==null||!apkForeground||isFinishing()||isDestroyed())return;
+                if("ready".equals(status.optString("state"))){
+                    if(manual)openVerifiedApkInstaller();else offerPreparedApk(status);
+                }else if(manual)reply(status);
+            });
+        });
+    }
+    private void dailyApkUpdate(){
+        if(apkPreparing||apkUpdates==null||awaitingApkInstallerPermission)return;
+        String today=LocalDate.now().toString();
+        if(!today.equals(apkAutoPrefs().getString("day",""))){
+            apkAutoPrefs().edit().putString("day",today).commit();
+            startApkUpdate(true);
+        }else if(!apkPromptShowing){
+            worker.execute(()->{
+                try{
+                    JSONObject cached=apkUpdates.cachedReady();
+                    if(cached!=null)runOnUiThread(()->offerPreparedApk(cached));
+                }catch(Exception ignored){}
+            });
+        }
+    }
     private volatile boolean awaitingApkInstallerPermission=false;
     private volatile boolean awaitingPhoneUsagePermission=false;
     private static final int SLEEP_AUDIO_PERMISSION_REQUEST=7203;
@@ -1139,6 +1202,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        apkForeground=true;
+        dailyApkUpdate();
         applyImmersiveMode();
         if(uiReady){worker.execute(this::sendSleepStatus);worker.execute(this::openFeatureUsage);refreshFeedbackVolumeStatus();}
         if(awaitingPhoneUsagePermission){
@@ -2245,7 +2310,8 @@ public final class MainActivity extends Activity {
                     reply(message("apk_update").put("state","version_checking")
                         .put("installed_version",apkUpdates.currentVersion())
                         .put("message","正在读取 GitHub 最新版本…"));
-                    reply(apkUpdates.checkVersionsOnly());
+                    JSONObject cached=apkUpdates.cachedReady();
+                    reply(cached!=null?cached:apkUpdates.checkVersionsOnly());
                 }catch(Exception e){
                     try{
                         JSONObject failed=message("apk_update")
@@ -2287,20 +2353,7 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void checkApkUpdate(){
-            worker.execute(()->{
-                try{
-                    JSONObject status=apkUpdates.checkAndPrepare(MainActivity.this::reply);
-                    reply(status);
-                    if("ready".equals(status.optString("state"))){
-                        runOnUiThread(()->openVerifiedApkInstaller());
-                    }
-                }catch(Exception e){
-                    try{
-                        reply(message("apk_update").put("state","error")
-                            .put("message","APK 更新失败："+safeMessage(e)));
-                    }catch(Exception ignored){}
-                }
-            });
+            runOnUiThread(()->startApkUpdate(false));
         }
         @JavascriptInterface public void importApkPatch(){
             runOnUiThread(()->{
@@ -3674,6 +3727,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        apkForeground=false;
         if(cueRecorder!=null)stopCueRecord(true);
         if(ipaSamplePlayer!=null)ipaSamplePlayer.stop();
         if(voiceLab!=null&&voiceLab.isRunning())

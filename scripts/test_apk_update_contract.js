@@ -35,7 +35,11 @@ assert.ok(nightlyWorkflow.includes('run: python3 scripts/test_apk_delta.py')&&
  "Nightly must test APK delta roundtrip; the independent signing job must publish its index");
 
 
-assert.match(native,
- /JSONObject status=apkUpdates\.checkAndPrepare\([^;]+;\s*reply\(status\);\s*if\("ready"\.equals\(status\.optString\("state"\)\)\)\s*\{\s*runOnUiThread\(\(\)->openVerifiedApkInstaller\(\)\);/,
- "Only a ready APK may open the installer after an update check");
-console.log("APK updater release freshness and installer gating contract passed.");
+assert.ok(native.includes('result=automatic?null:apkUpdates.cachedReady()') &&
+ native.indexOf('result=automatic?null:apkUpdates.cachedReady()') <
+ native.indexOf('result=apkUpdates.checkAndPrepare(') &&
+ native.includes('if(manual)openVerifiedApkInstaller();else offerPreparedApk(status)') &&
+ native.includes('dailyApkUpdate();') &&
+ apkUpdate.includes('validateApk(apk,version,hash)'),
+ "Daily preparation must never install without user action; manual update must reuse verified cache first");
+console.log("APK updater release freshness, cache and installer gating contract passed.");
