@@ -2445,3 +2445,5 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #homeTrendSlot[data-expanded="false"] .overview-panel{padding-top:8px;padding-bottom:8px}
 
 .record-pulley-field{display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--muted);font-size:12px}.record-pulley-field[hidden]{display:none}.record-pulley-field select{width:auto;padding:5px 9px;min-height:34px}.record-pulley-field output{margin-left:auto;color:var(--green);font-variant-numeric:tabular-nums}
+
+.pulley-ratio-switch{display:inline-flex;gap:4px}.pulley-ratio-switch button{min-width:42px;min-height:34px;padding:5px 9px;font-size:13px}.pulley-ratio-switch button[aria-pressed="true"]{background:#285747;color:#aaf6cd;border-color:#76d6a2;font-weight:700}

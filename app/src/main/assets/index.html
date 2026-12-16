@@ -329,7 +329,7 @@ body.overview-muscle-open{overflow:hidden}
     <div class="wheel-entry"><input id="recordReps" type="number" min="0" max="200" step="1" inputmode="numeric" value="10" readonly aria-label="选择次数"><button type="button" id="wheelRepsOpen" class="wheel-open" aria-label="打开次数滚轮">▥</button></div></div>
   </div>
   <div id="recordPulleyField" class="record-pulley-field">
-   <label for="recordPulleyRatio">滑轮倍率</label><select id="recordPulleyRatio" aria-label="滑轮倍率"><option value="1">1:1</option><option value="2">2:1（减半）</option></select>
+   <label>滑轮倍率</label><div class="pulley-ratio-switch" role="group" aria-label="滑轮倍率"><button type="button" id="recordPulleyRatio" value="1" class="secondary mini" aria-pressed="true">1×</button><button type="button" id="recordPulleyTwo" class="secondary mini" aria-pressed="false">2×</button></div>
    <output id="recordPulleyEquivalent" aria-live="polite">等效 —</output>
   </div>
   <section class="record-rest-card" id="recordRestCard" aria-label="组间休息计时器">
@@ -1896,6 +1896,8 @@ function selectTrainingDay(day){
 // Latest saved record is the next default; no need for a separate preference file.
 let weightEditedByUser=false,repsEditedByUser=false;
 let trainingFormDirty=false;
+const pulleyPreferences=new Map(),pulleyTouched=new Set();
+let selectedPulleyRatio=1;
 function clearTrainingEdits(){
  trainingFormDirty=false;weightEditedByUser=false;repsEditedByUser=false;
 }
@@ -1955,17 +1957,19 @@ function recordPulleyAllowed(){
  const id=$("recordExercise").value;
  return id!=="assisted_pullup"&&id!=="assisted_dip"&&$("recordLoadBasis").value==="machine";
 }
-function recordPulleyRatio(){return recordPulleyAllowed()&&$("recordPulleyRatio").value==="2"?2:1}
+function recordPulleyRatio(){return recordPulleyAllowed()&&selectedPulleyRatio===2?2:1}
 function updateRecordPulley(){
  const allowed=recordPulleyAllowed(),ratio=recordPulleyRatio();
  $("recordPulleyField").hidden=!allowed;
- if(!allowed)$("recordPulleyRatio").value="1";
+ $("recordPulleyRatio").setAttribute("aria-pressed",String(ratio===1));
+ $("recordPulleyTwo").setAttribute("aria-pressed",String(ratio===2));
  const raw=$("recordKg").value,kg=Number(raw);
  $("recordPulleyEquivalent").textContent=raw!==""&&Number.isFinite(kg)?"等效 "+Number((kg/ratio).toFixed(2))+" kg":"等效 —";
 }
 function nominalForRecord(equivalent){return Number((equivalent*recordPulleyRatio()).toFixed(1))}
-$("recordPulleyRatio").onchange=()=>{trainingFormDirty=true;updateRecordPulley();window.BodyTraceE1rmPreview?.refresh?.(true)};
-$("recordLoadBasis").addEventListener("change",updateRecordPulley);
+function preferredPulleyRatio(preferences,id,last){
+ return preferences.has(id)?preferences.get(id):last?.pulleyRatio===2?2:1;
+}
 function refreshExerciseRecommendation(force=false){
  updateRecordRegionTheme();
  updateMaximumRepeatableButton();
@@ -1974,7 +1978,7 @@ function refreshExerciseRecommendation(force=false){
  $("weightLabel").textContent=id==="assisted_pullup"||id==="assisted_dip"?"器械标称辅助量 (kg)":"器械标称重量 (kg)";
  const last=loadRecommendation(state.rows,id);
  if(force||!weightEditedByUser){
-  $("recordPulleyRatio").value=String(last?.pulleyRatio===2&&recordPulleyAllowed()?2:1);
+  selectedPulleyRatio=preferredPulleyRatio(pulleyPreferences,id,last);
   $("recordKg").value=last?String(nominalForRecord(last.amount)):"";
  }
  updateRecordPulley();
@@ -1982,6 +1986,19 @@ function refreshExerciseRecommendation(force=false){
  $("suggestedLoad").textContent=last?"沿用上次 "+nominalForRecord(last.amount)+"kg × "+last.reps+"次（非训练建议）；Reset 使用旧版10组规则。":"无历史重量，请手动填写；次数默认12次。";
  window.BodyTraceE1rmPreview?.refresh?.(true);
 }
+function chooseRecordPulley(ratio){
+ if(!recordPulleyAllowed())return;
+ const id=$("recordExercise").value;
+ if(!id)return;
+ selectedPulleyRatio=ratio;
+ pulleyPreferences.set(id,ratio);pulleyTouched.add(id);
+ trainingFormDirty=true;
+ window.BodyTraceNative?.setExercisePulleyRatio?.(id,ratio);
+ updateRecordPulley();window.BodyTraceE1rmPreview?.refresh?.(true);
+}
+$("recordPulleyRatio").onclick=()=>chooseRecordPulley(1);
+$("recordPulleyTwo").onclick=()=>chooseRecordPulley(2);
+$("recordLoadBasis").addEventListener("change",()=>{updateRecordPulley();window.BodyTraceE1rmPreview?.refresh?.(true)});
 $("recordRestoreMax").onclick=()=>{
  const best=maximumRepeatableLoad(state.rows,$("recordExercise").value);
  if(!best){
@@ -2762,6 +2779,16 @@ window.bodyTraceReceive=function(evt){
  case "ui_preferences":
   applyWorkoutHistoryVisibility(evt.show_workout_history!==false);
   if(!homeTrendStateTouched)applyHomeTrendExpanded(evt.home_trend_expanded!==false);
+  if(evt.exercise_pulley_ratios&&typeof evt.exercise_pulley_ratios==="object"){
+   for(const [id,ratio] of Object.entries(evt.exercise_pulley_ratios))
+    if(!pulleyTouched.has(id)&&(ratio===1||ratio===2))pulleyPreferences.set(id,ratio);
+   const id=$("recordExercise").value;
+   if(!pulleyTouched.has(id)&&pulleyPreferences.has(id)){
+    selectedPulleyRatio=pulleyPreferences.get(id);
+    if(!trainingFormDirty)refreshExerciseRecommendation(true);
+    else{updateRecordPulley();window.BodyTraceE1rmPreview?.refresh?.(true)}
+   }
+  }
   if(!strengthDetailStateTouched){
    strengthDetailKnownOpen=evt.strength_detail_expanded===true;
    strengthDetailExpander.open=strengthDetailKnownOpen;

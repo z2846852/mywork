@@ -1476,6 +1476,14 @@ public final class MainActivity extends Activity {
             event.put("show_workout_history",p.getBoolean("show_workout_history",true));
             event.put("strength_detail_expanded",p.getBoolean("strength_detail_expanded",false));
             event.put("home_trend_expanded",p.getBoolean("home_trend_expanded",true));
+            JSONObject pulleyRatios=new JSONObject();
+            for(java.util.Map.Entry<String,?> entry:p.getAll().entrySet()){
+                if(entry.getKey().startsWith("pulley_ratio_")&&entry.getValue() instanceof Integer){
+                    int ratio=(Integer)entry.getValue();
+                    if(ratio==1||ratio==2)pulleyRatios.put(entry.getKey().substring("pulley_ratio_".length()),ratio);
+                }
+            }
+            event.put("exercise_pulley_ratios",pulleyRatios);
             JSONObject scroll=new JSONObject();
             for(String page:new String[]{"home","analytics","record","body","sleep","voice","settings"})
                 scroll.put(page,Math.max(0,p.getInt("scroll_"+page,0)));
@@ -2573,6 +2581,14 @@ public final class MainActivity extends Activity {
                     .addCategory(Intent.CATEGORY_BROWSABLE));}
                 catch(Exception e){error("无法打开标准查询网页："+safeMessage(e));}
             });
+        }
+
+        /** Machine selection is a local per-exercise preference, never a historical edit. */
+        @JavascriptInterface public void setExercisePulleyRatio(String exerciseId,int ratio){
+            if(exerciseId==null||!exerciseId.matches("[a-zA-Z0-9_-]{1,100}")||(ratio!=1&&ratio!=2))return;
+            boolean written=getSharedPreferences("bodytrace_ui_prefs",MODE_PRIVATE)
+                .edit().putInt("pulley_ratio_"+exerciseId,ratio).commit();
+            if(!written)error("器械倍率保存失败");
         }
 
         /** Persist the overview-only strength dashboard expansion. */
