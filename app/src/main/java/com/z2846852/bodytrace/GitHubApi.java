@@ -352,10 +352,10 @@ final class GitHubApi {
                             "source", "created_at"} :
                         isWorkoutEdit ?
                         new String[]{"id", "target_id", "action", "session_date", "load_key", "load_kg",
-                            "reps", "copies", "note", "source", "created_at"} :
+                            "reps", "copies", "note", "source", "created_at", "pulley_ratio", "nominal_load_kg"} :
                         new String[]{"id", "exercise_id", "exercise_label", "exercise_region",
                             "reps", "load_kg", "assistance_kg", "attempt_status",
-                            "load_basis", "date_basis", "note", "source", "created_at"};
+                            "load_basis", "date_basis", "note", "source", "created_at", "pulley_ratio", "nominal_load_kg"};
                 for (String key : allowed)
                     if (event.has(key)) row.put(key, event.get(key));
                 records.put(row);

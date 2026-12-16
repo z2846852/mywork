@@ -75,6 +75,20 @@ final class WorkoutEdits {
             revised.remove("load_kg");
             revised.remove("assistance_kg");
             revised.put(loadKey,load);
+            if("load_kg".equals(loadKey)){
+                int ratio=op.optInt("pulley_ratio",original.optInt("pulley_ratio",1));
+                if(ratio!=1&&ratio!=2)continue;
+                if(op.has("pulley_ratio")||original.has("pulley_ratio")){
+                    double nominal=op.optDouble("nominal_load_kg",load*ratio);
+                    if(!Double.isFinite(nominal)||nominal<0||nominal>500||
+                        Math.abs(nominal/ratio-load)>0.00001)continue;
+                    revised.put("pulley_ratio",ratio);
+                    revised.put("nominal_load_kg",nominal);
+                }
+            }else{
+                revised.remove("pulley_ratio");
+                revised.remove("nominal_load_kg");
+            }
             if(reps==0)revised.put("attempt_status","failed");
             else if("failed".equals(revised.optString("attempt_status")))revised.remove("attempt_status");
             if(op.has("note")) {

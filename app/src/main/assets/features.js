@@ -1092,7 +1092,7 @@ function compactStrengthSet(row,exerciseId){
  const raw=assisted?row.assistance_kg:row.load_kg;
  const prefix=assisted?"辅助 ":row.load_basis==="per_side"?"每侧 ":
   row.load_basis==="bodyweight"?"外加 ":"";
- const weight=validNum(raw)?prefix+Number(raw)+" kg":"负重未录入";
+ const weight=validNum(raw)?prefix+(row.pulley_ratio===2&&validNum(row.nominal_load_kg)?Number(row.nominal_load_kg)+" kg ÷2 = ":"")+Number(raw)+" kg":"负重未录入";
  const rep=validNum(row.reps)?Number(row.reps)+" 次":"次数未录入";
  return weight+" × "+rep+(isFailedAttempt(row)?"（0次失败）":"");
 }

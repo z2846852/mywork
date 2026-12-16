@@ -2010,13 +2010,18 @@ public final class MainActivity extends Activity {
             throw new IllegalArgumentException("重量记录方式不合法");
         }
         result.put("load_basis", loadBasis);
+        int pulleyRatio=input.optInt("pulley_ratio",1);
+        boolean ratioAllowed="machine".equals(loadBasis)&&!ex.equals("assisted_pullup")&&!ex.equals("assisted_dip");
+        if((pulleyRatio!=1&&pulleyRatio!=2)||(!ratioAllowed&&pulleyRatio!=1))
+            throw new IllegalArgumentException("滑轮倍率不合法");
+        if(ratioAllowed){result.put("pulley_ratio",pulleyRatio);result.put("nominal_load_kg",kg);}
         String note = input.optString("note", "").trim();
         if (note.length() > 200 || note.matches("(?s).*?[\\p{Cntrl}].*")) {
             throw new IllegalArgumentException("训练备注过长或包含非法字符");
         }
         if (!note.isEmpty()) result.put("note", note);
         result.put(ex.equals("assisted_pullup") || ex.equals("assisted_dip") ?
-                "assistance_kg" : "load_kg", kg);
+                "assistance_kg" : "load_kg", kg/pulleyRatio);
         result.put("created_at", OffsetDateTime.now(BEIJING).toString());
         result.put("source", "bodytrace-android");
         return result;
@@ -2064,7 +2069,15 @@ public final class MainActivity extends Activity {
                reps<0 || reps>200 || copies<1 || copies>10)
                 throw new IllegalArgumentException("负重0–500kg、次数0–200、组数1–10；重量精度0.1kg");
             event.put("load_key",loadKey);
-            event.put("load_kg",Math.round(load*10)/10.0);
+            int pulleyRatio=input.optInt("pulley_ratio",1);
+            if((pulleyRatio!=1&&pulleyRatio!=2)||("assistance_kg".equals(loadKey)&&pulleyRatio!=1))
+                throw new IllegalArgumentException("滑轮倍率不合法");
+            double nominal=Math.round(load*10)/10.0;
+            event.put("load_kg",nominal/pulleyRatio);
+            if(input.has("pulley_ratio")&&"load_kg".equals(loadKey)){
+                event.put("pulley_ratio",pulleyRatio);
+                event.put("nominal_load_kg",nominal);
+            }
             event.put("reps",reps);
             event.put("copies",copies);
             String note=input.optString("note","").trim();

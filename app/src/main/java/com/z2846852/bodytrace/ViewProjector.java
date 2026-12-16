@@ -98,6 +98,8 @@ final class ViewProjector {
                     item.put("approx", src.optBoolean("approx", false));
                     item.put("attempt_status", src.optString("attempt_status", ""));
                     item.put("load_basis", src.optString("load_basis", ""));
+                    if(src.has("pulley_ratio"))item.put("pulley_ratio",src.optInt("pulley_ratio",1));
+                    if(src.has("nominal_load_kg")&&!src.isNull("nominal_load_kg"))item.put("nominal_load_kg",src.get("nominal_load_kg"));
                     item.put("date_basis", src.optString("date_basis", ""));
                     item.put("note", src.optString("note", ""));
                     item.put("source", src.optString("source", "daily-json"));

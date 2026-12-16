@@ -36,6 +36,10 @@ assert.equal(repeatMax(maxRows,"horizontal_bench"),null,
  "R must not borrow history from another exercise");
 assert.equal(repeatMax([{exercise_id:"row",session_date:"2026-11-20",
  load_kg:"70",reps:"1"}],"row"),null,"No eligible history disables R");
+assert.equal(load([{exercise_id:"abductor",session_date:"2026-11-25",load_kg:"45",nominal_load_kg:90,pulley_ratio:2,reps:"8"}],"abductor").pulleyRatio,2);
+assert.equal(load([{exercise_id:"abductor",session_date:"2026-11-25",load_kg:"45",nominal_load_kg:90,pulley_ratio:2,reps:"8"}],"abductor").amount,45);
+assert.ok(html.includes('id="recordPulleyRatio"')&&html.includes('id="workoutEditPulleyRatio"'));
+assert.ok(html.includes('kg/ratio')&&html.includes('gain:baseCfg.gain/recordPulleyRatio()'));
 assert.ok(html.includes('id="recordRestoreMax"')&&
  html.indexOf('id="recordRestoreMax"')<html.indexOf('id="recordKg"'),
  "R button must be compactly placed beside the weight label");

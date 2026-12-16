@@ -328,6 +328,10 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <div class="wheel-entry"><input id="recordReps" type="number" min="0" max="200" step="1" inputmode="numeric" value="10" readonly aria-label="选择次数"><button type="button" id="wheelRepsOpen" class="wheel-open" aria-label="打开次数滚轮">▥</button></div></div>
   </div>
+  <div id="recordPulleyField" class="record-pulley-field">
+   <label for="recordPulleyRatio">滑轮倍率</label><select id="recordPulleyRatio" aria-label="滑轮倍率"><option value="1">1:1</option><option value="2">2:1（减半）</option></select>
+   <output id="recordPulleyEquivalent" aria-live="polite">等效 —</output>
+  </div>
   <section class="record-rest-card" id="recordRestCard" aria-label="组间休息计时器">
    <div class="record-rest-top">
     <span>组间休息 <small id="recordRestExercise">默认动作</small></span>
@@ -1437,6 +1441,7 @@ body.overview-muscle-open{overflow:hidden}
   <div class="formgrid">
    <div class="field"><label for="workoutEditKg">重量（kg）</label>
     <input id="workoutEditKg" inputmode="decimal" type="number" min="0" max="500" step="0.1"></div>
+   <div class="field" id="workoutEditPulleyField"><label for="workoutEditPulleyRatio">滑轮倍率（标称重量 ÷ 倍率）</label><select id="workoutEditPulleyRatio"><option value="1">1:1</option><option value="2">2:1</option></select></div>
    <div class="field"><label for="workoutEditReps">次数（0 = 失败）</label>
     <input id="workoutEditReps" inputmode="numeric" type="number" min="0" max="200" step="1"></div>
   </div>
@@ -1555,6 +1560,7 @@ function oneRow(entry,date){
  const assist=entry.assistance_kg===undefined?"":String(entry.assistance_kg);
  return {id:entry.id||"",exercise_id:entry.exercise_id||"",session_date:date,exercise:ex,reps:String(entry.reps??""),
   set_no:"",load_kg:load,assistance_kg:assist,
+  pulley_ratio:entry.pulley_ratio===2?2:1,nominal_load_kg:entry.nominal_load_kg??entry.load_kg??"",
   machine_setting:entry.machine_setting===undefined?"":String(entry.machine_setting),
   rir:entry.rir===undefined||entry.rir===null?"":String(entry.rir),
   rir_source:entry.rir_source||((entry.rir===undefined&&Number(entry.reps)>0&&Number(entry.reps)<15)?"user_rule_under_15":""),
@@ -1899,7 +1905,7 @@ function loadRecommendation(rows,id){
  .sort((a,b)=>b.row.session_date.localeCompare(a.row.session_date)||(a.row.created_at&&b.row.created_at?b.row.created_at.localeCompare(a.row.created_at):0)||b.index-a.index);
  if(!items.length)return null;
  const row=items[0].row,reps=Number(row.reps);
- return {amount:Number(row[key]),reps:Number.isInteger(reps)&&reps>=1&&reps<=200?reps:10,count:1,isAssist:assist};
+ return {amount:Number(row[key]),reps:Number.isInteger(reps)&&reps>=1&&reps<=200?reps:10,count:1,isAssist:assist,...(row.pulley_ratio===2?{pulleyRatio:2}:{})};
 }
 function historicalRecommendation(rows,id){
  const assist=id==="assisted_pullup"||id==="assisted_dip",key=assist?"assistance_kg":"load_kg";
@@ -1921,7 +1927,7 @@ function maximumRepeatableLoad(rows,id){
   if(row[key]===undefined||row[key]===null||row[key]==="")return false;
   const load=Number(row[key]),reps=Number(row.reps);
   return Number.isFinite(load)&&load>=0&&load<=500&&
-   Math.abs(Math.round(load*10)-load*10)<0.00001&&
+   Math.abs(Math.round(load*20)-load*20)<0.00001&&
    Number.isInteger(reps)&&reps>5&&reps<=200;
  }).sort((a,b)=>{
   const weightDelta=Number(b.row[key])-Number(a.row[key]);
@@ -1945,6 +1951,21 @@ function updateMaximumRepeatableButton(){
    "kg × "+best.reps+"次（至少6次，"+best.date+"）":
   "当前动作暂无完成至少6次的历史重量";
 }
+function recordPulleyAllowed(){
+ const id=$("recordExercise").value;
+ return id!=="assisted_pullup"&&id!=="assisted_dip"&&$("recordLoadBasis").value==="machine";
+}
+function recordPulleyRatio(){return recordPulleyAllowed()&&$("recordPulleyRatio").value==="2"?2:1}
+function updateRecordPulley(){
+ const allowed=recordPulleyAllowed(),ratio=recordPulleyRatio();
+ $("recordPulleyField").hidden=!allowed;
+ if(!allowed)$("recordPulleyRatio").value="1";
+ const raw=$("recordKg").value,kg=Number(raw);
+ $("recordPulleyEquivalent").textContent=raw!==""&&Number.isFinite(kg)?"等效 "+Number((kg/ratio).toFixed(2))+" kg":"等效 —";
+}
+function nominalForRecord(equivalent){return Number((equivalent*recordPulleyRatio()).toFixed(1))}
+$("recordPulleyRatio").onchange=()=>{trainingFormDirty=true;updateRecordPulley();window.BodyTraceE1rmPreview?.refresh?.(true)};
+$("recordLoadBasis").addEventListener("change",updateRecordPulley);
 function refreshExerciseRecommendation(force=false){
  updateRecordRegionTheme();
  updateMaximumRepeatableButton();
@@ -1952,9 +1973,13 @@ function refreshExerciseRecommendation(force=false){
  const id=$("recordExercise").value;
  $("weightLabel").textContent=id==="assisted_pullup"||id==="assisted_dip"?"器械标称辅助量 (kg)":"器械标称重量 (kg)";
  const last=loadRecommendation(state.rows,id);
- if(force||!weightEditedByUser)$("recordKg").value=last?String(last.amount):"";
+ if(force||!weightEditedByUser){
+  $("recordPulleyRatio").value=String(last?.pulleyRatio===2&&recordPulleyAllowed()?2:1);
+  $("recordKg").value=last?String(nominalForRecord(last.amount)):"";
+ }
+ updateRecordPulley();
  if(force||!repsEditedByUser)$("recordReps").value=last?String(last.reps):"12";
- $("suggestedLoad").textContent=last?"沿用上次 "+last.amount+"kg × "+last.reps+"次（非训练建议）；Reset 使用旧版10组规则。":"无历史重量，请手动填写；次数默认12次。";
+ $("suggestedLoad").textContent=last?"沿用上次 "+nominalForRecord(last.amount)+"kg × "+last.reps+"次（非训练建议）；Reset 使用旧版10组规则。":"无历史重量，请手动填写；次数默认12次。";
  window.BodyTraceE1rmPreview?.refresh?.(true);
 }
 $("recordRestoreMax").onclick=()=>{
@@ -1962,24 +1987,26 @@ $("recordRestoreMax").onclick=()=>{
  if(!best){
   toast("当前动作没有完成至少6次的历史重量",true);return;
  }
- $("recordKg").value=String(best.amount);
+ const nominal=nominalForRecord(best.amount);
+ if(nominal>500){toast("换算后的标称重量超出录入范围",true);return}
+ $("recordKg").value=String(nominal);updateRecordPulley();
  $("recordReps").value=String(best.reps);
  weightEditedByUser=true;
  repsEditedByUser=true;
  trainingFormDirty=true;
  $("suggestedLoad").textContent="R：历史最大"+(best.isAssist?"辅助量":"重量")+
-  " "+best.amount+"kg × "+best.reps+"次（"+best.date+"，只回填本次输入）。";
+  " "+nominal+"kg × "+best.reps+"次（"+best.date+"，只回填本次输入）。";
  window.BodyTraceE1rmPreview?.refresh?.(true);
 };
-$("recordKg").addEventListener("input",()=>{weightEditedByUser=true;trainingFormDirty=true;});
+$("recordKg").addEventListener("input",()=>{weightEditedByUser=true;trainingFormDirty=true;updateRecordPulley();});
 $("recordReps").addEventListener("input",()=>{repsEditedByUser=true;trainingFormDirty=true;});
 $("recordSets").addEventListener("input",()=>{trainingFormDirty=true;});
 $("recordDate").addEventListener("input",()=>{trainingFormDirty=true;});
 $("resetTrainingDefault").onclick=()=>{
  const old=historicalRecommendation(state.rows,$("recordExercise").value);
- $("recordKg").value=old?String(old.amount):"";$("recordReps").value="10";
+ $("recordKg").value=old?String(nominalForRecord(old.amount)):"";$("recordReps").value="10";updateRecordPulley();
  weightEditedByUser=true;repsEditedByUser=true;trainingFormDirty=true;
- $("suggestedLoad").textContent=old?"Reset：最近"+old.count+"组低中位 "+old.amount+"kg × 10次（仅本次输入）。":"Reset：无历史重量，次数恢复10次。";
+ $("suggestedLoad").textContent=old?"Reset：最近"+old.count+"组低中位 "+nominalForRecord(old.amount)+"kg × 10次（仅本次输入）。":"Reset：无历史重量，次数恢复10次。";
  window.BodyTraceE1rmPreview?.refresh?.(true);
 };
 function indexData(){
@@ -2049,7 +2076,7 @@ function focusCalendarLatest(){
   if(sc)sc.scrollLeft=Math.max(0,sc.scrollWidth-sc.clientWidth);
  });
 }
-function weight(r){if(r.assistance_kg)return "辅助 "+r.assistance_kg+"kg";if(r.load_kg!=="")return r.load_kg+"kg";return r.machine_setting?"刻度 "+r.machine_setting:"未记录负重"}
+function weight(r){if(r.assistance_kg)return "辅助 "+r.assistance_kg+"kg";if(r.load_kg!=="")return r.pulley_ratio===2&&r.nominal_load_kg!==""?r.nominal_load_kg+"kg ÷2（"+r.load_kg+"kg）":r.load_kg+"kg";return r.machine_setting?"刻度 "+r.machine_setting:"未记录负重"}
 // One persistent, global preference for every selected day and exercise.
 let showWorkoutHistory=true;
 function applyWorkoutHistoryVisibility(shown,render=true){
@@ -2353,7 +2380,7 @@ function submitTrainingRecord(startRestAfterSave){
  const date=$("recordDate").value,exercise_id=$("recordExercise").value,
    kg=Number($("recordKg").value),reps=Number($("recordReps").value),
    sets=Number($("recordSets").value),load_basis=$("recordLoadBasis").value,
-   note=$("recordNote").value.trim();
+   note=$("recordNote").value.trim(),pulley_ratio=recordPulleyRatio();
  if(!date||!exercise_id||!$("recordKg").value||!Number.isFinite(kg)||kg<0||kg>500||
     Math.abs(Math.round(kg*10)-kg*10)>0.00001||
     !Number.isInteger(reps)||reps<0||reps>200||
@@ -2366,8 +2393,8 @@ function submitTrainingRecord(startRestAfterSave){
  if(startAfterNativeSave)window.BodyTraceRestTimer.armAfterSave(exercise_id);
  if(typeof BodyTraceNative.saveBatch!=="function"){
    if(sets!==1){toast("请安装支持批量训练组的最新 App",true);return}
-   BodyTraceNative.save(JSON.stringify({date,exercise_id,kg,reps,load_basis,note}));
- }else BodyTraceNative.saveBatch(JSON.stringify({date,exercise_id,kg,reps,sets,load_basis,note}));
+   BodyTraceNative.save(JSON.stringify({date,exercise_id,kg,reps,load_basis,note,pulley_ratio}));
+ }else BodyTraceNative.saveBatch(JSON.stringify({date,exercise_id,kg,reps,sets,load_basis,note,pulley_ratio}));
  $("saveRecord").disabled=true;$("saveRecordOnly").disabled=true;
  setTimeout(()=>{$("saveRecord").disabled=false;$("saveRecordOnly").disabled=false},1200);
 }
@@ -2850,7 +2877,10 @@ function workoutEditOpen(row){
  $("workoutEditIdentity").textContent=(exerciseLabels[row.exercise_id]||row.exercise||row.exercise_id)+
   " · "+row.session_date+" · 记录 "+row.id.slice(0,8);
  const assisted=row.exercise_id==="assisted_pullup"||row.exercise_id==="assisted_dip";
- $("workoutEditKg").value=assisted?row.assistance_kg:row.load_kg;
+ const pulleyAllowed=!assisted&&(!row.load_basis||row.load_basis==="machine");
+ $("workoutEditPulleyField").hidden=!pulleyAllowed;
+ $("workoutEditPulleyRatio").value=String(pulleyAllowed&&row.pulley_ratio===2?2:1);
+ $("workoutEditKg").value=assisted?row.assistance_kg:(row.nominal_load_kg??row.load_kg);
  $("workoutEditReps").value=row.reps;
  $("workoutEditDate").value=row.session_date;
  $("workoutEditCopies").value="1";
@@ -2888,7 +2918,7 @@ $("workoutEditSave").onclick=()=>{
  const payload={action:"replace",date:activeWorkoutEdit.source_date||activeWorkoutEdit.session_date,
   session_date:correctedDate,target_id:activeWorkoutEdit.id,
   load_key:assisted?"assistance_kg":"load_kg",
-  load_kg:kg,reps,copies,note};
+  load_kg:kg,reps,copies,note,pulley_ratio:!$("workoutEditPulleyField").hidden&&$("workoutEditPulleyRatio").value==="2"?2:1};
  workoutEditBusy=true;
  $("workoutEditFeedback").textContent="正在本地保存修正…";
  BodyTraceNative.editWorkout(JSON.stringify(payload));
@@ -3091,7 +3121,7 @@ function e1rmTrialRange(e1rm,cfg,assisted){
      rawReps===null||rawReps<1||rawReps>200)return false;
   const kg=round(rawKg),reps=Math.round(rawReps);
   if(reps<1||reps>200)return false;
-  $p("recordKg").value=String(kg);
+  $p("recordKg").value=String(kg);updateRecordPulley();
   $p("recordReps").value=String(reps);
   weightEditedByUser=true;
   repsEditedByUser=true;
@@ -3118,7 +3148,7 @@ function e1rmTrialRange(e1rm,cfg,assisted){
    clear("e1RM 需当前动作有效重量与 1–20 次记录；16–20 次仅数学外推。");
    return;
   }
-  const assisted=isAssist(id),cfg=calibration(id);
+  const assisted=isAssist(id),baseCfg=calibration(id),cfg={...baseCfg,gain:baseCfg.gain/recordPulleyRatio()};
   const force=effective(load,cfg,assisted);
   if(force===null||force<=0){
    clear(assisted?"当前辅助机标称量不低于空载平衡刻度，无法估算。点 ! 校准 N。":
