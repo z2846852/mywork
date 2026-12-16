@@ -877,6 +877,12 @@ for(const id of ["sharedTrendPanel","trainingOverview","regionTrendGrid","trendL
 assert.ok(overviewSection.indexOf('id="heatPanel"')<overviewSection.indexOf('id="homeTrendSlot"'));
 assert.ok(overviewSection.indexOf('id="homeTrendSlot"')<overviewSection.indexOf('id="trainingDetailsPanel"'));
 assert.ok(html.includes('mountSharedTrend(name);'));
+assert.ok(overviewSection.includes('id="homeTrendToggle"'));
+assert.ok(html.includes('if(!homeTrendStateTouched)applyHomeTrendExpanded(evt.home_trend_expanded!==false)'));
+assert.ok(native.includes('event.put("home_trend_expanded",p.getBoolean("home_trend_expanded",true))'));
+assert.ok(native.includes('.putBoolean("home_trend_expanded",expanded).commit()'));
+assert.ok(bodyCss.includes('#homeTrendSlot[data-expanded="false"] #regionTrendGrid'));
+assert.ok(bodyCss.includes('#homeTrendSlot[data-expanded="false"] + #homeTrendLegendSlot'));
 {
  const nodes={};
  for(const id of ["sharedTrendPanel","trendLegendArea","homeTrendSlot","homeTrendLegendSlot","analyticsTrendSlot","analyticsTrendLegendSlot"])
@@ -922,6 +928,12 @@ const navCode=script.slice(script.indexOf('let currentMainPage='),
  script.indexOf('function renderStatus(){'));
 assert.ok(navCode.includes('function navigate(')&&navCode.includes('function rememberPageScroll('));
 const fakeNodes={
+ homeTrendSlot:{dataset:{expanded:"true"},append(node){node.parentElement=this}},
+ homeTrendToggle:{setAttribute(key,value){this[key]=value}},
+ homeTrendLegendSlot:{append(node){node.parentElement=this}},
+ analyticsTrendSlot:{append(node){node.parentElement=this}},
+ analyticsTrendLegendSlot:{append(node){node.parentElement=this}},
+ sharedTrendPanel:{},trendLegendArea:{},
  pageScrollShortcuts:{hidden:true},
  pageScrollTop:{hidden:true},
  pageScrollBottom:{hidden:true},
@@ -944,14 +956,15 @@ const fakeWindow={
  BodyTraceNative:{
   setUiScrollPosition:(page,top)=>nativePrefs.push({page,top}),
   setUiNavigation:()=>{},
-  setStrengthDetailExpanded:open=>nativePrefs.push({expanded:open})
+  setStrengthDetailExpanded:open=>nativePrefs.push({expanded:open}),
+  setHomeTrendExpanded:open=>nativePrefs.push({homeExpanded:open})
  },
  addEventListener(){},
  scrollTo(a,b){this.scrollY=typeof a==="object"?a.top:b}
 };
 const fakeNav=vm.runInNewContext(navCode+"\n({navigate,pageScrollPositions,renderPageScrollShortcuts})",{
  document:fakeDocument,window:fakeWindow,BodyTraceNative:fakeWindow.BodyTraceNative,
- $:id=>fakeNodes[id],requestAnimationFrame:fn=>pendingFrames.push(fn)
+ refreshToday:()=>{},$:id=>fakeNodes[id]??{},requestAnimationFrame:fn=>pendingFrames.push(fn)
 });
 function flushScrollFrames(){
  for(let i=0;i<16&&pendingFrames.length;i++){
@@ -984,6 +997,17 @@ assert.equal(fakeNodes.pageScrollTop.hidden,false);
 assert.equal(fakeNodes.pageScrollBottom.hidden,false);
 fakeWindow.scrollY=2200;fakeNav.renderPageScrollShortcuts();
 assert.equal(fakeNodes.pageScrollBottom.hidden,true);
+fakeNodes.homeTrendToggle.onclick();
+assert.equal(fakeNodes.homeTrendSlot.dataset.expanded,"false");
+assert.equal(fakeNodes.homeTrendToggle["aria-expanded"],"false");
+assert.ok(nativePrefs.some(x=>x.homeExpanded===false));
+fakeNav.navigate("analytics");flushScrollFrames();
+assert.equal(fakeNodes.sharedTrendPanel.parentElement,fakeNodes.analyticsTrendSlot);
+fakeNav.navigate("home");flushScrollFrames();
+assert.equal(fakeNodes.homeTrendSlot.dataset.expanded,"false");
+fakeNodes.homeTrendToggle.onclick();
+assert.equal(fakeNodes.homeTrendSlot.dataset.expanded,"true");
+assert.ok(nativePrefs.some(x=>x.homeExpanded===true));
 fakeNodes.strengthDetailExpander.open=true;
 fakeNodes.strengthDetailExpander.handlers.toggle();
 assert.ok(nativePrefs.some(x=>x.expanded===true));

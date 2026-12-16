@@ -2433,3 +2433,13 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .sleep-selection-row #sleepWaveSelection{flex:1;font-size:12px;line-height:1.4}
 .sleep-selection-row #sleepFocusSelection{width:auto;margin:0;flex:none}
 .sleep-selection-row #sleepFocusSelection:disabled{visibility:hidden}
+
+/* Overview-only chart collapse; analytics retains the full shared dashboard. */
+.home-trend-toggle{display:none}
+#homeTrendSlot .home-trend-toggle{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;min-height:32px;padding:5px 10px;font-size:11px;white-space:nowrap;flex-shrink:0}
+#homeTrendSlot[data-expanded="false"] .trend-dashboard-tools,
+#homeTrendSlot[data-expanded="false"] #trainingOverview,
+#homeTrendSlot[data-expanded="false"] #regionTrendGrid,
+#homeTrendSlot[data-expanded="false"] #trendLegendShortcut,
+#homeTrendSlot[data-expanded="false"] + #homeTrendLegendSlot{display:none}
+#homeTrendSlot[data-expanded="false"] .overview-panel{padding-top:8px;padding-bottom:8px}

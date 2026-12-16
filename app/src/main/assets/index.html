@@ -227,13 +227,14 @@ body.overview-muscle-open{overflow:hidden}
 <button type="button" class="region-key region-filter" data-region="背" style="--key-color:var(--region-back)" aria-pressed="false"><i></i>背</button>
 <button type="button" class="region-key region-filter" data-region="腿" style="--key-color:var(--region-leg)" aria-pressed="false"><i></i>腿</button>
 </div></div>
-<div id="homeTrendSlot">
+<div id="homeTrendSlot" data-expanded="true">
 <div class="panel overview-panel" id="sharedTrendPanel">
  <div class="trend-dashboard-header">
   <div class="trend-dashboard-title">
    <h2>力量趋势</h2>
    <span id="trendPeriodCaption" class="trend-dashboard-caption" hidden>最近30天 · 全部动作</span>
    <button type="button" id="trendLegendShortcut" class="trend-dashboard-legend-shortcut" aria-label="查看曲线名称和线型">ⓘ</button>
+   <button type="button" id="homeTrendToggle" class="mini secondary home-trend-toggle" aria-expanded="true" aria-controls="trendPeriodToolbar trainingOverview regionTrendGrid trendLegendArea">收起 ↑</button>
   </div>
   <div class="trend-dashboard-tools">
   <div class="trend-period-toolbar" role="group" aria-label="力量趋势时间范围" id="trendPeriodToolbar">
@@ -1744,6 +1745,21 @@ strengthDetailExpander.addEventListener("toggle",()=>{
  }
  refreshPageScrollShortcuts();
 });
+// Home-only expansion preference. The shared chart remains fully visible on analytics.
+let homeTrendExpanded=true,homeTrendStateTouched=false;
+function applyHomeTrendExpanded(expanded){
+ homeTrendExpanded=expanded;
+ $("homeTrendSlot").dataset.expanded=String(expanded);
+ const button=$("homeTrendToggle");
+ button.setAttribute("aria-expanded",String(expanded));
+ button.textContent=expanded?"收起 ↑":"展开 ↓";
+ refreshPageScrollShortcuts();
+}
+$("homeTrendToggle").onclick=()=>{
+ homeTrendStateTouched=true;
+ applyHomeTrendExpanded(!homeTrendExpanded);
+ window.BodyTraceNative?.setHomeTrendExpanded?.(homeTrendExpanded);
+};
 // One live dashboard, shared between the overview and analytics tabs.
 function mountSharedTrend(page){
  const prefix=page==="analytics"?"analytics":"home";
@@ -2718,6 +2734,7 @@ window.bodyTraceReceive=function(evt){
   renderStatus();break;
  case "ui_preferences":
   applyWorkoutHistoryVisibility(evt.show_workout_history!==false);
+  if(!homeTrendStateTouched)applyHomeTrendExpanded(evt.home_trend_expanded!==false);
   if(!strengthDetailStateTouched){
    strengthDetailKnownOpen=evt.strength_detail_expanded===true;
    strengthDetailExpander.open=strengthDetailKnownOpen;

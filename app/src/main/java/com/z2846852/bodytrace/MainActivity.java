@@ -1475,6 +1475,7 @@ public final class MainActivity extends Activity {
             JSONObject event=message("ui_preferences");
             event.put("show_workout_history",p.getBoolean("show_workout_history",true));
             event.put("strength_detail_expanded",p.getBoolean("strength_detail_expanded",false));
+            event.put("home_trend_expanded",p.getBoolean("home_trend_expanded",true));
             JSONObject scroll=new JSONObject();
             for(String page:new String[]{"home","analytics","record","body","sleep","voice","settings"})
                 scroll.put(page,Math.max(0,p.getInt("scroll_"+page,0)));
@@ -2559,6 +2560,13 @@ public final class MainActivity extends Activity {
                     .addCategory(Intent.CATEGORY_BROWSABLE));}
                 catch(Exception e){error("无法打开标准查询网页："+safeMessage(e));}
             });
+        }
+
+        /** Persist the overview-only strength dashboard expansion. */
+        @JavascriptInterface public void setHomeTrendExpanded(boolean expanded){
+            boolean written=getSharedPreferences("bodytrace_ui_prefs",MODE_PRIVATE)
+                .edit().putBoolean("home_trend_expanded",expanded).commit();
+            if(!written)error("概况力量趋势展开状态保存失败");
         }
 
         /** Persist expansion of the per-exercise chart section across app restarts. */
