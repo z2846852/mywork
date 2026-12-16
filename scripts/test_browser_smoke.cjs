@@ -105,6 +105,18 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await load(rows);
    assert.equal(await plot.locator("circle").count(),56);
    assert.equal(await panel.locator("#labDate").textContent(),"2031-03-02 · fixture");
+   const sync=evt=>page.evaluate(e=>window.bodyTraceReceive({type:"sync_status",...e}),evt);
+   const failure="血脂趋势：LAB_VALUE · 第 1 条：目标指标数值格式不合法";
+   await sync({state:"partial",last_result:"partial",last_attempt_ms:2000,last_success_ms:1000,
+    failure_detail:failure,lab_error:"LAB_VALUE · 第 1 条",lab_last_success_ms:1000});
+   assert.match(await panel.locator("#labSyncStatus").textContent(),/LAB_VALUE/);
+   assert.match(await page.locator("#lastSyncSettings").textContent(),/血脂趋势：LAB_VALUE/);
+   assert.match(await page.locator("#sourceLabel").textContent(),/LAB_VALUE/);
+   assert.equal(await plot.locator("circle").count(),56);
+   await sync({state:"complete",last_result:"complete",last_attempt_ms:3000,last_success_ms:3000,
+    failure_detail:"",lab_error:"",lab_last_success_ms:3000});
+   assert.match(await panel.locator("#labSyncStatus").textContent(),/血脂同步成功/);
+   assert.ok(!(await page.locator("#lastSyncSettings").textContent()).includes("LAB_VALUE"));
    await load([{...rows[0],source:"<b>fixture</b>"}]);
    assert.equal(await plot.locator("circle").count(),1);
    assert.equal(await panel.locator("#labDate b").count(),0);

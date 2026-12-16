@@ -144,7 +144,12 @@ public final class GitHubApiSyncTest {
         repo.renamed = true;
         JSONObject sample = new JSONObject().put("date", "2031-08-10").put("metric", "TEST C")
                 .put("value", "8.70").put("source", "demo").put("extra", "unused");
-        JSONArray rows = new JSONArray().put(sample);
+        // Synthetic mixed-metric fixture, never real private records.
+        JSONArray rows = new JSONArray().put(sample)
+                .put(new JSONObject().put("metric","ApoA1").put("value","<0.001"))
+                .put(new JSONObject().put("metric","GLU").put("value","NaN"))
+                .put(new JSONObject().put("date","2031-08-11").put("metric","L")
+                    .put("source","demo").put("value",3.25));
         JSONObject fixture = new JSONObject().put("version", 1).put("rows", rows);
         GitHubApi api = new GitHubApi((method, address, token, json, missing) -> {
             if (address.equals(Remote.NEW)) return repo.request(method,address,token,json,missing);
@@ -153,18 +158,46 @@ public final class GitHubApiSyncTest {
             return new JSONObject().put("encoding", "base64").put("content", Base64.getEncoder()
                     .encodeToString(fixture.toString().getBytes(StandardCharsets.UTF_8))).toString();
         });
-        JSONObject out = api.readLabTrends("fixture").getJSONObject(0);
-        check(out.length()==4 && "TEST C".equals(out.getString("metric")) &&
-                out.getDouble("value")==8.7 && !out.has("extra"), "Only chart fields");
+        JSONArray projected = api.readLabTrends("fixture");
+        JSONObject out = projected.getJSONObject(0);
+        check(projected.length()==2 && out.length()==4 && "TEST C".equals(out.getString("metric")) &&
+                out.getDouble("value")==8.7 && !out.has("extra") &&
+                projected.getJSONObject(1).getDouble("value")==3.25, "Only chart fields; ignore unrelated metrics");
         for (String bad : new String[]{"", "NaN", "-7", "1e40"}) {
             sample.put("value", bad);
             try { api.readLabTrends("fixture"); throw new AssertionError("bad result"); }
-            catch (IllegalArgumentException expected) {}
+            catch (GitHubApi.LabTrendException expected) {
+                String detail = GitHubApi.syncDiagnostic(expected);
+                check(detail.startsWith("LAB_VALUE") && detail.contains("1"), "safe row diagnostic");
+            }
         }
         sample.put("value", "8.70");
+        sample.put("date","2031-02-30");
+        try { api.readLabTrends("fixture"); throw new AssertionError("invalid calendar date"); }
+        catch (GitHubApi.LabTrendException expected) {
+            check(expected.getMessage().startsWith("LAB_DATE"), "date diagnostic");
+        }
+        sample.put("date","2031-08-10");
         rows.put(sample);
         try { api.readLabTrends("fixture"); throw new AssertionError("duplicate lab result"); }
-        catch (IllegalArgumentException expected) {}
+        catch (GitHubApi.LabTrendException expected) {
+            check(expected.getMessage().startsWith("LAB_DUPLICATE"), "duplicate diagnostic");
+        }
+        fixture.put("rows",new JSONArray().put(new JSONObject().put("metric","GLU")));
+        try { api.readLabTrends("fixture"); throw new AssertionError("must not replace cache with an empty projection"); }
+        catch (GitHubApi.LabTrendException expected) {
+            check(expected.getMessage().startsWith("LAB_NO_TARGET_ROWS"), "empty projection diagnostic");
+        }
+        fixture.put("version",2);
+        try { api.readLabTrends("fixture"); throw new AssertionError("unknown schema"); }
+        catch (GitHubApi.LabTrendException expected) {
+            check(expected.getMessage().startsWith("LAB_VERSION"), "schema diagnostic");
+        }
+        check(GitHubApi.syncDiagnostic(new GitHubApi.ApiStatusException(404,"private fixture text")).startsWith("HTTP 404")
+                && !GitHubApi.syncDiagnostic(new GitHubApi.ApiStatusException(404,"private fixture text")).contains("private fixture text"),
+                "HTTP diagnostic must not leak raw exception");
+        check(GitHubApi.syncDiagnostic(new java.net.SocketTimeoutException("private fixture text")).startsWith("NET_TIMEOUT"),
+                "timeout diagnostic");
     }
 
     public static void main(String[] args)throws Exception{

@@ -1049,6 +1049,7 @@ body.overview-muscle-open{overflow:hidden}
 </div>
 <div class="panel body-trends-panel" id="labPanel">
  <div class="body-panel-title"><h2>血脂趋势</h2><span id="labCount"></span></div>
+ <div class="note" id="labSyncStatus" role="status">血脂同步：尚无记录</div>
  <div class="note" id="labEmpty">同步后显示历次检验结果</div>
  <div id="labDetail" hidden>
   <div class="lab-cursor">
@@ -1656,12 +1657,19 @@ function renderSyncHistory(evt){
  if(evt.state==="started"){
   label+=" · 正在同步…";
  }else if(tried>last&&evt.last_result==="partial"){
-  label+=" · 最近尝试 "+formatSyncTime(tried)+" 失败或部分完成";
+  label+=" · 最近尝试 "+formatSyncTime(tried)+" 部分完成："+(evt.failure_detail||"未记录具体原因，请重新同步");
  }else if(tried>last&&evt.last_result==="started"){
   label+=" · 上次同步可能中断";
  }
  $("lastSyncHome").textContent=label;
  $("lastSyncSettings").textContent=label;
+ const labStatus=$("labSyncStatus"),labLast=Number(evt.lab_last_success_ms)||0;
+ if(labStatus && ("lab_error" in evt || "lab_last_success_ms" in evt)){
+  const lastText=labLast?" · 上次成功 "+formatSyncTime(labLast):" · 尚无成功记录";
+  labStatus.textContent=evt.state==="started"?"血脂同步中…"+lastText:
+   evt.lab_error?"血脂同步失败："+evt.lab_error+lastText:
+   labLast?"血脂同步成功："+formatSyncTime(labLast):"血脂同步：尚无记录";
+ }
 }
 let apkUpdating=false,apkReady=false,apkChecking=false,apkKnownNewer=false;
 function checkApkVersionManual(){
@@ -2666,8 +2674,9 @@ window.bodyTraceReceive=function(evt){
    if(syncUploadedCount)toast("已批量上传 "+syncUploadedCount+" 条记录并完成同步");
   }else if(evt.state==="partial"){
    syncUiBusy=false;
-   $("sourceLabel").textContent="同步部分失败 · 未完成的记录保留本机";
-   toast("GitHub 同步未全部完成，未上传记录仍在手机，可手动重试",true);
+   const detail=evt.failure_detail||"未记录具体原因，请重新同步";
+   $("sourceLabel").textContent="同步部分完成："+detail;
+   toast("同步未全部完成："+detail,true);
   }
   renderStatus();
   break;
@@ -2767,7 +2776,7 @@ window.bodyTraceReceive=function(evt){
    if(!state.rows.some(r=>r.id===e.id))state.rows.push(oneRow(e,e.date));
   }
   indexData();renderBody();renderStatus();
-  $("sourceLabel").textContent=(evt.cached?"本机明文 JSON":"GitHub 同步完成，数据已合并至本机")+
+  $("sourceLabel").textContent=(evt.cached?"本机明文 JSON":"健身数据已拉取并合并至本机")+
    " · "+state.rows.length+"组";
   if(!evt.cached)toast("已拉取 ChatGPT 录入的数据并与本机记录合并");
   break;

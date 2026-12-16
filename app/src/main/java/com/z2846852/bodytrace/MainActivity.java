@@ -1511,7 +1511,8 @@ public final class MainActivity extends Activity {
                 JSONArray cached = plain.getLabTrends();
                 if (cached != null) reply(message("lab_trends").put("rows", cached));
             } catch (Exception invalidCache) {
-                error("血脂趋势缓存读取失败，请重新同步");
+                getSharedPreferences("bodytrace_daily_sync",MODE_PRIVATE).edit()
+                    .putString("lab_error","LAB_CACHE_READ · 本机血脂缓存读取失败，请重新同步").commit();
             }
             sendSyncHistory("history"); // Local-only metadata, zero network calls.
             sendSleepSyncCounts();
@@ -1641,55 +1642,56 @@ public final class MainActivity extends Activity {
         if(localFailure!=null)throw localFailure;
     }
 
-    /** Push queued events and pull remote JSON only on daily launch or a manual tap.
-     * Failed uploads stay queued; a successful pull cannot silently claim full sync. */
-    private boolean syncInternal(String token) {
-        boolean complete=true;
+    /** Keep per-stage diagnostics; failed uploads stay queued and partial sync
+     * never advances the timestamp of the last fully successful sync. */
+    private void syncInternal(String token, java.util.List<String> failures,
+                              android.content.SharedPreferences history) {
         try {
             try { drainPending(token); }
             catch (Exception upload) {
-                complete=false;
-                error("有记录尚未上传，已保留本地：" + safeMessage(upload));
+                failures.add("待上传记录：" + GitHubApi.syncDiagnostic(upload));
             }
             try { syncExerciseCatalog(token); }
             catch (Exception catalogError) {
-                complete=false;
-                error("动作目录尚未同步，保留本机设置：" + safeMessage(catalogError));
+                failures.add("动作目录：" + GitHubApi.syncDiagnostic(catalogError));
             }
+            String labError = "";
+            String labStage = "远程读取";
             try {
                 JSONArray labs = github.readLabTrends(token);
+                labStage = "缓存写入";
                 plain.putLabTrends(labs);
+                labStage = "界面更新";
                 reply(message("lab_trends").put("rows", labs));
             } catch (Exception unavailable) {
-                complete = false;
-                // Do not log parser errors: they could contain raw results.
-                error("血脂趋势未同步，已保留本机数据");
+                labError = ("缓存写入".equals(labStage) ? "LAB_CACHE_WRITE · 本机血脂缓存写入失败"
+                        : "界面更新".equals(labStage) ? "LAB_UI · 血脂界面更新失败"
+                        : GitHubApi.syncDiagnostic(unavailable));
+                failures.add("血脂趋势：" + labError);
             }
+            android.content.SharedPreferences.Editor labHistory = history.edit().putString("lab_error",labError);
+            if (labError.isEmpty()) labHistory.putLong("lab_last_success_ms",System.currentTimeMillis());
+            labHistory.commit();
             try {
                 JSONArray remote = github.readDaily(token);
                 JSONArray combined = mergeDays(localDays(), remote);
                 plain.putDays(combined);
                 replyData(combined, false);
             } catch(Exception pullError) {
-                complete=false;
-                error("健身数据拉取失败，本地保留："+safeMessage(pullError));
+                failures.add("健身数据拉取：" + GitHubApi.syncDiagnostic(pullError));
             }
             try { new PhoneUsageDaily(this).sync(github,token); }
             catch (Exception usageError) {
-                complete=false;
-                error("手机用量汇总未同步，已保留本机，可重试："+safeMessage(usageError));
+                failures.add("手机用量：" + GitHubApi.syncDiagnostic(usageError));
             }
             sendPhoneUsageStatus();
             try { syncSleepExperiments(token); }
             catch (Exception sleepError) {
-                complete=false;
-                error("睡眠实验尚未全部同步，本机数据保留，下次可重试："+safeMessage(sleepError));
+                failures.add("睡眠实验：" + GitHubApi.syncDiagnostic(sleepError));
             }
             sendSleepStatus();
-            return complete;
         } catch (Exception e) {
-            error("GitHub 同步失败，本地数据仍保留：" + safeMessage(e));
-            return false;
+            failures.add("同步流程：" + GitHubApi.syncDiagnostic(e));
         }
     }
 
@@ -1702,7 +1704,10 @@ public final class MainActivity extends Activity {
             reply(message("sync_status").put("state",state)
                 .put("last_attempt_ms",p.getLong("last_attempt_ms",0))
                 .put("last_success_ms",p.getLong("last_success_ms",0))
-                .put("last_result",p.getString("last_result","never")));
+                .put("last_result",p.getString("last_result","never"))
+                .put("failure_detail",p.getString("failure_detail",""))
+                .put("lab_error",p.getString("lab_error",""))
+                .put("lab_last_success_ms",p.getLong("lab_last_success_ms",0)));
         }catch(Exception e){error("读取同步时间失败："+safeMessage(e));}
     }
 
@@ -1712,9 +1717,12 @@ public final class MainActivity extends Activity {
         p.edit().putLong("last_attempt_ms",System.currentTimeMillis())
             .putString("last_result","started").commit();
         sendSyncHistory("started");
-        boolean success=syncInternal(token);
+        java.util.List<String> failures=new java.util.ArrayList<>();
+        syncInternal(token,failures,p);
+        boolean success=failures.isEmpty();
         android.content.SharedPreferences.Editor edit=p.edit()
-            .putString("last_result",success?"complete":"partial");
+            .putString("last_result",success?"complete":"partial")
+            .putString("failure_detail",String.join("；",failures));
         if(success)edit.putLong("last_success_ms",System.currentTimeMillis());
         edit.commit();
         sendSyncHistory(success?"complete":"partial");

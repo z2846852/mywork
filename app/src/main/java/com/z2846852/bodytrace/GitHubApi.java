@@ -139,31 +139,85 @@ final class GitHubApi {
         return value instanceof String ? JSONObject.quote((String) value) : String.valueOf(value);
     }
 
+    /** Safe diagnostics: never include response bodies, raw results, tokens or exception text. */
+    static final class LabTrendException extends IllegalArgumentException {
+        LabTrendException(String code, String detail) { super(code + " · " + detail); }
+    }
+
+    static String syncDiagnostic(Exception e) {
+        if (e instanceof LabTrendException) return e.getMessage();
+        if (e instanceof ApiStatusException) {
+            int status = ((ApiStatusException)e).status;
+            String reason = status == 401 ? "令牌无效或已过期"
+                    : status == 403 ? "访问被拒绝或限流"
+                    : status == 404 ? "资源不存在或当前令牌无权访问"
+                    : status == 429 ? "请求限流" : status == 409 ? "写入冲突" : "GitHub 请求失败";
+            return "HTTP " + status + " · " + reason;
+        }
+        if (e instanceof java.net.SocketTimeoutException) return "NET_TIMEOUT · 网络请求超时";
+        if (e instanceof java.net.UnknownHostException) return "NET_DNS · 域名解析失败";
+        if (e instanceof javax.net.ssl.SSLException) return "NET_TLS · HTTPS 连接失败";
+        if (e instanceof java.io.IOException) return "IO_ERROR · 网络或文件读写失败";
+        if (e instanceof SecurityException) return "SECURITY · 仓库身份或安全校验失败";
+        if (e instanceof org.json.JSONException) return "JSON_INVALID · JSON 格式或字段不合法";
+        if (e instanceof IllegalArgumentException) return "ARG_INVALID · 参数或数据校验失败";
+        if (e instanceof IllegalStateException) return "STATE_INVALID · 操作状态或数据校验失败";
+        return "SYNC_UNKNOWN · 未分类异常";
+    }
+
     /** Read-only history, separate from editable daily records. Only cache a valid snapshot. */
     JSONArray readLabTrends(String token) throws Exception {
         String url = REPO + "/contents/data/lab-trends.json?ref=main";
-        JSONObject meta = new JSONObject(request("GET", url, token, null));
-        if (!"base64".equals(meta.optString("encoding"))) throw new IllegalArgumentException();
-        byte[] bytes = Base64.decode(meta.getString("content"), Base64.DEFAULT);
-        if (bytes.length > 512 * 1024) throw new IllegalArgumentException();
-        JSONObject doc = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-        if (doc.getInt("version") != 1) throw new IllegalArgumentException();
-        JSONArray rows = doc.getJSONArray("rows");
+        String response = request("GET", url, token, null);
+        JSONObject meta;
+        try { meta = new JSONObject(response); }
+        catch (Exception e) { throw new LabTrendException("LAB_RESPONSE", "GitHub 文件响应不是有效 JSON"); }
+        if (!"base64".equals(meta.optString("encoding")))
+            throw new LabTrendException("LAB_ENCODING", "文件编码不受支持");
+        byte[] bytes;
+        try { bytes = Base64.decode(meta.getString("content"), Base64.DEFAULT); }
+        catch (Exception e) { throw new LabTrendException("LAB_BASE64", "文件内容解码失败"); }
+        if (bytes.length > 512 * 1024)
+            throw new LabTrendException("LAB_SIZE", "文件超过 512 KiB");
+        JSONObject doc;
+        try { doc = new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
+        catch (Exception e) { throw new LabTrendException("LAB_JSON", "体检文件 JSON 格式错误"); }
+        if (doc.optInt("version", -1) != 1)
+            throw new LabTrendException("LAB_VERSION", "不支持的体检文件版本");
+        JSONArray rows = doc.optJSONArray("rows");
+        if (rows == null) throw new LabTrendException("LAB_ROWS", "缺少有效 rows 数组");
         JSONArray safe = new JSONArray();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.getJSONObject(i);
-            String date = row.getString("date");
-            String source = row.getString("source");
+            JSONObject row = rows.optJSONObject(i);
+            String location = "第 " + (i + 1) + " 条：";
+            if (row == null || !(row.opt("metric") instanceof String) || row.optString("metric").trim().isEmpty())
+                throw new LabTrendException("LAB_METRIC", location + "缺少有效指标标识");
             String metric = row.getString("metric");
-            String value = row.getString("value");
-            if (!date.matches("\\d{4}-\\d{2}-\\d{2}") || !java.time.LocalDate.parse(date).toString().equals(date)
-                    || !(row.get("source") instanceof String) || source.trim().isEmpty() || source.length() > 64
-                    || !metric.matches("L|H|TEST C|TG3") || !value.matches("\\d{1,6}(\\.\\d{1,2})?")
-                    || !seen.add(date + "/" + source + "/" + metric)) throw new IllegalArgumentException();
+            // Project only the four chart series; unrelated metrics may have different formats.
+            if (!metric.matches("L|H|TEST C|TG3")) continue;
+            String date = row.optString("date", "");
+            String source = row.optString("source", "");
+            Object raw = row.opt("value");
+            String value = String.valueOf(raw);
+            try {
+                if (!(row.opt("date") instanceof String) || !date.matches("\\d{4}-\\d{2}-\\d{2}")
+                        || !java.time.LocalDate.parse(date).toString().equals(date))
+                    throw new java.time.DateTimeException("invalid date");
+            } catch (java.time.DateTimeException e) {
+                throw new LabTrendException("LAB_DATE", location + "日期格式不合法");
+            }
+            if (!(row.opt("source") instanceof String) || source.trim().isEmpty() || source.length() > 64)
+                throw new LabTrendException("LAB_SOURCE", location + "来源字段不合法");
+            if (!(raw instanceof String || raw instanceof Number) || !value.matches("\\d{1,6}(\\.\\d{1,2})?"))
+                throw new LabTrendException("LAB_VALUE", location + "目标指标数值格式不合法");
+            if (!seen.add(date + "/" + source + "/" + metric))
+                throw new LabTrendException("LAB_DUPLICATE", location + "目标指标记录重复");
             safe.put(new JSONObject().put("date", date).put("source", source)
                     .put("metric", metric).put("value", Double.parseDouble(value)));
         }
+        if (safe.length() == 0)
+            throw new LabTrendException("LAB_NO_TARGET_ROWS", "未找到可绘制的血脂记录，保留旧缓存");
         return safe;
     }
 
