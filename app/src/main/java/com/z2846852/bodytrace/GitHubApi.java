@@ -642,6 +642,47 @@ final class GitHubApi {
         if(!expectedPrivateRepo(new JSONObject(request("GET",REPO,token,null))))
             throw new SecurityException("仅允许归档到已验证的私有数据仓库");
     }
+    // Read a sidecar without changing immutable recordings or their upload digests.
+    JSONArray readSnoreReview(String token,String id,long start)throws Exception{
+        if(id==null||!id.matches("[0-9a-zA-Z_-]{6,80}")||start<=0)
+            throw new IllegalArgumentException("录音标识无效");
+        String date=java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.of("Asia/Shanghai"))
+            .toLocalDate().toString();
+        verifyPrivateSleepArchiveTarget(token);
+        String path="/contents/data/sleep/"+date+"/"+id+"/snore-review-v1.json?ref=main";
+        String response=request("GET",REPO+path,token,null,true);
+        if(response==null)return new JSONArray();
+        JSONObject meta=new JSONObject(response);
+        if(!"base64".equals(meta.optString("encoding"))||meta.getString("content").length()>400000)
+            throw new IllegalArgumentException("对照文件格式无效");
+        byte[] bytes=Base64.decode(meta.getString("content"),Base64.DEFAULT);
+        if(bytes.length>256*1024)throw new IllegalArgumentException("对照文件过大");
+        JSONObject doc=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+        if(doc.optInt("schema_version")!=1||!id.equals(doc.getString("session_id"))||
+                doc.getLong("started_ms")!=start)throw new IllegalArgumentException("录音不匹配");
+        JSONArray src=doc.getJSONArray("events"),out=new JSONArray();
+        if(src.length()>512)throw new IllegalArgumentException("对照标记过多");
+        for(int i=0;i<src.length();i++){
+            JSONObject e=src.getJSONObject(i);
+            String kind=e.getString("kind");
+            switch(kind){
+                case "snore_end_before_turn":case "snore_end_near_turn":
+                case "snore_end_without_observed_turn":case "snore_end_uncertain":
+                case "movement_context":break;
+                default:continue;
+            }
+            String note=e.optString("note","");
+            if(note.length()>256)throw new IllegalArgumentException("复核说明过长");
+            JSONObject item=new JSONObject().put("at_ms",e.getLong("at_ms")).put("kind",kind)
+                .put("note",note);
+            if(!e.isNull("turn_at_ms"))item.put("turn_at_ms",e.getLong("turn_at_ms"));
+            String evidence=e.optString("evidence","");
+            if("audio_video".equals(evidence)||"video".equals(evidence)||"detector_only".equals(evidence))
+                item.put("evidence",evidence);
+            out.put(item);
+        }
+        return out;
+    }
     String ensureVerifiedSleepSnapshot(String token,JSONObject snapshot)throws Exception{
         String path=sleepSnapshotPath(snapshot);
         byte[] expected=(snapshot.toString()+"\n").getBytes(StandardCharsets.UTF_8);

@@ -35,6 +35,37 @@ public final class GitHubApiSyncTest {
             return "{}";
         }
     }
+    private static void snoreReviewTest()throws Exception{
+        Remote repo=new Remote();repo.renamed=true;
+        long start=java.time.Instant.parse("2001-01-01T17:00:00Z").toEpochMilli();
+        JSONObject marker=new JSONObject().put("kind","snore_end_before_turn")
+            .put("at_ms",start+1000).put("turn_at_ms",start+2000).put("debug","ignored");
+        JSONObject review=new JSONObject().put("schema_version",1).put("session_id",A).put("started_ms",start)
+            .put("events",new JSONArray().put(marker).put(new JSONObject().put("kind","unknown")));
+        boolean[] found={true};
+        GitHubApi api=new GitHubApi((method,address,token,json,missing)->{
+            if(address.equals(Remote.NEW)||address.equals(Remote.OLD))
+                return repo.request(method,address,token,json,missing);
+            check("GET".equals(method)&&missing&&json==null,"reviews must only be read");
+            check(address.equals(Remote.NEW+"/contents/data/sleep/2001-01-02/"+A+
+                "/snore-review-v1.json?ref=main"),"recording day at UTC+8, not UTC");
+            if(!found[0])return null;
+            String content=Base64.getEncoder().encodeToString(review.toString().getBytes(StandardCharsets.UTF_8));
+            return new JSONObject().put("encoding","base64").put("content",content).toString();
+        });
+        JSONArray read=api.readSnoreReview("fixture",A,start);
+        check(read.length()==1&&!read.getJSONObject(0).has("debug")&&
+             read.getJSONObject(0).getLong("turn_at_ms")==start+2000,"only bounded review fields");
+        try{api.readSnoreReview("fixture",A,start+1);throw new AssertionError("wrong clock");}
+        catch(IllegalArgumentException expected){}
+        review.put("session_id",B);
+        try{api.readSnoreReview("fixture",A,start);throw new AssertionError("wrong session");}
+        catch(IllegalArgumentException expected){}
+        found[0]=false;check(api.readSnoreReview("fixture",A,start).length()==0,"missing is optional");
+        repo.publicRepo=true;
+        try{api.readSnoreReview("fixture",A,start);throw new AssertionError("public repo");}
+        catch(SecurityException expected){}
+    }
     private static void gitHistorySizeTest()throws Exception{
         String sha="1".repeat(40),parent="2".repeat(40),tree="3".repeat(40),oldTree="4".repeat(40);
         String repo=Remote.NEW;
@@ -204,6 +235,7 @@ public final class GitHubApiSyncTest {
         labTrendReadTest();
         legacyMealsTest();
         verifySleepArchiveTest();
+        snoreReviewTest();
         gitHistorySizeTest();
         Remote r=new Remote();GitHubApi api=new GitHubApi(r);r.conflict=true;
         api.createEvents("fixture",events(C));

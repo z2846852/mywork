@@ -15,6 +15,7 @@
 |---|---|---|---|
 | MW-AR-003 | 手机行为推断保留真实睡眠未知状态。 | 正常夜间候选、跨日时间及未知情况与已确认记录区分，不声称实测睡眠。 | [PhoneSleepInferenceTest.java](../scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java) |
 | MW-AR-004 | 实时与离线分析不得无意义重复推理。 | 录音、模型版本及参数一致时复用有效缓存；条件变化才重新分析。 | 待自动化 |
+| MW-AR-035 | 对照录音与画面复核停鼾和翻身。 | 独立可关图层，区分先后、接近、未见、未知与动作对照。按录音时钟定位并跳过中断；不判因果或呼吸暂停。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 睡眠 · 指标报告
 

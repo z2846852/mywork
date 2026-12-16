@@ -659,6 +659,57 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await rows.last().getByRole("button",{name:"定位"}).click();
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor),23);
   });
+  await run("sleep-snore-review",async()=>{
+   await page.evaluate(()=>{
+    const id="review-fixture",started=Date.UTC(2001,0,1,17),levels=Array(300).fill(-44);
+    const base={type:"sleep_snore_review",status:"ready",started_ms:started,id};
+    window.BodyTraceNative.sleepLoadSnoreReview=(session,request)=>{
+     window.__testReview={...base,request,events:[
+      {kind:"snore_end_before_turn",at_ms:started+90000,turn_at_ms:started+93000,note:"<b>fixture</b>",evidence:"audio_video"},
+      {kind:"movement_context",at_ms:started+130000},
+      {kind:"snore_end_near_turn",at_ms:started+162000,turn_at_ms:started+160000},
+      {kind:"snore_end_uncertain",at_ms:started+179000},
+      {kind:"snore_end_without_observed_turn",at_ms:started+222000},
+      {kind:"snore_end_uncertain",at_ms:started+40000},
+      {kind:"movement_context",at_ms:started+999000}
+     ]};
+     window.bodyTraceReceive(window.__testReview);
+    };
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[
+     {id,status:"completed",started_ms:started,duration_ms:300000}
+    ]});
+    window.bodyTraceReceive({type:"sleep_analysis",id,started_ms:started,date_basis:"recorded_at",
+     recording_breaks_v1:[{offset_ms:30000,gap_ms:20000}],threshold_dbfs:-35,
+     levels_dbfs:levels,short_levels_dbfs:levels,events:[]});
+   });
+   const panel=page.locator("#sleepReview");
+   assert.ok(await panel.isVisible());
+   assert.equal(await panel.locator("#sleepReviewCounts span").count(),5);
+   assert.equal(await panel.locator("#sleepReviewNote b").count(),0);
+   assert.match(await panel.locator("#sleepReviewNote").textContent(),/3.0 秒后/);
+   assert.match(await panel.locator("#sleepReviewFocus").textContent(),/1\/5.*先停鼾后翻身/);
+   await panel.locator("#sleepReviewFocus").click();
+   const view=()=>page.evaluate(()=>window.BodyTraceSleepVisual.state());
+   assert.equal((await view()).cursor,70);
+   assert.equal((await view()).span,60);
+   await panel.locator("#sleepReviewNext").click();
+   assert.equal((await view()).cursor,110);
+   assert.match(await panel.locator("#sleepReviewFocus").textContent(),/动作对照/);
+   await panel.locator("#sleepReviewNext").click();
+   assert.match(await panel.locator("#sleepReviewNote").textContent(),/2.0 秒前/);
+   await panel.locator("#sleepReviewRefresh").click();
+   await page.evaluate(()=>window.bodyTraceReceive({...window.__testReview,events:[],request:window.__testReview.request-1}));
+   assert.match(await panel.locator("#sleepReviewFocus").textContent(),/1\/5/);
+   await page.locator("#sleepChartLayers summary").click();
+   await page.locator("#sleepLayerReview").uncheck();
+   await panel.waitFor({state:"hidden"});
+   await page.locator("#sleepAllLayers").click();
+   await panel.waitFor({state:"visible"});
+   await page.evaluate(()=>{
+    document.getElementById("sleepChartLayers").open=false;
+    delete window.BodyTraceNative.sleepLoadSnoreReview;
+   });
+  });
   await run("sleep-shared-playback-transport",async()=>{
    await page.evaluate(()=>{
     const n=120,levels=Array(n).fill(-42),calls=window.__transportCalls=[];

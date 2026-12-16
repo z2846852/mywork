@@ -87,6 +87,9 @@ public final class MainActivity extends Activity {
     private static final long PLAYBACK_POSITION_POLL_MS=220L;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile int latestSleepCacheRequest;
+    // An optional network overlay must not delay playback, analysis or recording metadata.
+    private final ThreadPoolExecutor snoreReviewWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
     // A queued manual refresh replaces obsolete work; never block audio, YAMNet,
     // the UI, or cache reads on a full-night feedback simulation.
     private final ThreadPoolExecutor liveReplayWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.SECONDS,
@@ -3296,6 +3299,28 @@ public final class MainActivity extends Activity {
                 worker.execute(MainActivity.this::cleanOldSleepAudio);
             });
         }
+        @JavascriptInterface public void sleepLoadSnoreReview(String sessionId,int request){
+            snoreReviewWorker.execute(()->{
+                JSONObject answer=message("sleep_snore_review");
+                try{
+                    answer.put("id",sessionId).put("request",request);
+                    JSONObject session=SleepSessions.loadMetadata(MainActivity.this,sessionId);
+                    long start=session.getLong("started_ms");
+                    answer.put("started_ms",start);
+                    String token=vault.read("token");
+                    if(token==null||token.isEmpty())answer.put("status","disconnected");
+                    else{
+                        JSONArray events=github.readSnoreReview(token,sessionId,start);
+                        answer.put("status","ready").put("events",events);
+                    }
+                }catch(Exception e){
+                    // Never return a raw server response, private path, or token to the page.
+                    try{answer.put("status",e instanceof java.io.IOException?"network":"unavailable");}
+                    catch(Exception ignored){return;}
+                }
+                if(!snoreReviewWorker.isShutdown())reply(answer);
+            });
+        }
         @JavascriptInterface public void sleepUploadExperiment(String sessionId){
             worker.execute(()->{
                 try{
@@ -3743,6 +3768,7 @@ public final class MainActivity extends Activity {
         super.onDestroy();
         worker.shutdown();
         liveReplayWorker.shutdownNow();
+        snoreReviewWorker.shutdownNow();
         if (web != null) {
             web.removeJavascriptInterface("BodyTraceNative");
             web.destroy();

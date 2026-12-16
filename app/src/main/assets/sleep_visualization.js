@@ -25,6 +25,7 @@
   level:"sleepLayerLoudness",gate:"sleepLayerThreshold",snore:"sleepLayerSnore",
   actual:"sleepShowFeedbackMarkers",simulation:"sleepShowReplayMarkers",ai:"sleepLayerAi"
  };
+ if($("sleepLayerReview"))layers.review="sleepLayerReview";
  const layer=name=>$(layers[name])?.checked!==false;
  const activeReplay=()=>layer("simulation")&&sessionReplay()?.status==="ready"?sessionReplay():null;
  const densityVisible=()=>layer("snore")&&result?.detection_mode==="ai"&&aiMode()&&(windowSpan>=3600||windowStart===0&&windowSpan===total());
@@ -417,14 +418,129 @@
    if(seen&&seen<stop-start){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,Math.max(1,w-.5),3);}
   }
  }
+ // Review annotations stay separate from detector output and reminder history.
+ const reviewKinds=new Map([
+  ["snore_end_before_turn",["先停鼾后翻身","#58dfcc"]],
+  ["snore_end_near_turn",["翻身附近停鼾","#ffc26f"]],
+  ["snore_end_without_observed_turn",["未见明显翻身","#99baff"]],
+  ["snore_end_uncertain",["无法判断","#bfadce"]],
+  ["movement_context",["动作对照","#bac6c8"]]
+ ]);
+ let review=null,reviewRequest=0,reviewPaint="";
+ function reviewSecond(at){
+  if(!Number.isSafeInteger(at))return null;
+  let ms=at-Number(result.started_ms);
+  for(const gap of result.recording_breaks_v1||[]){
+   if(ms<gap.offset_ms)break;
+   if(gap.clock_changed||ms<gap.offset_ms+gap.gap_ms)return null;
+   ms-=gap.gap_ms;
+  }
+  return ms>=0&&ms<total()*1000?ms/1000:null;
+ }
+ function loadReview(refresh=false){
+  if(!$("sleepReview"))return;
+  const eligible=result&&!result.live&&hasRecordingStart()&&window.BodyTraceNative?.sleepLoadSnoreReview;
+  $("sleepReviewOption").hidden=!eligible;renderLayerChoice();
+  if(!eligible){
+   review=null;$("sleepReview").hidden=true;return;
+  }
+  const start=Number(result.started_ms);
+  if(!refresh&&review?.id===result.id&&review.start===start)return;
+  review={id:result.id,start,request:++reviewRequest,rows:[],index:0,status:"loading"};
+  renderReview();
+  try{window.BodyTraceNative.sleepLoadSnoreReview(result.id,review.request);}
+  catch(_){review.status="unavailable";renderReview();}
+ }
+ function receiveReview(evt){
+  if(!review||evt.id!==review.id||evt.request!==review.request)return;
+  review.status=evt.status;
+  if(evt.status==="ready"){
+   if(evt.started_ms!==review.start||!Array.isArray(evt.events)){
+    review.status="unavailable";
+   }else{
+    review.rows=evt.events.filter(e=>reviewKinds.has(e?.kind))
+     .map(e=>({...e,sec:reviewSecond(e.at_ms),turn:reviewSecond(e.turn_at_ms)}))
+     .filter(e=>e.sec!==null).sort((a,b)=>a.sec-b.sec);
+    review.omitted=evt.events.length-review.rows.length;
+   }
+  }
+  reviewPaint="";renderReview();
+ }
+ function focusReview(i){
+  if(!review?.rows.length)return;
+  review.index=(i+review.rows.length)%review.rows.length;
+  const {sec,turn}=review.rows[review.index];
+  const other=turn??sec;
+  setSpan(Math.min(total(),Math.max(60,Math.abs(other-sec)+30)),(sec+other)/2);
+  selectPlaybackPoint(sec);renderReview();
+ }
+ function renderReview(){
+  if(!review)return;
+  const panel=$("sleepReview"),r=review;
+  panel.hidden=!layer("review");
+  if(panel.hidden)return;
+  const key=[r.request,r.status,r.index,windowStart,windowSpan,timeAxisMode].join(":");
+  if(key===reviewPaint)return;
+  reviewPaint=key;
+  $("sleepReviewRefresh").disabled=r.status==="loading";
+  const status=$("sleepReviewStatus");
+  const messages={loading:"正在读取复核标记…",disconnected:"请先在日志页连接私有数据仓库。",
+   network:"网络不可用，点刷新重试。",ready:r.omitted?"有标记不在可对齐的录音范围内。":
+    r.rows.length?"":"这段录音暂无复核标记。"};
+  status.textContent=messages[r.status]??"标记读取失败，请检查同步权限和录音时间。";
+  status.hidden=!status.textContent;
+  $("sleepReviewData").hidden=!r.rows.length;
+  if(!r.rows.length)return;
+  const counts=$("sleepReviewCounts"),track=$("sleepReviewTrack"),row=r.rows[r.index];
+  counts.replaceChildren();track.replaceChildren();
+  for(const [kind,[label,color]] of reviewKinds){
+   const n=r.rows.filter(e=>e.kind===kind).length;
+   if(!n)continue;
+   const item=document.createElement("span");
+   item.textContent=label+" "+n;item.style.setProperty("--dot",color);counts.append(item);
+  }
+  function mark(sec,i,turn){
+   if(sec===null||sec<windowStart||sec>windowStart+windowSpan||!windowSpan)return;
+   const [name,color]=reviewKinds.get(r.rows[i].kind);
+   const b=document.createElement("button");b.type="button";
+   b.setAttribute("aria-label",stamp(sec)+" "+(turn?"翻身":name));
+   b.style.left=(100*(sec-windowStart)/windowSpan)+"%";
+   b.style.setProperty("--dot",turn?"#fff":color);
+   if(turn)b.className="sr-turn";
+   else b.setAttribute("aria-pressed",String(i===r.index));
+   b.onclick=()=>focusReview(i);track.append(b);
+  }
+  r.rows.forEach((e,i)=>mark(e.sec,i,false));
+  if(row.turn!==null&&row.turn!==row.sec)mark(row.turn,r.index,true);
+  $("sleepReviewPrev").disabled=$("sleepReviewNext").disabled=r.rows.length===1;
+  const focus=$("sleepReviewFocus");
+  focus.textContent=(r.index+1)+"/"+r.rows.length+" · "+stamp(row.sec)+" · "+reviewKinds.get(row.kind)[0]+" ›";
+  focus.setAttribute("aria-label",focus.textContent+" 定位至录音");
+  const info=[];
+  const evidence={audio_video:"录音＋画面",video:"仅画面",detector_only:"仅检测记录"}[row.evidence];
+  if(evidence)info.push(evidence);
+  if(row.turn!==null){
+   const delta=(row.turn_at_ms-row.at_ms)/1000;
+   info.push("◆ "+stamp(row.turn)+" 翻身"+(delta?"（约"+Math.abs(delta).toFixed(1)+" 秒"+(delta>0?"后":"前")+"）":""));
+  }
+  if(row.note)info.push(row.note);
+  $("sleepReviewNote").textContent=info.join(" · ");
+ }
+ if($("sleepReview")){
+  $("sleepReviewRefresh").onclick=()=>loadReview(true);
+  $("sleepReviewPrev").onclick=()=>focusReview(review.index-1);
+  $("sleepReviewNext").onclick=()=>focusReview(review.index+1);
+  $("sleepReviewFocus").onclick=()=>focusReview(review.index);
+ }
  function draw(){
   if(!result||!total())return;
+  renderReview();
   const bounds=canvas.getBoundingClientRect();
   const width=Math.max(240,Math.round(bounds.width||320));
   const replay=activeReplay(),actual=actualVisible(),simulation=simulationVisible(),
    compare=actual||simulation,showAi=aiVisible(),extra=chartExtra(),density=densityVisible();
   canvas.style.height=(208+extra)+"px";
-  if($("sleepEmptyLayers"))$("sleepEmptyLayers").hidden=Object.keys(layers).some(layer);
+  if($("sleepEmptyLayers"))$("sleepEmptyLayers").hidden=Object.keys(layers).some(k=>layer(k)&&(k!=="review"||review?.rows.length));
   if($("sleepFeedbackTimelineLegend"))$("sleepFeedbackTimelineLegend").hidden=false;
   $("sleepWaveSelection").hidden=!!selectedCue;
   if($("sleepCueDetails"))$("sleepCueDetails").hidden=!selectedCue;
@@ -855,7 +971,7 @@
  }
  function renderLayerChoice(){
   const controls=$("sleepAllLayers");if(!controls)return;
-  const ids=Object.values(layers);
+  const ids=Object.values(layers).filter(id=>id!==layers.review||!$("sleepReviewOption")?.hidden);
   const count=ids.filter(id=>$(id)?.checked!==false).length;
   controls.classList.toggle("active",count===ids.length);
   controls.setAttribute("aria-pressed",String(count===ids.length));
@@ -875,7 +991,7 @@
  }
  function update(evt){
   if(!evt||!Array.isArray(evt.levels_dbfs)||!evt.levels_dbfs.length){
-   clearGesture(true);panel.hidden=true;result=null;resetTransport();return;
+   clearGesture(true);panel.hidden=true;result=null;loadReview();resetTransport();return;
   }
   const same=result&&result.id===evt.id;
   const wasLive=!!result?.live;
@@ -910,7 +1026,7 @@
    if(selectedCue)renderCueDetails();
    if(!evt.live)liveFollow=null;
   }
-  updateTimeModeLabel();
+  updateTimeModeLabel();loadReview();
   $("sleepVisualCaveat").textContent=aiMode()?
     result.detection_mode==="speech"?
      "疑似梦话仅表示检测到人声；不能确认说话者在睡眠中，也不上传音频或自动转写。":
@@ -1259,6 +1375,7 @@
  const priorReceive=window.bodyTraceReceive;
  window.bodyTraceReceive=function(evt){
   if(typeof priorReceive==="function")priorReceive(evt);
+  if(evt?.type==="sleep_snore_review"){receiveReview(evt);return;}
   if(evt?.type==="sleep_analysis"&&
     (!window.BodyTraceSleepAcceptsAnalysis||window.BodyTraceSleepAcceptsAnalysis(evt)))update(evt);
   else if(evt?.type==="sleep_playback"||evt?.type==="sleep_playback_position"){

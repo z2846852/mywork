@@ -2447,3 +2447,25 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 .record-pulley-field{display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--muted);font-size:12px}.record-pulley-field[hidden]{display:none}.record-pulley-field select{width:auto;padding:5px 9px;min-height:34px}.record-pulley-field output{margin-left:auto;color:var(--green);font-variant-numeric:tabular-nums}
 
 .pulley-ratio-switch{display:inline-flex;gap:4px}.pulley-ratio-switch button{min-width:42px;min-height:34px;padding:5px 9px;font-size:13px}.pulley-ratio-switch button[aria-pressed="true"]{background:#285747;color:#aaf6cd;border-color:#76d6a2;font-weight:700}
+
+/* The marker rail shares the waveform's 42/12 px margins (+ 1px frame). */
+#sleepReview{padding:5px 0 8px;color:#e2f0ec;border-top:1px solid #36594f}
+#sleepReview[hidden],#sleepReview [hidden],#page-sleep #sleepReviewOption[hidden]{display:none}
+#sleepReview .sr-heading,#sleepReview .sr-focus,#sleepReviewCounts{display:flex;align-items:center;gap:6px}
+#sleepReview .sr-heading{justify-content:space-between;font-size:13px}
+#sleepReview .mini{margin:0;min-height:34px;width:auto;padding:4px 10px;font-size:12px}
+#sleepReview p{margin:3px 0;line-height:1.5;overflow-wrap:anywhere}
+#sleepReview .sub{font-size:11px;color:#a7bfba}
+#sleepReviewCounts{flex-wrap:wrap;gap:2px 10px;font-size:11px}
+#sleepReviewCounts span::before{content:'● ';color:var(--dot)}
+#sleepReviewTrack{position:relative;height:34px;margin:0 13px 0 43px}
+#sleepReviewTrack::before{content:'复核';position:absolute;left:-40px;top:9px;font-size:11px;color:#a7bfba}
+#sleepReviewTrack::after{content:'';position:absolute;top:16px;left:0;right:0;height:1px;background:#41645f}
+#sleepReviewTrack button{position:absolute;top:0;transform:translateX(-50%);height:33px;width:21px;
+ min-width:0;min-height:0;padding:0;margin:0;z-index:1;background:none;border:0;box-shadow:none}
+#sleepReviewTrack button::after{content:'';display:block;width:9px;height:9px;border-radius:50%;margin:auto;background:var(--dot)}
+#sleepReviewTrack button[aria-pressed=true]::after{outline:2px solid white;outline-offset:2px}
+#sleepReviewTrack button.sr-turn::after{border-radius:1px;transform:rotate(45deg);width:7px;height:7px}
+#sleepReview .sr-focus button{flex:none;font-size:19px;min-width:36px;min-height:38px}
+#sleepReview #sleepReviewFocus{flex:1;font-size:12px;white-space:normal;line-height:1.4;padding:3px}
+#sleepReviewNote{font-size:12px}

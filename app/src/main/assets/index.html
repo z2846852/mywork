@@ -753,11 +753,30 @@ body.overview-muscle-open{overflow:hidden}
        <label><input id="sleepShowFeedbackMarkers" type="checkbox" checked>实际提醒</label>
        <label><input id="sleepShowReplayMarkers" type="checkbox" checked>模拟对照</label>
        <label><input id="sleepLayerAi" type="checkbox" checked>AI 得分</label>
+       <label id="sleepReviewOption" hidden><input id="sleepLayerReview" type="checkbox" checked>停鼾与翻身</label>
       </div>
      </details>
     </div>
    </div>
    <p id="sleepReplaySummary" class="sub sleep-replay-summary" hidden></p>
+   <section id="sleepReview" aria-label="停鼾与翻身对照" hidden>
+    <div class="sr-heading">
+     <strong>停鼾与翻身</strong>
+     <button type="button" class="secondary mini" id="sleepReviewRefresh" aria-label="重新读取停鼾与翻身标记">刷新</button>
+    </div>
+    <p class="sub" id="sleepReviewStatus" role="status"></p>
+    <div id="sleepReviewData" hidden>
+     <div id="sleepReviewCounts"></div>
+     <div class="sr-track" id="sleepReviewTrack" aria-label="与下图同一时间轴"></div>
+     <div class="sr-focus">
+      <button type="button" class="secondary mini" id="sleepReviewPrev" aria-label="上一条标记">‹</button>
+      <button type="button" class="secondary mini" id="sleepReviewFocus"></button>
+      <button type="button" class="secondary mini" id="sleepReviewNext" aria-label="下一条标记">›</button>
+     </div>
+     <p id="sleepReviewNote" aria-live="polite"></p>
+     <p class="sub">仅看先后，不代表因果。鼾声停顿不等于呼吸暂停。</p>
+    </div>
+   </section>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
      aria-label="声音时间轴。左右滑动游标定位，点实际提醒查看触发。"></canvas>
