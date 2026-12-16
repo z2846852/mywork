@@ -227,16 +227,8 @@ body.overview-muscle-open{overflow:hidden}
 <button type="button" class="region-key region-filter" data-region="背" style="--key-color:var(--region-back)" aria-pressed="false"><i></i>背</button>
 <button type="button" class="region-key region-filter" data-region="腿" style="--key-color:var(--region-leg)" aria-pressed="false"><i></i>腿</button>
 </div></div>
-<div class="panel" id="trainingDetailsPanel">
-<div class="overview-day-head"><div><h2 id="selectedDate">训练详情</h2>
-<p class="sub" id="selectedSummary">选中某天查看详细动作</p></div>
-<div class="overview-day-actions"><button type="button" id="homeTrendShortcut" class="mini secondary" aria-label="打开完整力量趋势">趋势 ↗</button><button type="button" id="toggleHistory" class="mini secondary" aria-pressed="true" aria-label="收起每个动作的历史训练">收起历史 ↑</button></div></div>
-<div id="dayDetails" class="empty">连接 GitHub 后读取你的历史训练。</div></div>
-<div class="row wrap" style="margin-top:18px"><div><p class="sub" id="sourceLabel">本地记录 · 尚未同步</p><p class="sub" id="lastSyncHome">上次成功同步：读取中…</p></div><button id="syncHome" class="secondary" style="font-size:12px">⇅ 同步 GitHub</button></div>
-</section>
-
-<section class="page" id="page-analytics">
-<div class="panel overview-panel">
+<div id="homeTrendSlot">
+<div class="panel overview-panel" id="sharedTrendPanel">
  <div class="trend-dashboard-header">
   <div class="trend-dashboard-title">
    <h2>力量趋势</h2>
@@ -265,11 +257,23 @@ body.overview-muscle-open{overflow:hidden}
  <div id="trainingOverview" class="training-overview" aria-label="近28天训练概况"></div>
  <div id="regionTrendGrid" class="combined-trend" aria-label="胸肩背腿全部动作共享固定纵轴；点击曲线高亮，点击空白恢复全部"></div>
 </div>
+</div>
+<div id="homeTrendLegendSlot"><div id="trendLegendArea" class="trend-legend-area"></div></div>
+<div class="panel" id="trainingDetailsPanel">
+<div class="overview-day-head"><div><h2 id="selectedDate">训练详情</h2>
+<p class="sub" id="selectedSummary">选中某天查看详细动作</p></div>
+<div class="overview-day-actions"><button type="button" id="homeTrendShortcut" class="mini secondary" aria-label="打开完整力量趋势">趋势 ↗</button><button type="button" id="toggleHistory" class="mini secondary" aria-pressed="true" aria-label="收起每个动作的历史训练">收起历史 ↑</button></div></div>
+<div id="dayDetails" class="empty">连接 GitHub 后读取你的历史训练。</div></div>
+<div class="row wrap" style="margin-top:18px"><div><p class="sub" id="sourceLabel">本地记录 · 尚未同步</p><p class="sub" id="lastSyncHome">上次成功同步：读取中…</p></div><button id="syncHome" class="secondary" style="font-size:12px">⇅ 同步 GitHub</button></div>
+</section>
+
+<section class="page" id="page-analytics">
+<div id="analyticsTrendSlot"></div>
 <div class="panel trend-support-panel"><details id="strengthDetailExpander" class="strength-detail-expander" open>
  <summary>全部动作趋势与编辑</summary>
  <div id="strengthList" class="strength-list" aria-label="全部已记录训练动作趋势"></div>
 </details></div>
-<div id="trendLegendArea" class="trend-legend-area"></div>
+<div id="analyticsTrendLegendSlot"></div>
 <div class="panel trend-support-panel"><details id="regionDistributionExpander" class="trend-region-distribution">
  <summary>训练部位分布 <small>最近28天各部位训练组数</small></summary>
  <p class="sub">训练组数不代表肌肉大小或训练效果。</p>
@@ -1740,6 +1744,14 @@ strengthDetailExpander.addEventListener("toggle",()=>{
  }
  refreshPageScrollShortcuts();
 });
+// One live dashboard, shared between the overview and analytics tabs.
+function mountSharedTrend(page){
+ const prefix=page==="analytics"?"analytics":"home";
+ const panel=$("sharedTrendPanel"),slot=$(prefix+"TrendSlot");
+ const legend=$("trendLegendArea"),legendSlot=$(prefix+"TrendLegendSlot");
+ if(panel.parentElement!==slot)slot.append(panel);
+ if(legend.parentElement!==legendSlot)legendSlot.append(legend);
+}
 function navigate(name,fromUser=true){
  if(!allowedMainPages.has(name))return;
  refreshToday();
@@ -1747,6 +1759,7 @@ function navigate(name,fromUser=true){
  // Capture the outgoing page BEFORE hiding it, or scrollY collapses to zero.
  if(changed)rememberPageScroll(currentMainPage);
  currentMainPage=name;
+ mountSharedTrend(name);
  document.body.dataset.activePage=name;
  document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"+name));
  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("active",x.dataset.page===(name==="usage"?"settings":name)));

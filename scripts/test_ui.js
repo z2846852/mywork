@@ -860,8 +860,27 @@ const overviewSection=html.slice(html.indexOf('id="page-home"'),html.indexOf('id
 const trendsSection=html.slice(html.indexOf('id="page-analytics"'),html.indexOf('id="page-record"'));
 for(const id of ["statDays","heatScroll","selectedDate","dayDetails","syncHome"])
  assert.ok(overviewSection.includes('id="'+id+'"'),"Home missing: "+id);
-for(const id of ["trainingOverview","regionTrendGrid","strengthList","regionSummary"])
+for(const id of ["homeTrendSlot","homeTrendLegendSlot","sharedTrendPanel","trainingOverview","regionTrendGrid","trendLegendArea"])
+ assert.ok(overviewSection.includes('id="'+id+'"'),"Home dashboard missing: "+id);
+for(const id of ["analyticsTrendSlot","analyticsTrendLegendSlot","strengthList","regionSummary"])
  assert.ok(trendsSection.includes('id="'+id+'"'),"Trends missing: "+id);
+for(const id of ["sharedTrendPanel","trainingOverview","regionTrendGrid","trendLegendArea"])
+ assert.equal(html.split('id="'+id+'"').length,2,"Shared dashboard must have one "+id);
+assert.ok(overviewSection.indexOf('id="heatPanel"')<overviewSection.indexOf('id="homeTrendSlot"'));
+assert.ok(overviewSection.indexOf('id="homeTrendSlot"')<overviewSection.indexOf('id="trainingDetailsPanel"'));
+assert.ok(html.includes('mountSharedTrend(name);'));
+{
+ const nodes={};
+ for(const id of ["sharedTrendPanel","trendLegendArea","homeTrendSlot","homeTrendLegendSlot","analyticsTrendSlot","analyticsTrendLegendSlot"])
+  nodes[id]={append(node){node.parentElement=this}};
+ const mount=new Function("$",html.slice(html.indexOf("function mountSharedTrend("),html.indexOf("function navigate(name,fromUser=true)"))+";return mountSharedTrend;")(id=>nodes[id]);
+ for(const page of ["home","analytics","analytics","body","home","analytics","home"]){
+  mount(page);
+  const prefix=page==="analytics"?"analytics":"home";
+  assert.equal(nodes.sharedTrendPanel.parentElement,nodes[prefix+"TrendSlot"]);
+  assert.equal(nodes.trendLegendArea.parentElement,nodes[prefix+"TrendLegendSlot"]);
+ }
+}
 assert.ok(!overviewSection.includes('id="strengthList"'));
 assert.ok(html.includes('BodyTraceNative.setUiNavigation(name)'));
 assert.ok(html.includes('navigate(allowedMainPages.has(evt.last_main_page)?evt.last_main_page:"home",false)'));

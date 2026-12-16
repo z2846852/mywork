@@ -534,7 +534,7 @@ function renderRegionDashboard(){
   trendSelectedPeriod==="30"?"近30天":
   trendSelectedPeriod==="90"?"近90天":
   trendSelectedPeriod==="365"?"近1年":"全部历史")+" · 全部动作";
- for(const button of document.querySelectorAll("#page-analytics .trend-period")){
+ for(const button of document.querySelectorAll("#sharedTrendPanel .trend-period")){
   button.classList.toggle("active",button.dataset.period===trendSelectedPeriod);
   button.setAttribute("aria-pressed",String(button.dataset.period===trendSelectedPeriod));
  }
@@ -862,7 +862,7 @@ function updateTrendPreference(){
  trendStart=from;trendEnd=to;
  renderRegionDashboard();
 }
-for(const button of document.querySelectorAll("#page-analytics .trend-period")){
+for(const button of document.querySelectorAll("#sharedTrendPanel .trend-period")){
  button.onclick=()=>{
   trendSelectedPeriod=button.dataset.period;
   if(trendSelectedPeriod!=="custom"){
@@ -888,7 +888,7 @@ $("trendLegendShortcut").onclick=()=>{
  panel.open=!panel.open;
  trendLegendExpanded=panel.open;
  try{localStorage.setItem("bodytrace.trendLegendExpanded",String(panel.open));}catch(_){}
- if(panel.open)window.BodyTraceJumpTo?.("analytics",()=>panel);
+ if(panel.open)window.BodyTraceJumpTo?.($("sharedTrendPanel").closest(".page").id.slice(5),()=>panel);
  };
 ({from:trendStart,end:trendEnd}=trendInitialDates("30"));
 $("trendStartDate").value=trendStart;
