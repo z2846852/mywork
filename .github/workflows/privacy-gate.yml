@@ -1,0 +1,38 @@
+name: Privacy Gate
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  privacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Self-test
+        run: python3 privacy/privacy_gate.py --self-test
+      - name: Scan changed commits
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT" = pull_request ]; then
+            python3 privacy/privacy_gate.py --range "$PR_BASE" "$PR_HEAD"
+          elif [ "$EVENT" = push ]; then
+            if [[ "$BEFORE" =~ ^0+$ ]]; then
+              if git show-ref --verify --quiet refs/remotes/origin/main && [ "$GITHUB_REF" != refs/heads/main ]; then
+                BEFORE="$(git merge-base HEAD refs/remotes/origin/main)"
+              fi
+            fi
+            python3 privacy/privacy_gate.py --range "$BEFORE" HEAD
+          else
+            python3 privacy/privacy_gate.py --range HEAD~1 HEAD
+          fi
