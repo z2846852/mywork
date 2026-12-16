@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "source_commit": "d61fdb8a12e14ce5d244ac19ce5ed501999b22fa",
+  "allow_blobs": {
+    "data/demo/2025-11-10.json": "2cdb30edb6a388c627b6a64ce0d9d4596c385fce",
+    "data/demo/2026-03-16.json": "a7ad6e4cb2c46e8a106c3e576323b29416d6f89c",
+    "data/demo/2026-03-17.json": "181384efa2ff989344478866c603796a21911fd6",
+    "data/demo/2026-04-08.json": "c66f394b3bbd064ea1465a715666045f898e4a3f",
+    "data/demo/2026-05-15.json": "db8da6268bbad45004205e1596762557a42844a9",
+    "data/demo/2026-11-10.json": "05d693d107365e1128198106c7a4a16fc26119bb",
+    "data/demo/2026-11-11.json": "6cc471cd5216edfd7c3d7b176252d875c5946489",
+    "data/demo/2026-11-12.json": "1d865c91101dfce80d1c62f75cd5c5af8993b4bf",
+    "data/demo/2026-11-13.json": "6c7c03b6e295b88c955797710c53f573a26c7322",
+    "data/demo/2026-11-16.json": "3c51894c55fd0611d8d490ccf4cdd6acab4cf05f",
+    "data/demo/2026-11-17.json": "fcd17a0794ee419ab5bfd72be7a0beec20280bd1",
+    "signing/bodytrace-release.p12.b64": "c481da954b9b805b3e9bd87ce84fdb4eb591ccd2"
+  }
+}

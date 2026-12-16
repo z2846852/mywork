@@ -21,3 +21,7 @@ Read README's My Kit section and [MyKit instructions](https://github.com/z284685
 - 公共组件变更遵循 [MyKit 组件快照同步规范](https://github.com/z2846852/mykit/blob/main/docs/snapshot-sync.md)；按中央清单登记的文件同步，宿主独立编译，未登记或定制代码需审核，不覆盖签名、业务数据、宿主接线。无需每次手动更新整库快照。
 
 - Git 历史和写入体积遵循 [MyKit Git 规范](https://github.com/z2846852/mykit/blob/f9580a16b3cf03fea2471562a6635647e9078b98/docs/git-history.md)：最近10次提交逐文件显示 Git blob 大小；删除标记父提交大小，未知不冒充零。写入前关注实际待上传字节，睡眠历史只同步分析 JSON，不自动上传 M4A。
+
+## Public repository privacy gate (2026-12-16)
+- My Work is public app code only; MyHealthData is the private source of truth. Never copy real health or identity data, credentials, private photos or recordings into public files, tests, commit messages, issues, logs or releases.
+- Use privacy/privacy_gate.py before every commit and push; install the versioned .githooks (merge existing hooks if any). API writers must preflight candidate content before remote writes. Nonzero blocks; no bypass. Existing approved Demo and legacy signing exceptions are exact path+blob ID only. No new exception without explicit owner approval. CI is a post-push backstop, not pre-publication protection.

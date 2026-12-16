@@ -1,0 +1,8 @@
+# Privacy Gate V1
+Public repositories only. Real user data, health/medical records, identity information and credentials belong in private data repos. Public code, schemas and synthetic fixtures are allowed subject to the scanner. No network, AI, private data access or new dependencies.
+
+Copy this directory and the two executable hooks from privacy/hooks to .githooks; set git config core.hooksPath .githooks after checking existing hooks (merge them instead of overwriting). Run python3 privacy/privacy_gate.py --self-test. Run --staged before every commit and --range BASE HEAD before pushing, including API agents (validate candidate blobs locally before creating remote commits). A nonzero return blocks. Do not bypass with --no-verify. The remote CI is a backstop, not a pre-publication boundary.
+
+Exact path+Git blob ID exceptions in policy.json require explicit owner approval, not blanket directory exemptions. For new synthetic structured health fixtures use code-generated values or obtain explicit approval for the specific blob. Do not mark real records synthetic. Never upload private record hashes or raw data into public repos, Actions, logs or issues. No real-data fingerprint comparison in V1. Existing public legacy demo and signing exceptions only where explicitly authorized.
+
+A new branch/tag with no known remote base can require scanning its history. Missing Git objects or scanner errors fail closed. The scanner checks every outgoing commit including files added and then removed. It is heuristic: source snippets, encoded data, renamed files and API writes can bypass; the CI runs after publication. Public write credentials restricted to a trusted preflight gateway would be needed for stronger enforcement.
