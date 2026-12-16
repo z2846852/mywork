@@ -984,7 +984,7 @@ body.overview-muscle-open{overflow:hidden}
 </div>
 <div class="panel body-trends-panel" id="bodyTrendsPanel">
  <div class="body-panel-title"><h2>身体变化</h2><span>点按指标快速录入 ↗</span></div>
- <div id="bodyTrends" class="body-trend-grid" aria-label="体重、腰围、胸围和体脂率两列趋势"></div>
+ <div id="bodyTrends" class="body-trend-grid" aria-label="体重、体脂率、骨骼肌、身体年龄、腰围和胸围两列趋势"></div>
 </div>
 <div class="panel panel-avatar">
  <div class="body-panel-title"><h2>身体概况</h2><span>最近数据 · 身高参考 173.5 cm</span></div>
@@ -2199,7 +2199,7 @@ function renderDay(){
 function renderBody(){
  const el=$("bodyMetrics");el.replaceChildren();
  const fields=[["weight_kg","体重","kg"],["height_cm","身高","cm"],["body_fat_pct","体脂率","%"],
-  ["muscle_mass_kg","肌肉量","kg"],["chest_cm","胸围","cm"],["waist_cm","腰围","cm"],
+  ["muscle_mass_kg","肌肉量","kg"],["skeletal_muscle_kg","骨骼肌","kg"],["body_age_years","身体年龄（估算）","岁"],["chest_cm","胸围","cm"],["waist_cm","腰围","cm"],
   ["abdomen_cm","腹围","cm"],["hip_cm","臀围","cm"],["shoulder_cm","肩围","cm"],
   ["upper_arm_cm","手臂围","cm"],["thigh_cm","大腿围","cm"],["calf_cm","小腿围","cm"]];
  let count=0;
@@ -2225,9 +2225,11 @@ function renderBodyTrends(){
  const root=$("bodyTrends");root.replaceChildren();
  const metrics=[
   {key:"weight_kg",label:"体重",unit:"kg",color:"#71eab1"},
+  {key:"body_fat_pct",label:"体脂率",unit:"%",color:"#d7a6ff"},
+  {key:"skeletal_muscle_kg",label:"骨骼肌",unit:"kg",color:"#78b9ff"},
+  {key:"body_age_years",label:"身体年龄（估算）",unit:"岁",color:"#f0b26b",digits:0},
   {key:"waist_cm",label:"腰围",unit:"cm",color:"#f0b26b"},
-  {key:"chest_cm",label:"胸围",unit:"cm",color:"#78b9ff"},
-  {key:"body_fat_pct",label:"体脂率",unit:"%",color:"#d7a6ff"}
+  {key:"chest_cm",label:"胸围",unit:"cm",color:"#78b9ff"}
  ];
  const ns="http://www.w3.org/2000/svg";
  const make=(name,props={})=>{const node=document.createElementNS(ns,name);
@@ -2247,7 +2249,7 @@ function renderBodyTrends(){
   const header=document.createElement("div");header.className="body-trend-card-head";
   const title=document.createElement("span");title.textContent=metric.label;
   const latest=document.createElement("strong");latest.textContent=points.length?
-   points.at(-1).value.toFixed(1)+" "+metric.unit:"—";
+   points.at(-1).value.toFixed(metric.digits??1)+" "+metric.unit:"—";
   header.append(title,latest);card.append(header);
   const svg=make("svg",{viewBox:"0 0 240 104","aria-label":metric.label+"历史变化",role:"img",
    preserveAspectRatio:"none"});
@@ -2268,8 +2270,10 @@ function renderBodyTrends(){
    points.slice(-12).forEach(p=>{const [x,y]=xy(p);svg.append(make("circle",{cx:x,cy:y,r:3.3,fill:metric.color}));});
    const axisLabel=(text,x,anchor)=>{const node=make("text",{x,y:101,"text-anchor":anchor,
      fill:"#92a99e","font-size":12});node.textContent=text;svg.append(node);};
-   axisLabel(points[0].date.slice(5),12,"start");
-   if(points.length>1)axisLabel(points.at(-1).date.slice(5),228,"end");
+   const multiYear=points[0].date.slice(0,4)!==points.at(-1).date.slice(0,4);
+   const dateLabel=p=>multiYear?p.date.slice(0,7):p.date.slice(5);
+   axisLabel(dateLabel(points[0]),12,"start");
+   if(points.length>1)axisLabel(dateLabel(points.at(-1)),228,"end");
   }else{
    const empty=make("text",{x:120,y:53,"text-anchor":"middle",fill:"#92ada0","font-size":13});
    empty.textContent="暂无记录";svg.append(empty);

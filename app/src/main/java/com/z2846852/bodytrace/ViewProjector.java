@@ -64,6 +64,7 @@ final class ViewProjector {
         for (String area : areas) regionCounts.put(area, 0);
         String[] metrics = { "weight_kg", "height_cm", "waist_cm", "chest_cm",
                 "abdomen_cm", "hip_cm", "body_fat_pct", "muscle_mass_kg",
+                "skeletal_muscle_kg", "body_age_years",
                 "shoulder_cm", "upper_arm_cm", "thigh_cm", "calf_cm" };
 
         for (int d = 0; d < days.length(); d++) {

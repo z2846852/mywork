@@ -145,6 +145,14 @@ assert.ok(html.indexOf('id="bodyEntryPanel"')>html.indexOf('class="panel panel-a
  "Body editor should be below the body overview");
 assert.match(bodyCss,/#page-body \.body-trend-grid\{display:grid;grid-template-columns:repeat\(2,/);
 assert.equal((html.match(/id="bodyTrends"/g)||[]).length,1);
+for(const key of ["body_fat_pct","skeletal_muscle_kg","body_age_years"]){
+ assert.ok(html.slice(html.indexOf("function renderBodyTrends()"),html.indexOf("function renderRawHistory()")).includes('key:"'+key+'"'));
+ assert.ok(features.includes('key:"'+key+'"'));
+ assert.ok(native.includes('"'+key+'"'));
+ assert.ok(dateProjector.includes('"'+key+'"'));
+ assert.ok(githubApi.slice(githubApi.indexOf("isMeasurement ?\n"),githubApi.indexOf("isWorkoutEdit ?\n",githubApi.indexOf("isMeasurement ?\n"))).includes('"'+key+'"'),"Body measurement sync lost "+key);
+}
+assert.ok(html.includes('const multiYear=points[0].date.slice(0,4)!==points.at(-1).date.slice(0,4)'));
 assert.equal((html.match(/id="bodyMetrics"/g)||[]).length,1);
 assert.ok(script.includes("window.BodyTraceEditBodyMetric=function(key)"));
 assert.ok(features.includes('weightJump.onclick=()=>window.BodyTraceEditBodyMetric?.("weight_kg")'));

@@ -348,6 +348,7 @@ final class GitHubApi {
                         isMeasurement ?
                         new String[]{"id", "weight_kg", "shoulder_cm", "chest_cm", "waist_cm",
                             "upper_arm_cm", "hip_cm", "thigh_cm", "calf_cm",
+                            "abdomen_cm", "body_fat_pct", "muscle_mass_kg", "skeletal_muscle_kg", "body_age_years",
                             "source", "created_at"} :
                         isWorkoutEdit ?
                         new String[]{"id", "target_id", "action", "session_date", "load_key", "load_kg",

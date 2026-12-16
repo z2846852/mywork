@@ -2161,15 +2161,17 @@ public final class MainActivity extends Activity {
         event.put("date", date);
         final String[] keys = {"weight_kg", "body_fat_pct", "shoulder_cm", "chest_cm",
                 "waist_cm", "upper_arm_cm", "abdomen_cm", "hip_cm", "thigh_cm",
-                "calf_cm", "muscle_mass_kg"};
+                "calf_cm", "muscle_mass_kg", "skeletal_muscle_kg", "body_age_years"};
         int supplied = 0;
         for (String key : keys) {
             if (!input.has(key) || input.isNull(key)) continue;
             Object raw = input.get(key);
             if (!(raw instanceof Number)) throw new IllegalArgumentException(key + " 需要数字");
             double value = ((Number) raw).doubleValue();
-            double min = key.equals("weight_kg") ? 20 : key.equals("body_fat_pct") ? 1 : 5;
-            double max = key.equals("body_fat_pct") ? 75 : 300;
+            boolean bodyAge = key.equals("body_age_years");
+            double min = key.equals("weight_kg") ? 20 : (key.equals("body_fat_pct") || bodyAge) ? 1 : 5;
+            double max = bodyAge ? 150 : key.equals("body_fat_pct") ? 75 : 300;
+            if (bodyAge && value != Math.rint(value)) throw new IllegalArgumentException("身体年龄需要整数");
             if (!Double.isFinite(value) || value < min || value > max ||
                     Math.abs(value * 10 - Math.rint(value * 10)) > 0.00001) {
                 throw new IllegalArgumentException(key + " 超出范围或不是0.1精度");

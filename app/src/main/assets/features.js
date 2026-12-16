@@ -1601,7 +1601,9 @@ const bodyEntryFields=[
  {key:"hip_cm",label:"臀围",unit:"cm",min:30,max:200,step:0.1},
  {key:"thigh_cm",label:"大腿围",unit:"cm",min:20,max:120,step:0.1},
  {key:"calf_cm",label:"小腿围",unit:"cm",min:10,max:100,step:0.1},
- {key:"muscle_mass_kg",label:"肌肉量",unit:"kg",min:5,max:200,step:0.1}
+ {key:"muscle_mass_kg",label:"肌肉量",unit:"kg",min:5,max:200,step:0.1},
+ {key:"skeletal_muscle_kg",label:"骨骼肌",unit:"kg",min:5,max:200,step:0.1},
+ {key:"body_age_years",label:"身体年龄（估算）",unit:"岁",min:1,max:150,step:1}
 ];
 let bodyEdited=new Map();
 $("bodyEntryDate").value=today;
@@ -1609,7 +1611,7 @@ function bodyEntryDisplay(def,value){
  if(value===null||value===undefined)return "—";
  if(def.key==="weight_kg"&&$("bodyWeightUnit").value==="jin")
   return (value*2).toFixed(1)+" 斤";
- return Number(value).toFixed(1)+" "+def.unit;
+ return Number(value).toFixed(def.step===1?0:1)+" "+def.unit;
 }
 function renderBodyEntry(){
  const grid=$("bodyEntryGrid");grid.replaceChildren();
