@@ -16,7 +16,7 @@
 | MW-TC-010 | MW-AR-009 | 既有 | 默认计时及超时负数 | test_rest_timer.js |
 | MW-TC-011 | MW-AR-010 | 既有 | 热力图分档及失败组剔除 | test_workout_date_heat.js |
 | MW-TC-012 | MW-AR-011 | 既有 | 合成音频音高及静音 | VoiceLabDspTest.java |
-| MW-TC-013 | MW-AR-012 | 既有 | 并发冲突、幂等及丢失响应重试 | GitHubApiSyncTest.java |
+| MW-TC-013 | MW-AR-012 | 既有 | 并发冲突、幂等及丢失响应重试；TLS 断连只重试 GET 一次，证书失败与写入不自动重试，共因错误合并提示 | GitHubApiSyncTest.java + test_ui.js |
 | MW-TC-014 | MW-AR-013 | 既有 | 差分生成与还原往返 | test_apk_delta.py |
 | MW-TC-015 | MW-AR-014 | 既有 | 真机差分安装和数据保留 | 真机 |
 | MW-TC-016 | MW-AR-015 | [#31](https://github.com/z2846852/mywork/issues/31) | 模拟新旧地址切换、重定向、错误 ID、公开仓库拒写 | GitHubApiSyncTest.java |

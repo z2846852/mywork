@@ -1680,6 +1680,16 @@ function formatSyncTime(ms){
   hour:"2-digit",minute:"2-digit",hour12:false
  }).format(new Date(time));
 }
+function syncFailureSummary(detail){
+ const items=String(detail||"").split("；").filter(Boolean);
+ const codes=items.map(part=>part.match(/^.+?：((?:NET_TLS)[A-Z_]*)(?:\s|$)/)?.[1]);
+ if(!codes.length||codes.some(code=>!code))return "同步未全部完成："+detail;
+ if(codes.includes("NET_TLS_CERT_DATE"))
+  return "安全连接失败：请确认手机日期和时间为自动。本机记录已保留。";
+ if(codes.includes("NET_TLS_CERT"))
+  return "证书验证未通过。请换网络或检查 VPN/代理后再同步。本机记录已保留。";
+ return "GitHub 安全连接失败。可切换 Wi-Fi/移动数据或暂时关闭 VPN，再手动同步。本机记录已保留。";
+}
 function renderSyncHistory(evt){
  const last=Number(evt.last_success_ms)||0;
  let label="上次成功同步："+(last?formatSyncTime(last)+"（北京时间）":"尚无记录");
@@ -2772,7 +2782,7 @@ window.bodyTraceReceive=function(evt){
    syncUiBusy=false;
    const detail=evt.failure_detail||"未记录具体原因，请重新同步";
    $("sourceLabel").textContent="同步部分完成："+detail;
-   toast("同步未全部完成："+detail,true);
+   toast(syncFailureSummary(detail),true);
   }
   renderStatus();
   break;

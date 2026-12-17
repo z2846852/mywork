@@ -8,6 +8,16 @@ const html = fs.readFileSync(path.join(root, "app/src/main/assets/index.html"), 
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, "Embedded JavaScript should exist");
 new vm.Script(script, {filename: "index.html script"}); // parse all embedded JS
+const syncBanner=vm.runInNewContext(script.slice(script.indexOf("function syncFailureSummary("),
+ script.indexOf("function renderSyncHistory("))+"\nsyncFailureSummary");
+const repeatedTls="动作目录：NET_TLS · 安全连接未建立；血脂趋势：NET_TLS_INTERRUPTED · 安全连接中途断开；健身数据拉取：NET_TLS · 安全连接未建立";
+assert.match(syncBanner(repeatedTls),/切换 Wi-Fi.+本机记录已保留/);
+assert.doesNotMatch(syncBanner(repeatedTls),/血脂趋势/);
+assert.match(syncBanner("动作目录：NET_TLS_CERT_DATE · 证书日期异常"),/日期和时间为自动/);
+assert.match(syncBanner("动作目录：NET_TLS_CERT · 证书验证未通过"),/证书验证未通过/);
+const mixedSync="动作目录：NET_TLS · 安全连接未建立；血脂趋势：HTTP 403 · 无权访问";
+assert.equal(syncBanner(mixedSync),"同步未全部完成："+mixedSync,"mixed causes retain stage-specific feedback");
+
 
 const helpers = script.slice(script.indexOf("function loadRecommendation("),
   script.indexOf("function refreshExerciseRecommendation("));

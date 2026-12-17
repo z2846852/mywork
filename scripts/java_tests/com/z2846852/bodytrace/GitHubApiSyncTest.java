@@ -231,7 +231,51 @@ public final class GitHubApiSyncTest {
                 "timeout diagnostic");
     }
 
+    private static void tlsTest() throws Exception {
+        Remote repo=new Remote();repo.renamed=true;
+        int[] attempts={0};
+        GitHubApi intermittent=new GitHubApi((method,url,token,json,missing)->{
+            if(++attempts[0]==1)throw new javax.net.ssl.SSLHandshakeException("connection closed by peer");
+            return repo.request(method,url,token,json,missing);
+        });
+        intermittent.verifyRepositoryAccess("fixture");
+        check(attempts[0]==2,"TLS reset retries GET once");
+        attempts[0]=0;
+        GitHubApi repeat=new GitHubApi((method,url,token,json,missing)->{
+            attempts[0]++;
+            javax.net.ssl.SSLException e=new javax.net.ssl.SSLException("fixture");
+            e.initCause(new java.io.EOFException("fixture"));
+            throw e;
+        });
+        try{repeat.verifyRepositoryAccess("fixture");throw new AssertionError("second reset must surface");}
+        catch(javax.net.ssl.SSLException e){
+            check(attempts[0]==2 && GitHubApi.syncDiagnostic(e).startsWith("NET_TLS_INTERRUPTED"),"bounded retry and safe code");
+        }
+        attempts[0]=0;
+        GitHubApi cert=new GitHubApi((method,url,token,json,missing)->{
+            attempts[0]++;
+            javax.net.ssl.SSLHandshakeException e=new javax.net.ssl.SSLHandshakeException("connection closed test");
+            e.initCause(new java.security.cert.CertificateNotYetValidException("fixture only"));
+            throw e;
+        });
+        try{cert.verifyRepositoryAccess("fixture");throw new AssertionError("certificate failure must surface");}
+        catch(javax.net.ssl.SSLHandshakeException e){
+            String safe=GitHubApi.syncDiagnostic(e);
+            check(attempts[0]==1 && safe.startsWith("NET_TLS_CERT_DATE") && !safe.contains("fixture"),"certificate is not retried or leaked");
+        }
+        attempts[0]=0;
+        GitHubApi writer=new GitHubApi((method,url,token,json,missing)->{
+            if ("PUT".equals(method)) {
+                attempts[0]++;
+                throw new javax.net.ssl.SSLException("connection reset by peer");
+            }
+            return repo.request(method,url,token,json,missing);
+        });
+        try{writer.createEvents("fixture",events(C));throw new AssertionError("write failure must surface");}
+        catch(javax.net.ssl.SSLException e){check(attempts[0]==1,"ambiguous PUT is never retried by transport");}
+    }
     public static void main(String[] args)throws Exception{
+        tlsTest();
         labTrendReadTest();
         legacyMealsTest();
         verifySleepArchiveTest();

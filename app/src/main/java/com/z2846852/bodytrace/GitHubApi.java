@@ -144,6 +144,40 @@ final class GitHubApi {
         LabTrendException(String code, String detail) { super(code + " · " + detail); }
     }
 
+    private enum TlsFailure { NONE, CERT_DATE, CERT, INTERRUPTED, OTHER }
+
+    private static TlsFailure tlsFailure(Throwable error) {
+        int causeDepth = 0;
+        boolean ssl = false, cert = false, certDate = false, interrupted = false;
+        // Bound nested causes. Only fixed classes and allowlisted phrases affect the code.
+        for (Throwable cause = error; cause != null && causeDepth++ < 12; cause = cause.getCause()) {
+            ssl |= cause instanceof javax.net.ssl.SSLException;
+            cert |= cause instanceof java.security.cert.CertificateException
+                 || cause instanceof java.security.cert.CertPathValidatorException
+                 || cause instanceof javax.net.ssl.SSLPeerUnverifiedException;
+            certDate |= cause instanceof java.security.cert.CertificateExpiredException
+                     || cause instanceof java.security.cert.CertificateNotYetValidException;
+            if (cause instanceof java.security.cert.CertPathValidatorException) {
+                java.security.cert.CertPathValidatorException.Reason reason =
+                    ((java.security.cert.CertPathValidatorException)cause).getReason();
+                certDate |= reason == java.security.cert.CertPathValidatorException.BasicReason.EXPIRED
+                         || reason == java.security.cert.CertPathValidatorException.BasicReason.NOT_YET_VALID;
+            }
+            interrupted |= cause instanceof java.io.EOFException
+                        || cause instanceof java.net.SocketException;
+            if (cause instanceof javax.net.ssl.SSLException && cause.getMessage() != null) {
+                String msg = cause.getMessage().toLowerCase(java.util.Locale.ROOT);
+                interrupted |= msg.contains("connection closed") || msg.contains("connection reset")
+                            || msg.contains("closed by peer") || msg.contains("unexpected end")
+                            || msg.contains("broken pipe") || msg.contains("end of file");
+            }
+        }
+        if (certDate) return TlsFailure.CERT_DATE;
+        if (cert) return TlsFailure.CERT;
+        if (!ssl) return TlsFailure.NONE;
+        return interrupted ? TlsFailure.INTERRUPTED : TlsFailure.OTHER;
+    }
+
     static String syncDiagnostic(Exception e) {
         if (e instanceof LabTrendException) return e.getMessage();
         if (e instanceof ApiStatusException) {
@@ -156,7 +190,13 @@ final class GitHubApi {
         }
         if (e instanceof java.net.SocketTimeoutException) return "NET_TIMEOUT · 网络请求超时";
         if (e instanceof java.net.UnknownHostException) return "NET_DNS · 域名解析失败";
-        if (e instanceof javax.net.ssl.SSLException) return "NET_TLS · HTTPS 连接失败";
+        switch (tlsFailure(e)) {
+            case CERT_DATE: return "NET_TLS_CERT_DATE · 证书日期异常，请检查手机是否自动设置时间";
+            case CERT: return "NET_TLS_CERT · 证书验证未通过，请检查 VPN、代理或网络";
+            case INTERRUPTED: return "NET_TLS_INTERRUPTED · 安全连接中途断开";
+            case OTHER: return "NET_TLS · 安全连接未建立";
+            default: break;
+        }
         if (e instanceof java.io.IOException) return "IO_ERROR · 网络或文件读写失败";
         if (e instanceof SecurityException) return "SECURITY · 仓库身份或安全校验失败";
         if (e instanceof org.json.JSONException) return "JSON_INVALID · JSON 格式或字段不合法";
@@ -806,11 +846,25 @@ final class GitHubApi {
 
     private String rawRequest(String method, String address, String token, String json,
                               boolean allowMissing) throws Exception {
+        try {
+            return rawAttempt(method,address,token,json,allowMissing,false);
+        } catch (Exception e) {
+            // A dropped HTTPS GET can be replayed once on a new connection.
+            // Never retry a certificate failure or a request which can write.
+            if (!"GET".equals(method) || json != null || Thread.currentThread().isInterrupted()
+                    || tlsFailure(e) != TlsFailure.INTERRUPTED) throw e;
+            return rawAttempt(method,address,token,null,allowMissing,true);
+        }
+    }
+
+    private String rawAttempt(String method, String address, String token, String json,
+                              boolean allowMissing, boolean fresh) throws Exception {
         if(testTransport!=null)return testTransport.request(method,address,token,json,allowMissing);
         HttpsURLConnection connection = (HttpsURLConnection) new URL(address).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
+            if (fresh) connection.setRequestProperty("Connection", "close");
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(20000);
             connection.setRequestProperty("Authorization", "Bearer " + token);
