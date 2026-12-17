@@ -506,6 +506,32 @@ function trendLegendColumns(series){
   .sort((a,b)=>latest(b).localeCompare(latest(a))||
    a.name.localeCompare(b.name,"zh-CN")||a.key.localeCompare(b.key)));
 }
+// The shared graph uses calendar time; individual plots space workouts equally.
+// Always use the host graph's coordinates. Never add a day or change its range.
+function drawGymChanges(svg,el,{first,last,x,top,bottom,left,right,scale=1}){
+ const dates=state.gymChanges.filter(day=>first<day&&day<=last);
+ if(!dates.length)return;
+ const color="#ffda91",half=54*scale;
+ const info=dates.join("、")+" 换健身房，前后器械不同";
+ svg.setAttribute("aria-label",svg.getAttribute("aria-label")+"；"+info);
+ let labelEnd=left;
+ for(const day of dates){
+  const px=x(day);
+  const line=el("line",{class:"gym-change-line","data-date":day,
+   x1:px,x2:px,y1:top,y2:bottom,stroke:color,"stroke-width":1.5*scale,
+   "stroke-dasharray":4*scale+" "+4*scale,"pointer-events":"none"});
+  svg.append(line);
+  // Use the empty band above the grid; avoid clipping or overlapping nearby labels.
+  const center=Math.max(left+half,Math.min(px,right-half));
+  if(center-half<labelEnd)continue;
+  const label=el("text",{class:"gym-change-label",x:center,y:top-6*scale,
+   "text-anchor":"middle",fill:color,"font-size":14*scale,"font-weight":"600"});
+  label.textContent=day.slice(5)+" 换健身房";
+  const title=el("title");title.textContent=info;label.append(title);
+  svg.append(label);
+  labelEnd=center+half;
+ }
+}
 function renderRegionDashboard(){
  const dashboard=$("trainingOverview"),root=$("regionTrendGrid");
  const legendHost=$("trendLegendArea");
@@ -675,6 +701,8 @@ function renderRegionDashboard(){
    fill:"#aecabb","font-size":17});
   label.textContent=recorded.last.slice(5);svg.append(label);
  }
+ drawGymChanges(svg,el,{...recorded,x,top:plotTop,bottom:plotBottom,
+  left:100,right:792,scale:2});
  const details=document.createElement("div");details.className="combined-trend-selection";
  details.setAttribute("role","status");
  const curves=curveValues.map(v=>({
@@ -1372,6 +1400,13 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   svg.append(el("line",{x1:31,y1:y,x2:378,y2:y,stroke:"#365249","stroke-width":.8}));
  }
  const labels=[days[0],days[days.length-1]];
+ drawGymChanges(svg,el,{first:labels[0],last:labels[1],top:28,bottom:199,
+  left:8,right:392,x:day=>{
+   const i=days.findIndex(d=>d>=day);
+   const before=days[i-1],after=days[i];
+   const ratio=(trendMillis(day)-trendMillis(before))/(trendMillis(after)-trendMillis(before));
+   return xVal(before)+ratio*(xVal(after)-xVal(before));
+  }});
  for(let i=0;i<labels.length;i++){
   const t=el("text",{x:i?375:32,y:217,"text-anchor":i?"end":"start",
     fill:"#9eafa7","font-size":10});
@@ -1825,10 +1860,8 @@ window.bodyTraceReceive=function(evt){
   if(typeof originalReceive==="function") originalReceive(evt);
   if(evt.type==="lab_trends")setLabTrends(evt.rows);
   if(evt.type==="measurement_local_saved"){
-    const parsed=evt.view_model?.view_schema_version===1?fromViewModel(evt.view_model):null;
-    if(parsed){
-      state.rows=parsed.rows;state.measurements=parsed.measurements;
-      state.nutrition=parsed.nutrition;
+    if(evt.view_model?.view_schema_version===1||Array.isArray(evt.days)){
+      applyDataSnapshot(evt);
       indexData();renderBody();
     }
     state.pending=evt.count||state.pending;renderStatus();
@@ -1842,9 +1875,8 @@ window.bodyTraceReceive=function(evt){
     toast("身体测量已同步 GitHub");
   }
   if(evt.type==="nutrition_local_saved"){
-    const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) : null;
-    if(parsed){
-      state.rows=parsed.rows;state.measurements=parsed.measurements;state.nutrition=parsed.nutrition;
+    if(evt.view_model?.view_schema_version===1||Array.isArray(evt.days)){
+      applyDataSnapshot(evt);
       indexData();renderBody();
     }
     state.pending=evt.count||state.pending;renderStatus();

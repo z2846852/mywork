@@ -60,6 +60,7 @@ final class ViewProjector {
         TreeMap<String, JSONObject> nutritionTotals = new TreeMap<>();
         TreeMap<String, Integer> regionCounts = new TreeMap<>();
         JSONArray strengthPoints = new JSONArray();
+        java.util.TreeSet<String> gymChanges = new java.util.TreeSet<>();
         final String[] areas = {"胸","肩","背","腿","其他"};
         for (String area : areas) regionCounts.put(area, 0);
         String[] metrics = { "weight_kg", "height_cm", "waist_cm", "chest_cm",
@@ -71,6 +72,13 @@ final class ViewProjector {
             JSONObject day = days.getJSONObject(d);
             String date = day.optString("date");
             if (!date.matches("\\d{4}-\\d{2}-\\d{2}")) continue;
+            if (Boolean.TRUE.equals(day.opt("gym_change"))) {
+                try {
+                    if (java.time.LocalDate.parse(date).toString().equals(date)) gymChanges.add(date);
+                } catch (java.time.format.DateTimeParseException ignored) {
+                    // Invalid optional metadata must not discard other records.
+                }
+            }
             JSONArray training = WorkoutEdits.apply(day.optJSONArray("workouts"),
                     day.optJSONArray("workout_edits"));
             if (training != null) {
@@ -223,6 +231,7 @@ final class ViewProjector {
                 .put("view_schema_version", VIEW_SCHEMA_VERSION)
                 .put("source_schema_version", 2)
                 .put("workouts", workouts)
+                .put("gym_changes", new JSONArray(gymChanges))
                 .put("measurements", measurements)
                 .put("nutrition", nutrition)
                 .put("heatmap", heatmap)

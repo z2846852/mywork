@@ -71,6 +71,60 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("gym-change-trends",async()=>{
+   await page.locator('.tabs button[data-page="home"]').click();
+   const [a,b,change,c]=await page.evaluate(()=>[-27,-24,-18,0].map(n=>plus(today,n)));
+   const row=(exercise_id,session_date)=>({exercise_id,session_date,reps:6,load_kg:12,
+    exercise_region:exercise_id==="chest_press"?"胸":"腿"});
+   const workouts=[row("leg_press",a),row("leg_press",b),row("leg_press",c),
+    row("chest_press",change),row("chest_press",c),row("leg_extension",a),row("leg_extension",b),row("abductor",c)];
+   const load=snapshot=>page.evaluate(s=>window.bodyTraceReceive({type:"data",cached:true,...s}),snapshot);
+   const view_model={view_schema_version:1,workouts,gym_changes:[change,change,a,"2031-02-31",null]};
+   await load({view_model});
+   const shared=page.locator("#regionTrendGrid svg"),card=page.locator('[data-exercise-id="leg_press"].strength-exercise-card');
+   const checkLine=async(plot,x)=>{
+    const line=plot.locator(".gym-change-line");
+    assert.equal(await line.count(),1);
+    assert.equal(await line.getAttribute("data-date"),change);
+    assert.ok(await line.getAttribute("stroke-dasharray"));
+    assert.equal(await line.getAttribute("x1"),await line.getAttribute("x2"));
+    assert.ok(Math.abs(Number(await line.getAttribute("x1"))-x)<.01);
+    assert.ok(await plot.locator(".gym-change-label").isVisible());
+    assert.ok((await plot.locator(".gym-change-label").textContent()).includes(change.slice(5)+" 换健身房"));
+   };
+   await checkLine(page.locator("#homeTrendSlot"),73+702/3);
+   const mounted=await shared.elementHandle();
+   await page.locator('.tabs button[data-page="analytics"]').click();
+   await checkLine(page.locator("#analyticsTrendSlot"),73+702/3);
+   assert.ok(await shared.evaluate((svg,prior)=>svg===prior,mounted));
+   await checkLine(card,32+169+169/4); // interpolate within the second equal-width interval
+   assert.equal(await page.locator("#strengthList .gym-change-line").count(),1);
+   for(const [id,count] of [["abductor",1],["chest_press",2],["leg_extension",2]]){
+    const item=page.locator('.strength-exercise-card[data-exercise-id="'+id+'"]');
+    assert.equal(await item.locator(".strength-visible-point").count(),count);
+    assert.equal(await item.locator(".gym-change-line").count(),0);
+   }
+   assert.equal(await card.locator(".strength-visible-point").count(),3);
+   await card.locator(".strength-point-hit").last().click();
+   assert.ok((await card.locator(".strength-point-detail").textContent()).includes("12 kg"));
+   await page.locator("#trendAdvancedSettings summary").click();
+   await page.locator("#trendStartDate").fill(change);
+   assert.equal(await shared.locator(".gym-change-line").count(),0);
+   await page.locator('.trend-period[data-period="30"]').click();
+   await checkLine(shared,73+702/3);
+   await load({view_model:{...view_model,gym_changes:[change,c]}});
+   assert.equal(await shared.locator(".gym-change-line").count(),2);
+   const days=[{schema_version:2,date:a,workouts:[workouts[0]]},
+     {schema_version:2,date:b,gym_change:"true"},{schema_version:2,date:change,gym_change:true},
+     {schema_version:2,date:c,workouts:[workouts[2]]}];
+   await load({days});
+   await checkLine(card,32+338/3);
+   await load({days,view_model:{view_schema_version:1,workouts}});
+   await checkLine(shared,73+702/3);
+   await load({days,view_model:{...view_model,gym_changes:[]}});
+   assert.equal(await page.locator(".gym-change-line").count(),0);
+   await load({days:[]});
+  });
   await run("body-lab-trends",async()=>{
    await page.locator('.tabs button[data-page="body"]').click();
    const panel=page.locator("#labPanel"),plot=page.locator("#labPlot");

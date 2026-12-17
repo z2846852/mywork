@@ -1514,7 +1514,7 @@ body.overview-muscle-open{overflow:hidden}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const state={rows:[],measurements:[],nutrition:[],filter:"",regionFilter:"",selected:"",connected:false,hasCache:false,pending:0,pendingKnown:false,sleepPending:null,sleepSynced:null,pendingEvents:[],rawNotes:[],calendarBrowsing:false};
+const state={rows:[],measurements:[],nutrition:[],gymChanges:[],filter:"",regionFilter:"",selected:"",connected:false,hasCache:false,pending:0,pendingKnown:false,sleepPending:null,sleepSynced:null,pendingEvents:[],rawNotes:[],calendarBrowsing:false};
 function isFailedAttempt(row){return row.attempt_status==="failed"||String(row.reps).trim()==="0"}
 const regionThemeColors=Object.freeze({胸:"#F28B82",肩:"#F2C66D",背:"#67B7F7",腿:"#B9A9DD"});
 const majorRegions=Object.keys(regionThemeColors);
@@ -1614,6 +1614,17 @@ function fromViewModel(model){
  const measurements=Array.isArray(model.measurements)?model.measurements.map(item=>({...item})):[];
  const nutrition=Array.isArray(model.nutrition)?model.nutrition.map(item=>({...item})):[];
  return {rows,measurements,nutrition};
+}
+// Markers belong to the snapshot, not to an exercise or a synthetic workout.
+// Older projectors may omit gym_changes even when the raw day is present.
+function applyDataSnapshot(evt){
+ const model=evt.view_model?.view_schema_version===1?evt.view_model:null;
+ const days=Array.isArray(evt.days)?evt.days:[];
+ const markers=Array.isArray(model?.gym_changes)?model.gym_changes:
+  days.filter(d=>d?.schema_version===2&&d.gym_change===true).map(d=>d.date);
+ const gymChanges=[...new Set(markers.filter(d=>typeof d==="string"&&
+  /^\d{4}-\d{2}-\d{2}$/.test(d)&&iso(parse(d))===d))].sort();
+ Object.assign(state,model?fromViewModel(model):normaliseDays(days),{gymChanges});
 }
 function addPreview(event){
  if(!event||event.type==="raw_note"||!event.exercise_id||!event.id||state.rows.some(row=>row.id===event.id))return;
@@ -2854,9 +2865,7 @@ window.bodyTraceReceive=function(evt){
   renderRawHistory();toast("Raw 原文已上传私有 GitHub 收件箱");break;
  case "workout_edit_local_saved":{
   state.pendingKnown=true;state.pending=evt.count||0;
-  const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) :
-    normaliseDays(evt.days||[]);
-  state.rows=parsed.rows;state.measurements=parsed.measurements;state.nutrition=parsed.nutrition;
+  applyDataSnapshot(evt);
   state.hasCache=true;indexData();renderBody();renderStatus();
   if(window.BodyTraceRenderFeatures)window.BodyTraceRenderFeatures();
   workoutEditClose();
@@ -2867,8 +2876,7 @@ window.bodyTraceReceive=function(evt){
   state.pendingKnown=true;state.pending=evt.count||0;
   const added=Array.isArray(evt.events)&&evt.events.length?evt.events:[evt.event];
   state.pendingEvents.push(...added);
-  const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) : normaliseDays(evt.days||[]);
-  state.rows=parsed.rows;state.measurements=parsed.measurements;state.nutrition=parsed.nutrition;
+  applyDataSnapshot(evt);
   state.hasCache=true;state.calendarBrowsing=false;indexData();state.selected=evt.event.date;renderHeat();renderDay();renderBody();
   renderStatus();
   // The feature module navigates to the newly recorded exercise's own chart
@@ -2886,9 +2894,8 @@ window.bodyTraceReceive=function(evt){
   state.pendingEvents=state.pendingEvents.filter(e=>e.id!==evt.event?.id);
   break;
  case "data":{
-  const parsed=evt.view_model?.view_schema_version===1 ? fromViewModel(evt.view_model) : normaliseDays(evt.days||[]);
-  state.rows=parsed.rows;state.measurements=parsed.measurements;
-  state.nutrition=parsed.nutrition;state.hasCache=!!evt.cached;
+  applyDataSnapshot(evt);
+  state.hasCache=!!evt.cached;
   for(const e of state.pendingEvents){
    if(!state.rows.some(r=>r.id===e.id))state.rows.push(oneRow(e,e.date));
   }

@@ -274,7 +274,40 @@ public final class GitHubApiSyncTest {
         try{writer.createEvents("fixture",events(C));throw new AssertionError("write failure must surface");}
         catch(javax.net.ssl.SSLException e){check(attempts[0]==1,"ambiguous PUT is never retried by transport");}
     }
+    private static void gymBoundaryTest() throws Exception {
+        String boundary="2001-05-06";
+        JSONObject record=new JSONObject().put("schema_version",2).put("date",boundary)
+                .put("gym_change",true).put("workouts",new JSONArray())
+                .put("measurements",new JSONArray()).put("nutrition",new JSONArray());
+        GitHubApi api=new GitHubApi((method,address,token,json,missing)->{
+            check("GET".equals(method) && json==null,"read only");
+            if(address.equals(Remote.NEW)||address.equals(Remote.OLD)){
+                Remote repo=new Remote();repo.renamed=true;
+                return repo.request(method,address,token,json,missing);
+            }
+            if(address.endsWith("/contents/data/daily?ref=main"))
+                return new JSONArray().put(new JSONObject().put("name",boundary+".json")
+                        .put("type","file")).toString();
+            check(address.endsWith("/contents/data/daily/"+boundary+".json?ref=main"),"loads the marker-only day");
+            return new JSONObject().put("encoding","base64").put("content",Base64.getEncoder()
+                    .encodeToString(record.toString().getBytes(StandardCharsets.UTF_8))).toString();
+        });
+        JSONArray daily=api.readDaily("fixture");
+        check(daily.length()==1&&Boolean.TRUE.equals(daily.getJSONObject(0).opt("gym_change")),"marker survives repository read");
+        JSONObject v=ViewProjector.project(daily
+                .put(new JSONObject().put("date","2000-12-04").put("gym_change",true))
+                .put(new JSONObject().put("date","2001-02-30").put("gym_change",true))
+                .put(new JSONObject().put("date","2001-06-06").put("gym_change","true"))
+                .put(new JSONObject().put("date",boundary).put("gym_change",true)));
+        check(v.getJSONArray("gym_changes").toString().equals("[\"2000-12-04\",\"2001-05-06\"]"),
+                "valid boolean dates sorted and deduplicated");
+        check(v.getJSONArray("workouts").length()==0&&v.getJSONArray("strength_points").length()==0
+                &&v.getJSONArray("heatmap").length()==0&&v.getJSONArray("measurements").length()==0,
+                "a marker-only date does not manufacture a training or body record");
+        check(ViewProjector.project(new JSONArray()).getJSONArray("gym_changes").length()==0,"legacy days need no marker");
+    }
     public static void main(String[] args)throws Exception{
+        gymBoundaryTest();
         tlsTest();
         labTrendReadTest();
         legacyMealsTest();
