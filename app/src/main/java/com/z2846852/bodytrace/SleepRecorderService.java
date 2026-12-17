@@ -558,6 +558,55 @@ public final class SleepRecorderService extends Service {
         WorkFeatureUsage.recordingStarted(this);
     }
 
+    private SleepRecordingDfx.Heartbeat heartbeat;
+    private long captureEndElapsed,segmentGapMs;
+
+    private AudioRecord openMic(int minimum){
+        AudioRecord next=new AudioRecord(MediaRecorder.AudioSource.MIC,SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(32768,minimum*2));
+        try{
+            if(next.getState()!=AudioRecord.STATE_INITIALIZED)
+                throw new IllegalStateException("麦克风初始化失败");
+            synchronized(stopGuard){
+                if(!running){next.release();return null;}
+                next.startRecording();
+                if(next.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
+                    throw new IllegalStateException("麦克风无法开始录制");
+                microphone=next;
+            }
+            return next;
+        }catch(RuntimeException e){next.release();throw e;}
+    }
+
+    private void noteFault(long now){
+        if(heartbeat.firstFault>=0)return;
+        heartbeat.firstFault=Math.max(0,now-startElapsed);
+        try{
+            heartbeat.saver=((PowerManager)getSystemService(POWER_SERVICE)).isPowerSaveMode();
+            heartbeat.powerKnown=true;
+            heartbeat.battery=((android.os.BatteryManager)getSystemService(BATTERY_SERVICE))
+                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        }catch(RuntimeException ignored){}
+    }
+
+    // Reuse the existing media-to-wall mapping. Never insert invented PCM.
+    private void noteGap(long now,long mediaMs){
+        long gap=now-startElapsed-mediaMs-segmentGapMs;
+        if(gap<5000||id==null)return;
+        noteFault(now);
+        try{
+            JSONArray items=recordingBreaks==null?new JSONArray():new JSONArray(recordingBreaks.toString());
+            items.put(new JSONObject().put("offset_ms",prefixMs+mediaMs).put("gap_ms",gap)
+                .put("resume_ms",System.currentTimeMillis()).put("source","pcm_heartbeat"));
+            recordingBreaks=items;
+            segmentGapMs+=gap;
+            synchronized(SleepSessions.class){
+                JSONObject meta=SleepSessions.loadMetadata(this,id);
+                SleepSessions.write(this,meta.put(RecordingBreaks.KEY,items));
+            }
+        }catch(Exception e){android.util.Log.w("SleepRecorder","Gap checkpoint unavailable",e);}
+    }
+
     private void capture() {
         AudioRecord record=null;
         AacWriter writer=null;
@@ -572,15 +621,9 @@ public final class SleepRecorderService extends Service {
             int minimum=AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(minimum<=0)throw new IllegalStateException("设备不支持16kHz麦克风");
-            record=new AudioRecord(MediaRecorder.AudioSource.MIC,SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
-                Math.max(32768,minimum*2));
-            if(record.getState()!=AudioRecord.STATE_INITIALIZED)
-                throw new IllegalStateException("麦克风初始化失败");
-            microphone=record;
-            record.startRecording();
-            if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
-                throw new IllegalStateException("麦克风无法开始录制");
+            record=openMic(minimum);
+            heartbeat=new SleepRecordingDfx.Heartbeat(SystemClock.elapsedRealtime());
+            segmentGapMs=0;
             inferenceThread=new Thread(this::inferLoop,"sleep-yamnet-live");
             inferenceThread.start();
             short[] pcm=new short[1600];
@@ -597,18 +640,46 @@ public final class SleepRecorderService extends Service {
             // window across an outage or shift subsequent timestamps.
             int alignmentSamples=(int)((1000-prefixMs%1000)%1000)*SAMPLE_RATE/1000;
             SleepAudioAnalyzer.EnvelopeAccumulator recordEnvelope=null;
+            boolean reopenSilent=false;
             while(running&&SystemClock.elapsedRealtime()-startElapsed+prefixMs<MAX_DURATION_MS){
                 stage="mic_read";
-                int count=record.read(pcm,0,pcm.length,AudioRecord.READ_BLOCKING);
-                if(count<0){
+                int count=reopenSilent||record==null?-1:record.read(pcm,0,pcm.length,AudioRecord.READ_NON_BLOCKING);
+                if(!running)break;
+                long now=SystemClock.elapsedRealtime();
+                if(heartbeat.stalled(now,count)){
+                    noteFault(now);
+                    if(!heartbeat.retry(now,reopenSilent))
+                        throw new IllegalStateException("麦克风连续三次重连后仍无数据");
+                    reopenSilent=false;
+                    if(record!=null){
+                        microphone=null;
+                        try{record.stop();}catch(RuntimeException ignored){}
+                        record.release();record=null;
+                    }
+                    SystemClock.sleep(250L*heartbeat.failures);
                     if(!running)break;
-                    throw new IllegalStateException("麦克风读取错误："+count);
+                    try{record=openMic(minimum);}
+                    catch(RuntimeException e){
+                        if(e instanceof SecurityException)throw e;
+                        continue;
+                    }
+                    heartbeat.last=SystemClock.elapsedRealtime();
+                    windowMuted=true;
+                    continue;
                 }
-                if(count==0||!running)continue;
+                if(count==0){SystemClock.sleep(50);continue;}
                 if(writer==null&&recordRequested){
                     stage="encoder_open";
                     writer=beginRecording();
+                    heartbeat=new SleepRecordingDfx.Heartbeat(startElapsed);
+                    now=startElapsed;
                     onRecordingOpened();
+                }
+                reopenSilent=heartbeat.accept(now,pcm,count,SAMPLE_RATE);
+                if(writer!=null){
+                    long previousGap=segmentGapMs;
+                    noteGap(now,writtenSamples*1000L/SAMPLE_RATE);
+                    if(previousGap!=segmentGapMs)windowMuted=true;
                 }
                 // Align both recorded envelope and inference blocks to the first
                 // sample written to M4A, even when upgrading mic-only mode.
@@ -649,6 +720,7 @@ public final class SleepRecorderService extends Service {
                     }
                 }
             }
+            captureEndElapsed=SystemClock.elapsedRealtime();
             synchronized(stopGuard){
                 captureEnding=true;
                 reason=SleepRecordingDfx.outcome(stopOrigin,serviceDestroyed,
@@ -661,11 +733,13 @@ public final class SleepRecorderService extends Service {
                 valid=true;
             }
         }catch(Exception e){
+            captureEndElapsed=SystemClock.elapsedRealtime();
             synchronized(stopGuard){captureEnding=true;}
             reason=SleepRecordingDfx.failure(stage);
             problem="录音中断："+e.getClass().getSimpleName()+" "+e.getMessage();
             sendError(problem);
         }finally{
+            if(writer!=null||valid)noteGap(captureEndElapsed,writtenSamples*1000L/SAMPLE_RATE);
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
             running=false;microphoneActive=false;feedbackEnabled=false;
             stopPhoneFlipMonitor();
@@ -966,7 +1040,17 @@ public final class SleepRecorderService extends Service {
             boolean finalized=valid&&bytes>1024;
             saved=SleepRecordingDfx.completed(reason,finalized,bytes);
             String origin; synchronized(stopGuard){origin=stopOrigin;}
-            session.put(SleepRecordingDfx.KEY,SleepRecordingDfx.end(origin,reason,pcmMs,finalized));
+            JSONObject end=SleepRecordingDfx.end(origin,reason,pcmMs,finalized);
+            if(heartbeat!=null){
+                end.put("segment_wall_ms",Math.max(0,captureEndElapsed-startElapsed))
+                    .put("mic_restarts",heartbeat.attempts).put("max_idle_ms",heartbeat.maxIdle)
+                    .put("longest_zero_ms",heartbeat.longestZero*1000L/SAMPLE_RATE);
+                if(heartbeat.firstFault>=0)end.put("first_fault_offset_ms",heartbeat.firstFault)
+                    .put("battery_at_fault",heartbeat.battery);
+                if(heartbeat.powerKnown)end.put("power_save_at_fault",heartbeat.saver);
+            }
+            session.put(SleepRecordingDfx.KEY,end);
+            if(recordingBreaks!=null)session.put(RecordingBreaks.KEY,recordingBreaks);
             if(saved||finalized)session.remove("duration_is_lower_bound");
             else session.put("duration_is_lower_bound",true);
             if(mediaMs>0)elapsed=mediaMs;

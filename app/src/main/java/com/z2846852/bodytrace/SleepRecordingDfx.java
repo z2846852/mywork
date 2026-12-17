@@ -11,6 +11,37 @@ final class SleepRecordingDfx {
     static final String NORMAL="user_stop", PROCESS_EXIT="process_exit", UNKNOWN="unknown";
     private SleepRecordingDfx(){}
 
+    // Monotonic clock for missing time, sample count for digital silence.
+    // Never use the displayed dB floor to decide whether the mic is alive.
+    static final class Heartbeat {
+        long last, retryAt, zeroSamples, maxIdle, longestZero, firstFault=-1;
+        int attempts, failures;
+        boolean saver,powerKnown;
+        int battery=-1;
+        Heartbeat(long now){last=now;}
+        boolean stalled(long now,int count){
+            maxIdle=Math.max(maxIdle,now-last);
+            return count<0 || (count==0 && now-last>=10_000);
+        }
+        boolean accept(long now,short[] pcm,int count,int rate){
+            last=now;
+            failures=0;
+            for(int i=0;i<count;i++){
+                if(pcm[i]!=0)zeroSamples=0;
+                else zeroSamples++;
+                longestZero=Math.max(longestZero,zeroSamples);
+            }
+            return zeroSamples>=30L*rate && now>=retryAt;
+        }
+        boolean retry(long now,boolean silent){
+            if(!silent && failures>=3)return false;
+            if(!silent)failures++;
+            attempts++;
+            retryAt=now+300_000;
+            return true;
+        }
+    }
+
     static boolean manual(String source){return APP.equals(source)||NOTIFICATION.equals(source);}
     static String outcome(String source,boolean destroyed,boolean limit){
         return manual(source)?NORMAL:destroyed?"service_destroyed":limit?"duration_limit":UNKNOWN;
@@ -48,6 +79,12 @@ final class SleepRecordingDfx {
         if(raw==null||raw.optInt("v")!=1)return null;
         JSONObject out=end(raw.optString("stop_origin"),raw.optString("reason"),
             raw.optLong("pcm_ms"),raw.optBoolean("audio_finalized"));
+        for(String key:new String[]{"segment_wall_ms","max_idle_ms","longest_zero_ms","first_fault_offset_ms"})
+            if(raw.has(key))out.put(key,boundedMs(raw.optLong(key)));
+        if(raw.has("mic_restarts"))out.put("mic_restarts",Math.min(9999,Math.max(0,raw.optInt("mic_restarts"))));
+        if(raw.has("power_save_at_fault"))out.put("power_save_at_fault",raw.optBoolean("power_save_at_fault"));
+        int battery=raw.optInt("battery_at_fault",-1);
+        if(battery>=0&&battery<=100)out.put("battery_at_fault",battery);
         if(raw.optBoolean("saved_after_interruption"))out.put("saved_after_interruption",true);
         org.json.JSONArray breaks=data.optJSONArray("recording_breaks_v1");
         if(breaks!=null&&breaks.length()>0){
