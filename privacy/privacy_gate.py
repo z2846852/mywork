@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline, incremental privacy guard. Never prints matching values."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -18,31 +19,80 @@ IDENTITY = re.compile(rb'(?i)["\x27]?(?:id_card|identity_number|national_id|pass
 HEALTH = re.compile(rb'(?i)["\x27](weight_kg|height_cm|body_fat_pct|muscle_mass_kg|waist_cm|chest_cm|hip_cm|bmr_kcal|ldl(?:_c)?|hdl(?:_c)?|hba1c|triglycerides?|glucose|insulin|systolic|diastolic|load_kg|reps)["\x27]\s*:\s*-?\d+(?:\.\d+)?')
 DATE = re.compile(rb'\b20\d{2}-\d{2}-\d{2}\b')
 MAX_BYTES = 8 * 1024 * 1024
+LEGACY_SIGNING = "signing/bodytrace-release.p12.b64"
+WAIVABLE = {"HEALTH_OR_TRAINING_VALUES", "UNAPPROVED_MEDIA_OR_DATA", "UNAPPROVED_BINARY", "LEGACY_SIGNING_MATERIAL"}
+LFS = b"version https://git-lfs.github.com/spec/v1\n"
+EXTRA_PRIVATE_DIRS = {"private-data", "exports", "backups", "recordings", "local-cache", "health-data", "my-health-data"}
 
 def git(*args):
     return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
 
+def validate_policy(policy):
+    if not isinstance(policy, dict) or policy.get("version") != 2:
+        raise ValueError("Expected policy version 2")
+    entries = policy.get("allow_blobs")
+    if not isinstance(entries, dict):
+        raise ValueError("Invalid allow_blobs")
+    for path, entry in entries.items():
+        if not isinstance(path, str) or not isinstance(entry, dict):
+            raise ValueError("Invalid allowlist entry")
+        oid, rules = entry.get("blob_id"), entry.get("rule_ids")
+        if not isinstance(oid, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+            raise ValueError("Invalid allowlist blob")
+        if not isinstance(rules, list) or not rules or any(not isinstance(x, str) or x not in WAIVABLE for x in rules):
+            raise ValueError("Invalid or nonwaivable rule")
+        if "HEALTH_OR_TRAINING_VALUES" in rules and not path.startswith("data/demo/"):
+            raise ValueError("Health fixture exceptions restricted to reviewed Demo paths")
+        if "LEGACY_SIGNING_MATERIAL" in rules and path != LEGACY_SIGNING:
+            raise ValueError("Invalid legacy signing exception")
+        if not isinstance(entry.get("reason"), str) or not entry["reason"].strip():
+            raise ValueError("Missing review reason")
+
+
+def waived(path, oid, rule, policy):
+    entry = policy.get("allow_blobs", {}).get(path, {})
+    return rule in WAIVABLE and entry.get("blob_id") == oid and rule in entry.get("rule_ids", [])
+
+
+def private_path(path):
+    path = path.replace("\\", "/")
+    name = PurePosixPath(path).name.lower()
+    return bool(PRIVATE_PATH.search(path) or PRIVATE_FILE.search(path)
+                or EXTRA_PRIVATE_DIRS.intersection(part.lower() for part in PurePosixPath(path).parts[:-1])
+                or name == ".env" or (name.startswith(".env.") and name != ".env.example"))
+
+
 def inspect(path, oid, data, policy):
     path = path.replace("\\", "/")
-    if policy.get("allow_blobs", {}).get(path) == oid:
-        return None
     suffix = PurePosixPath(path).suffix.lower()
-    if PRIVATE_PATH.search(path) or PRIVATE_FILE.search(path):
+    if private_path(path):
         return "PRIVATE_DATA_PATH"
-    if suffix in BINARY:
-        return "UNAPPROVED_MEDIA_OR_DATA"
     if len(data) > MAX_BYTES:
         return "UNREVIEWED_LARGE_FILE"
-    if b"\x00" in data:
-        return "UNAPPROVED_BINARY"
+    if data.startswith(LFS) or data.startswith(LFS.replace(b"\n", b"\r\n")):
+        return "UNREVIEWED_LFS_POINTER"
+    # Hard rules run even on an exact approved Demo/legacy blob.
     if SECRET.search(data):
         return "CREDENTIAL_PATTERN"
     if IDENTITY.search(data):
         return "PERSONAL_IDENTITY_FIELD"
+    rules = []
+    if path == LEGACY_SIGNING:
+        rules.append("LEGACY_SIGNING_MATERIAL")
+    if suffix in BINARY:
+        rules.append("UNAPPROVED_MEDIA_OR_DATA")
+    if b"\x00" in data:
+        rules.append("UNAPPROVED_BINARY")
+    else:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            rules.append("UNAPPROVED_BINARY")
     matches = {m.group(1).lower() for m in HEALTH.finditer(data)}
     if matches and (suffix in {".json", ".jsonl", ".csv", ".tsv", ".yaml", ".yml"} or len(matches) >= 2 or DATE.search(data)):
-        return "HEALTH_OR_TRAINING_VALUES"
-    return None
+        rules.append("HEALTH_OR_TRAINING_VALUES")
+    return next((rule for rule in rules if not waived(path, oid, rule, policy)), None)
+
 
 def paths(raw):
     return [os.fsdecode(x) for x in raw.split(b"\0") if x]
@@ -78,6 +128,7 @@ def range_entries(base, head):
         base = git("rev-parse", "--verify", base + "^{commit}").decode().strip()
         args += ["^" + base]
     for commit in git("rev-list", *args).decode().splitlines():
+        yield "@commit-message/" + commit, commit, "message"
         names = paths(git("diff-tree", "--root", "-m", "--no-commit-id", "-r", "--name-only", "--diff-filter=ACMRT", "-z", commit))
         yield from tree_entries(commit, dict.fromkeys(names))
 
@@ -91,6 +142,7 @@ def push_entries(remote, stream):
             local = git("rev-parse", "--verify", local + "^{commit}").decode().strip()
             known = git("for-each-ref", "--format=%(objectname)", "refs/remotes/" + remote + "/").decode().splitlines()
             for commit in git("rev-list", local, "--not", *known).decode().splitlines():
+                yield "@commit-message/" + commit, commit, "message"
                 names = paths(git("diff-tree", "--root", "-m", "--no-commit-id", "-r", "--name-only", "--diff-filter=ACMRT", "-z", commit))
                 yield from tree_entries(commit, dict.fromkeys(names))
         else:
@@ -104,18 +156,20 @@ def scan(entries, policy):
         if key in seen:
             continue
         seen.add(key)
-        if policy.get("allow_blobs", {}).get(path) == oid:
-            continue
-        if mode in {"120000", "160000"}:
+        if mode == "message":
+            rule = inspect(path, oid, git("show", "-s", "--format=%B", oid), {})
+        elif mode in {"120000", "160000"}:
             rule = "UNREVIEWED_LINK_OR_SUBMODULE"
+        elif private_path(path):
+            rule = "PRIVATE_DATA_PATH"
         elif int(git("cat-file", "-s", oid)) > MAX_BYTES:
             rule = "UNREVIEWED_LARGE_FILE"
         else:
             rule = inspect(path, oid, git("cat-file", "blob", oid), policy)
         if rule:
             failures += 1
-            # JSON quoting prevents terminal control characters and workflow command injection.
-            print("PRIVACY_GATE_FAILED " + rule + " path=" + json.dumps(path, ensure_ascii=True), file=sys.stderr)
+            path_id = hashlib.sha256(os.fsencode(path)).hexdigest()[:16]
+            print("PRIVACY_GATE_FAILED " + rule + " path_id=" + path_id, file=sys.stderr)
     return 1 if failures else 0
 
 def self_test():
@@ -130,8 +184,27 @@ def self_test():
     check("data/daily/record.json", b"{}", "PRIVATE_DATA_PATH")
     check("app/photo.jpg", b"not a real image", "UNAPPROVED_MEDIA_OR_DATA")
     check("src/config.py", b"ghp_" + b"A" * 36, "CREDENTIAL_PATTERN")
-    check("data/demo/old.json", b'{"weight_' + b'kg": 42}', None, {"allow_blobs": {"data/demo/old.json": "a"*40}})
-    check("data/demo/old.json", b'{"weight_' + b'kg": 42}', "HEALTH_OR_TRAINING_VALUES", {"allow_blobs": {"data/demo/old.json": "b"*40}})
+    demo = {"version": 2, "allow_blobs": {"data/demo/old.json": {
+        "blob_id": "a"*40, "rule_ids": ["HEALTH_OR_TRAINING_VALUES"], "reason": "synthetic test"}}}
+    validate_policy(demo)
+    check("data/demo/old.json", b'{"weight_' + b'kg": 42}', None, demo)
+    check("data/demo/renamed.json", b'{"weight_' + b'kg": 42}', "HEALTH_OR_TRAINING_VALUES", demo)
+    check("data/demo/old.json", b'{"weight_' + b'kg": 42}' + b"ghp_" + b"A"*36, "CREDENTIAL_PATTERN", demo)
+    check("data/demo/old.json", b'{"patient_' + b'name": "Synthetic Person"}', "PERSONAL_IDENTITY_FIELD", demo)
+    changed = {"allow_blobs": {"data/demo/old.json": {"blob_id": "b"*40, "rule_ids": ["HEALTH_OR_TRAINING_VALUES"]}}}
+    check("data/demo/old.json", b'{"weight_' + b'kg": 42}', "HEALTH_OR_TRAINING_VALUES", changed)
+    check("exports/example.txt", b"synthetic", "PRIVATE_DATA_PATH")
+    check(".env.local", b"synthetic", "PRIVATE_DATA_PATH")
+    check(".env.example", b"EXAMPLE=placeholder", None)
+    check("src/model.dat", LFS, "UNREVIEWED_LFS_POINTER")
+    check("src/model.dat", bytes([255, 254]), "UNAPPROVED_BINARY")
+    check(LEGACY_SIGNING, b"synthetic", "LEGACY_SIGNING_MATERIAL")
+    try:
+        validate_policy({"version": 2, "allow_blobs": {"x": {"blob_id": "a"*40, "rule_ids": ["CREDENTIAL_PATTERN"], "reason": "test"}}})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Hard-rule exemption accepted")
     old = os.getcwd()
     with tempfile.TemporaryDirectory() as d:
         try:
@@ -151,6 +224,9 @@ def self_test():
             git("commit", "-qm", "test removal")
             assert scan(range_entries(base, "HEAD"), {}) == 1
             git("reset", "--hard", base)
+            git("commit", "--allow-empty", "-qm", "test " + "ghp_" + "A"*36)
+            assert scan(range_entries(base, "HEAD"), {}) == 1
+            git("reset", "--hard", base)
             Path("safe.py").write_text("pass\n# changed\n")
             git("add", ".")
             start = time.perf_counter()
@@ -167,6 +243,7 @@ def main():
     group.add_argument("--range", nargs=2, metavar=("BASE", "HEAD"))
     group.add_argument("--pre-push", metavar="REMOTE")
     group.add_argument("--snapshot", metavar="COMMIT")
+    group.add_argument("--commit-message", type=Path, metavar="FILE")
     group.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -174,7 +251,16 @@ def main():
         return 0
     try:
         policy = json.loads(args.policy.read_text(encoding="utf-8"))
+        validate_policy(policy)
+        if args.commit_message is not None:
+            rule = inspect("@commit-message", "", args.commit_message.read_bytes(), {})
+            if rule:
+                print("PRIVACY_GATE_FAILED " + rule + " commit-message", file=sys.stderr)
+                return 1
+            return 0
         os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
+        if not args.staged and git("rev-parse", "--is-shallow-repository").strip() == b"true":
+            raise ValueError("Incomplete shallow history")
         if args.staged:
             entries = staged_entries()
         elif args.range:
@@ -184,7 +270,7 @@ def main():
         else:
             entries = tree_entries(args.snapshot, paths(git("ls-tree", "-r", "--name-only", "-z", args.snapshot)))
         return scan(entries, policy)
-    except (OSError, ValueError, subprocess.CalledProcessError, TypeError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError, TypeError, AttributeError, KeyError) as exc:
         print("PRIVACY_GATE_ERROR: scan unavailable (" + type(exc).__name__ + "); refusing to continue", file=sys.stderr)
         return 2
 

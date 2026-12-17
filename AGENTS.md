@@ -25,3 +25,5 @@ Read README's My Kit section and [MyKit instructions](https://github.com/z284685
 ## Public repository privacy gate (2026-12-16)
 - My Work is public app code only; MyHealthData is the private source of truth. Never copy real health or identity data, credentials, private photos or recordings into public files, tests, commit messages, issues, logs or releases.
 - Use privacy/privacy_gate.py before every commit and push; install the versioned .githooks (merge existing hooks if any). API writers must preflight candidate content before remote writes. Nonzero blocks; no bypass. Existing approved Demo and legacy signing exceptions are exact path+blob ID only. No new exception without explicit owner approval. CI is a post-push backstop, not pre-publication protection.
+
+- Privacy Gate V2: preserve exact rule-scoped exceptions; install commit-msg as well as pre-commit/pre-push. Do not send raw file paths or matching values to public logs. Public CI must never receive private health data or its access tokens. Review generated release contents before upload. Direct main pushes remain subject to trusted local/API preflight; CI cannot retract a public push.

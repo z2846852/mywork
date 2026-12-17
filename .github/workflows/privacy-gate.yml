@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   privacy:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,7 +26,11 @@ jobs:
         run: |
           set -eu
           if [ "$EVENT" = pull_request ]; then
-            python3 privacy/privacy_gate.py --range "$PR_BASE" "$PR_HEAD"
+            # Use the base branch scanner and policy, not the proposed PR versions.
+            trusted="$(mktemp -d)"
+            git show "$PR_BASE:privacy/privacy_gate.py" > "$trusted/privacy_gate.py"
+            git show "$PR_BASE:privacy/policy.json" > "$trusted/policy.json"
+            python3 "$trusted/privacy_gate.py" --range "$PR_BASE" "$PR_HEAD"
           elif [ "$EVENT" = push ]; then
             if [[ "$BEFORE" =~ ^0+$ ]]; then
               if git show-ref --verify --quiet refs/remotes/origin/main && [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -34,5 +39,5 @@ jobs:
             fi
             python3 privacy/privacy_gate.py --range "$BEFORE" HEAD
           else
-            python3 privacy/privacy_gate.py --range HEAD~1 HEAD
+            python3 privacy/privacy_gate.py --snapshot HEAD
           fi
