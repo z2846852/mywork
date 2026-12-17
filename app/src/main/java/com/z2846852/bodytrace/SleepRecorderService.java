@@ -671,9 +671,9 @@ public final class SleepRecorderService extends Service {
                 if(writer==null&&recordRequested){
                     stage="encoder_open";
                     writer=beginRecording();
+                    onRecordingOpened();
                     heartbeat=new SleepRecordingDfx.Heartbeat(startElapsed);
                     now=startElapsed;
-                    onRecordingOpened();
                 }
                 reopenSilent=heartbeat.accept(now,pcm,count,SAMPLE_RATE);
                 if(writer!=null){
