@@ -96,7 +96,12 @@ jobs:
           node-version: '22'
       - name: Validate Android startup permission and isolation contract
         id: startup_contract
-        run: python3 scripts/test_android_startup_contract.py
+        run: |
+          set -euo pipefail
+          python3 scripts/test_android_startup_contract.py
+          mkdir -p "$RUNNER_TEMP/sleep-auto-recovery"
+          javac -d "$RUNNER_TEMP/sleep-auto-recovery" app/src/main/java/com/z2846852/bodytrace/SleepRecoveryPolicy.java scripts/java_tests/com/z2846852/bodytrace/SleepRecoveryPolicyTest.java
+          java -cp "$RUNNER_TEMP/sleep-auto-recovery" com.z2846852.bodytrace.SleepRecoveryPolicyTest
       - name: Validate feedback policy, legacy V4 replay and JavaScript syntax
         run: |
           set -euo pipefail

@@ -473,6 +473,20 @@ body.overview-muscle-open{overflow:hidden}
     <div id="sleepStatus" class="sleep-status sleep-top-status" role="status">未录音</div>
     <button type="button" class="secondary mini" id="sleepStart" aria-label="开始录音" title="开始录音">● 开始录音</button>
    </div>
+   <section class="sleep-auto-recovery" id="sleepAutoRecovery" aria-label="录音自动恢复">
+    <label class="sleep-auto-recovery-toggle" for="sleepAutoRecoveryEnabled">
+     <strong>自启动（自动续录）</strong>
+     <input type="checkbox" role="switch" id="sleepAutoRecoveryEnabled" aria-describedby="sleepAutoRecoveryHelp sleepAutoRecoveryState" disabled>
+    </label>
+    <p class="sub" id="sleepAutoRecoveryHelp">仅尝试恢复你已开始的录音。主动停止后不续录；强行停止或重启手机后需手动开始或续录。</p>
+    <p class="sub" id="sleepAutoRecoveryState" role="status">正在读取本机设置…</p>
+    <details id="sleepAutoRecoveryLog">
+     <summary>录音心跳日志</summary>
+     <p class="sub" id="sleepAutoRecoveryLogHint">只显示本机实际记录，不把中断期间当作正常。</p>
+     <ol id="sleepAutoRecoveryEntries" class="sleep-auto-recovery-entries" aria-label="录音心跳时间线"></ol>
+     <button type="button" class="secondary mini" id="sleepAutoRecoveryMore" hidden>查看更早记录</button>
+    </details>
+   </section>
    <button type="button" class="secondary mini" id="sleepRecover" hidden>处理上次中断的录音</button>
    <p class="sub sleep-recording-feedback" id="sleepRecordingFeedback" hidden></p>
    <div class="sleep-active-row">

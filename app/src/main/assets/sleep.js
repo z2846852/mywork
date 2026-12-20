@@ -1364,6 +1364,92 @@
  }
  // Read only the recorder's in-memory numeric trace. This never starts, stops,
  // replays or runs a second analysis of the current recording.
+ // Read the durable Android setting; the web UI never starts a microphone.
+ let autoRecoveryState=null,autoRecoveryLimit=8,autoRecoveryLastRead=0,autoRecoveryKey="";
+ const recoveryKinds={
+  ok:"服务在线",fault:"心跳异常",resumed:"已续录",started:"开始录音",
+  stopped:"已停止",blocked:"未能续录",interrupted:"录音中断"
+ };
+ const recoveryCapture={audio:"有录音",silent:"采到静音",no_audio:"无录音",waiting:"等待麦克风"};
+ function autoRecoveryDate(ms){
+  const date=new Date(ms),pad=n=>String(n).padStart(2,"0");
+  return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+" "+
+   pad(date.getHours())+":"+pad(date.getMinutes())+":"+pad(date.getSeconds());
+ }
+ function applyAutoRecovery(raw,notice=""){
+  const next=typeof raw==="string"?JSON.parse(raw):raw;
+  if(typeof next?.enabled!=="boolean")throw new Error("invalid auto-recovery status");
+  autoRecoveryState=next;
+  const toggle=$("sleepAutoRecoveryEnabled");
+  toggle.checked=next.enabled;toggle.disabled=false;
+  $("sleepAutoRecoveryState").textContent=notice||(next.enabled?"已开启":"已关闭");
+  const entries=(Array.isArray(next.entries)?next.entries:[])
+   .filter(entry=>Number.isFinite(entry?.time_ms)&&entry.time_ms>0&&entry.time_ms<=8.64e15)
+   .slice(-256).reverse();
+  const summary=entries[0],interval=Number(next.interval_minutes);
+  $("sleepAutoRecoveryLog").querySelector("summary").textContent=summary?
+   "录音心跳日志 · "+(recoveryKinds[summary.kind]||"记录")+" "+autoRecoveryDate(summary.time_ms):
+   "录音心跳日志";
+  $("sleepAutoRecoveryLogHint").textContent=(Number.isFinite(interval)&&interval>0?
+   "每 "+interval+" 分钟记一次服务心跳；通话占用麦克风时，服务可能在线但没有录音。":"")+
+   (entries.length?"中断期间的空白不算成功。":"暂无心跳日志。");
+  const list=$("sleepAutoRecoveryEntries"),selected=entries.slice(0,autoRecoveryLimit);
+  const key=JSON.stringify(selected);
+  if(autoRecoveryKey!==key){
+   autoRecoveryKey=key;
+   const rows=selected.map(entry=>{
+    const row=document.createElement("li"),when=document.createElement("time");
+    const kind=document.createElement("strong"),detail=document.createElement("span");
+    when.dateTime=new Date(entry.time_ms).toISOString();when.textContent=autoRecoveryDate(entry.time_ms);
+    kind.textContent=recoveryKinds[entry.kind]||"记录";kind.dataset.kind=String(entry.kind??"");
+    const capture=entry.kind==="ok"?recoveryCapture[entry.capture]:"";
+    detail.textContent=(capture?" · "+capture:"")+(typeof entry.detail==="string"&&entry.detail?" · "+entry.detail:"");
+    row.append(when,kind,detail);return row;
+   });
+   list.replaceChildren(...rows);
+  }
+  $("sleepAutoRecoveryMore").hidden=entries.length<=autoRecoveryLimit;
+ }
+ function refreshAutoRecovery(force=false){
+  if(!$("sleepAutoRecoveryEnabled")||document.hidden||sleepView!=="browser"||
+     !$("page-sleep")?.classList?.contains?.("active"))return;
+  const now=Date.now();
+  if(!force&&now-autoRecoveryLastRead<30000)return;
+  autoRecoveryLastRead=now;
+  const native=bridge();
+  if(typeof native?.sleepAutoRecoveryStatus!=="function"||typeof native.sleepSetAutoRecovery!=="function"){
+   $("sleepAutoRecoveryEnabled").disabled=true;
+   $("sleepAutoRecoveryState").textContent="此版本不支持，请安装完整新版 APK。";
+   return;
+  }
+  try{applyAutoRecovery(native.sleepAutoRecoveryStatus());}
+  catch(_){
+   $("sleepAutoRecoveryEnabled").disabled=true;
+   $("sleepAutoRecoveryState").textContent="未能读取本机设置。";
+  }
+ }
+ $("sleepAutoRecoveryEnabled")?.addEventListener("change",()=>{
+  const toggle=$("sleepAutoRecoveryEnabled"),native=bridge(),requested=toggle.checked;
+  try{
+   applyAutoRecovery(native.sleepSetAutoRecovery(requested));
+   if(autoRecoveryState.enabled!==requested)throw new Error("setting not applied");
+  }catch(_){
+   toggle.checked=!!autoRecoveryState?.enabled;
+   try{applyAutoRecovery(native.sleepAutoRecoveryStatus(),"未能保存，以上是本机当前设置。");}
+   catch(_){toggle.disabled=true;$("sleepAutoRecoveryState").textContent="未能确认设置，请刷新后重试。";}
+  }
+  autoRecoveryLastRead=Date.now();
+ });
+ $("sleepAutoRecoveryLog")?.addEventListener("toggle",()=>{
+  if($("sleepAutoRecoveryLog").open)refreshAutoRecovery(true);
+ });
+ $("sleepAutoRecoveryMore")?.addEventListener("click",()=>{
+  autoRecoveryLimit=Math.min(256,autoRecoveryLimit+24);
+  if(autoRecoveryState)applyAutoRecovery(autoRecoveryState);
+ });
+ setInterval(()=>{
+  if($("sleepAutoRecoveryLog")?.open)refreshAutoRecovery();
+ },30000);
  let activeNightId="",nightFrame=null,nightSeq=0,nightGeneration=0,nightWarning="";
  const nightColumns=["levels_dbfs","peak_levels_dbfs","short_levels_dbfs","ai_snore_scores","ai_speech_scores","live_loudness_limit_dbfs"];
  let nightData=null,nightCursor=0,nightRevision=0,nightNoiseAt=0;
@@ -1530,8 +1616,8 @@
  }
  $("sleepOvernightMark").onclick=()=>bridge()?.sleepFeedbackMark?.();
  setInterval(requestNight,2000);
- document.addEventListener("visibilitychange",()=>requestNight(true));
- document.querySelector('.tabs button[data-page="sleep"]').addEventListener("click",()=>requestAnimationFrame(()=>requestNight(true)));
+ document.addEventListener("visibilitychange",()=>{requestNight(true);refreshAutoRecovery(true);});
+ document.querySelector('.tabs button[data-page="sleep"]').addEventListener("click",()=>requestAnimationFrame(()=>{requestNight(true);refreshAutoRecovery(true);}));
 
  // The visualization wraps this receiver. Only pass through the exact object
  // accepted here; a delayed callback must not repaint the cleared canvas.
@@ -1570,6 +1656,7 @@
    render();return;
   }
   if(evt.type==="sleep_status"){
+   refreshAutoRecovery();
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    const previous=current();
    sessions=Array.isArray(evt.sessions)?evt.sessions:[];
@@ -1984,7 +2071,7 @@
    if(metrics)bridge()?.sleepStatus?.();
    else {
     requestNight(true);
-    requestAnimationFrame(()=>window.BodyTraceSleepVisual?.refreshFilters?.());
+    requestAnimationFrame(()=>{refreshAutoRecovery(true);window.BodyTraceSleepVisual?.refreshFilters?.();});
    }
   }
   function paintTriggerCount(evt){

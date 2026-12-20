@@ -464,6 +464,10 @@ final class SleepSessions {
         if(id.equals(p.getString("session","")))p.edit().clear().apply();
     }
 
+    static synchronized JSONObject metadataForRecovery(Context c,String id)throws Exception{
+        return recoverInterrupted(c,id,loadMetadata(c,id));
+    }
+
     /** The process may have died without a service callback. Do not infer a tap or invent an OS cause. */
     private static JSONObject recoverInterrupted(Context c,String id,JSONObject s)throws Exception {
         if(!"recording".equals(s.optString("status"))||SleepRecorderService.isCurrentSession(id))return s;

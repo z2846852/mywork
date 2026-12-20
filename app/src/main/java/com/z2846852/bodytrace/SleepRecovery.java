@@ -38,12 +38,20 @@ final class SleepRecovery {
     }
 
     // Serialize acquisition with session inspection, deletion, archive and analysis.
-    static JSONObject claim(Context c,String id,boolean resume)throws Exception {
+    static JSONObject claim(Context c,String id,boolean resume)throws Exception{
+        return claim(c,id,resume,false);
+    }
+
+    static JSONObject claim(Context c,String id,boolean resume,boolean automatic)throws Exception {
         synchronized(SleepSessions.class){
             SleepSessions.verifyId(id);
             if(busy()||SleepRecorderService.isRecording()||SleepAnalysisService.isRunning())
                 throw new IllegalStateException("请先结束其他录音或分析");
-            JSONObject s=SleepSessions.loadMetadata(c,id);
+            JSONObject s=SleepSessions.metadataForRecovery(c,id);
+            JSONObject end=s.optJSONObject(SleepRecordingDfx.KEY);
+            if(automatic&&(end==null||
+                    !SleepRecoveryPolicy.automaticExitAllowed(end.optInt("android_exit_code",-1))))
+                throw new IllegalStateException("系统退出原因不允许自动续录");
             if(!pending(c,s))throw new IllegalStateException("录音断点已处理或不可用");
             if(!resume){
                 // If killed again during remux, user has already asked to stop.

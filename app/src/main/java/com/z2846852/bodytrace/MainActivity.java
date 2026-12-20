@@ -3253,6 +3253,13 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void sleepFlipStatus(){reply(PhoneFlipTestService.status());}
+        @JavascriptInterface public String sleepAutoRecoveryStatus(){
+            return SleepRecorderService.autoRecoveryStatus(MainActivity.this).toString();
+        }
+        @JavascriptInterface public String sleepSetAutoRecovery(boolean enabled){
+            SleepAutoRecovery.setEnabled(MainActivity.this,enabled);
+            return sleepAutoRecoveryStatus();
+        }
         @JavascriptInterface public void sleepFeedbackStatus(){
             worker.execute(()->{
                 try{reply(SleepRecorderService.feedbackStatus(MainActivity.this));}

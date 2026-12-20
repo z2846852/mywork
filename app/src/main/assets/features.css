@@ -1140,6 +1140,26 @@ body.workout-edit-open{overflow:hidden}
 #page-sleep .sleep-recorder-row #sleepStart{flex:none;width:auto;min-height:40px;
  margin:0;padding:7px 12px;font-size:13px;color:#ffb9bd;border-color:#92525f}
 #page-sleep .sleep-recorder-row #sleepStart.is-recording{background:#572d3a;color:#ffd5db}
+#page-sleep .sleep-auto-recovery{border:1px solid #426256;border-radius:9px;
+ margin:7px 0;padding:6px 9px;background:#1a2e28}
+#page-sleep .sleep-auto-recovery-toggle{display:flex;align-items:center;justify-content:space-between;
+ min-height:36px;gap:8px;cursor:pointer}
+#page-sleep .sleep-auto-recovery-toggle input{width:24px;height:24px;margin:0;
+ flex:0 0 auto;accent-color:#69d5a5}
+#page-sleep .sleep-auto-recovery .sub{margin:2px 0 5px;line-height:1.45}
+#page-sleep #sleepAutoRecoveryLog summary{padding:5px 0;cursor:pointer;font-size:12px;
+ overflow-wrap:anywhere;line-height:1.5}
+#page-sleep .sleep-auto-recovery-entries{list-style:none;padding:0;margin:3px 0;max-height:230px;overflow:auto;overscroll-behavior:contain}
+#page-sleep .sleep-auto-recovery-entries li{border-top:1px solid #426256;padding:4px 0;
+ font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+#page-sleep .sleep-auto-recovery-entries time{font-variant-numeric:tabular-nums;margin-right:8px}
+#page-sleep .sleep-auto-recovery-entries strong[data-kind=ok],
+#page-sleep .sleep-auto-recovery-entries strong[data-kind=resumed]{color:#a6e8c2}
+#page-sleep .sleep-auto-recovery-entries strong[data-kind=fault],
+#page-sleep .sleep-auto-recovery-entries strong[data-kind=blocked],
+#page-sleep .sleep-auto-recovery-entries strong[data-kind=interrupted]{color:#ffca88}
+#page-sleep #sleepAutoRecoveryMore{min-height:32px;width:auto;margin:4px 0;padding:4px 8px}
+#page-sleep #sleepAutoRecoveryMore[hidden],#page-sleep .sleep-metrics-active #sleepAutoRecovery{display:none}
 #page-sleep #sleepReadOnlyHint{color:#d6c692;margin:4px 0;font-size:11px}
 #page-sleep .sleep-active-row .sleep-library-menu{
  position:static;flex:0 0 36px;align-self:center;min-width:36px;

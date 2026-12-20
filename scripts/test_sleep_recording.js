@@ -608,3 +608,67 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.equal(estimate(Array(10).fill(-96),Array(10).fill(-96),Array(10).fill(-96),true),null);
  assert.equal(estimate(Array(10).fill(-96),Array(10).fill(-96),Array(10).fill(-96),false),-96);
 }
+
+
+// Auto-recovery settings and heartbeat timeline use the production control,
+// with a synthetic local-only bridge and no microphone APIs.
+{
+ const start=sleepJS.indexOf(' // Read the durable Android setting');
+ const end=sleepJS.indexOf(' let activeNightId=',start);
+ assert.ok(start>=0&&end>start);
+ class Element {
+  constructor(){this.handlers={};this.children=[];this.dataset={}; this.classList={contains:()=>true};}
+  addEventListener(name,fn){this.handlers[name]=fn;}
+  querySelector(){return this.summary??=new Element();}
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;}
+ }
+ const nodes=new Map();
+ const $=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const document={hidden:false,createElement:()=>new Element()};
+ const vmContext={$,document,sleepView:"browser",setInterval:()=>null};
+ const time=Date.UTC(2026,11,20,14,30,17);
+ const entries=Array.from({length:12},(_,i)=>({time_ms:time+i*300000,kind:i===9?"fault":i===10?"resumed":"ok",
+  capture:i===11?"no_audio":"audio",detail:i===11?"<b>麦克风被占用</b>":""}));
+ let stored=false,refuse=false,reads=0,requested=[];
+ let native={sleepAutoRecoveryStatus(){
+  reads++;return JSON.stringify({enabled:stored,interval_minutes:5,entries});
+ },sleepSetAutoRecovery(enabled){
+  requested.push(enabled);if(!refuse)stored=enabled;
+  return JSON.stringify({enabled:stored,interval_minutes:5,entries});
+ }};
+ vmContext.bridge=()=>native;
+ const app=vm.runInNewContext(sleepJS.slice(start,end)+"\n({refreshAutoRecovery})",vmContext);
+ app.refreshAutoRecovery(true);
+ const toggle=$("sleepAutoRecoveryEnabled"),list=$("sleepAutoRecoveryEntries"),more=$("sleepAutoRecoveryMore");
+ assert.equal(toggle.checked,false);
+ assert.equal(toggle.disabled,false);
+ assert.equal(list.children.length,8);
+ assert.equal(list.children[0].children[0].dateTime,new Date(time+11*300000).toISOString());
+ assert.match(list.children[0].children[0].textContent,/^2026-12-\d\d \d\d:\d\d:17$/);
+ assert.equal(list.children[0].children[1].textContent,"服务在线");
+ assert.equal(list.children[0].children[2].textContent," · 无录音 · <b>麦克风被占用</b>");
+ assert.match($("sleepAutoRecoveryLogHint").textContent,/服务可能在线但没有录音/);
+ assert.equal(list.children[1].children[1].textContent,"已续录");
+ assert.equal(list.children[2].children[1].textContent,"心跳异常");
+ assert.equal(more.hidden,false);
+ more.handlers.click();
+ assert.equal(list.children.length,12);
+ assert.equal(more.hidden,true);
+ toggle.checked=true;toggle.handlers.change();
+ assert.deepEqual(requested,[true]);
+ assert.equal(toggle.checked,true);
+ refuse=true;toggle.checked=false;toggle.handlers.change();
+ assert.equal(toggle.checked,true);
+ assert.match($("sleepAutoRecoveryState").textContent,/未能保存/);
+ refuse=false;toggle.checked=false;toggle.handlers.change();
+ assert.equal(toggle.checked,false);
+ assert.equal(list.children.length,12,"Turning off recovery does not erase the local history");
+ const prev=reads;
+ document.hidden=true;app.refreshAutoRecovery(true);
+ assert.equal(reads,prev,"No native polling against a hidden document");
+ document.hidden=false;native={};app.refreshAutoRecovery(true);
+ assert.equal(toggle.disabled,true);
+ assert.match($("sleepAutoRecoveryState").textContent,/新版 APK/);
+ console.log("Auto-recovery UI tests passed: native state, offline fallback, dated heartbeat and audio status.");
+}

@@ -20,4 +20,15 @@ main = (java / "MainActivity.java").read_text()
 startup = main.split("protected void onCreate(Bundle state)", 1)[1].split("private void applyImmersiveMode", 1)[0]
 assert startup.count("PhoneUsageJob.schedule(") == 1
 assert startup.index("web.loadDataWithBaseURL") < startup.index("worker.execute(()->PhoneUsageJob.schedule(getApplicationContext()))")
+# Only an Android-delivered sticky restart may take a persisted recording lease.
+mic = next(s for s in manifest.findall("application/service") if s.get(ns + "name") == ".SleepRecorderService")
+assert mic.get(ns + "foregroundServiceType") == "microphone" and mic.get(ns + "exported") == "false"
+assert not any("sleep" in r.get(ns + "name", "").lower() for r in manifest.findall("application/receiver"))
+rec = (java / "SleepRecorderService.java").read_text(encoding="utf-8")
+assert "if(intent==null)" in rec and "SleepAutoRecovery.take(this)" in rec
+assert "START_STICKY:START_NOT_STICKY" in rec
+assert "SleepAutoRecovery.clear(this,currentId)" in rec
+assert 'SleepAutoRecovery.log(SleepRecorderService.this,"ok"' in rec
+assert "serviceHeartbeats.postDelayed" in rec and "clientSilenced(record)" in rec
+assert "sleepSetAutoRecovery(boolean enabled)" in main
 print("Android startup source contract passed; device execution not implied")

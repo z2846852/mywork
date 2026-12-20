@@ -45,7 +45,7 @@
 
 | MW-AR-034 | 器械标称重量与滑轮倍率独立记录，趋势使用等效重量。 | 1:1、2:1可切换；90kg ÷2为45kg；原始标称、倍率和等效重量同步保存，每个动作独立记忆1×/2×选择，重启仍保留，未设置时优先沿用最近倍率（无记录默认1×），编辑/历史趋势不重复换算。 | [test_ui.js](../scripts/test_ui.js), 真机 |
 
-| MW-AR-036 | 训练趋势能标注换健身房的日期。 | 私有日记录上的换场馆标记在跨越该日期的概况及单项训练曲线上以竖虚线出现，不要求当天有点；仅有一侧数据时不画，不改变范围、负重或身体、睡眠图。 | GitHubApiSyncTest.java + test_browser_smoke.cjs |
+| MW-AR-036 | 训练趋势能标注换健身房的日期。 | 私有日记录上的换场馆标记在跨越该日期的概况及单项训练曲线上以竖虚线出现，不要求当天有点；仅有一侧数据时不画，不改变范围、负重或身体、睡眠图。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 声音与发音
 
@@ -58,7 +58,7 @@
 
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
-| MW-AR-012 | GitHub 数据并发同步不丢记录且重试幂等。 | SHA 冲突后重新读取并合并；相同 UUID 或响应丢失后的重试不重复写入。明确中断的 TLS 只读请求最多重连一次；证书错误不绕过，同源连接故障合并提示且详情可查。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
+| MW-AR-012 | GitHub 数据并发同步不丢记录且重试幂等。 | SHA 冲突后重新读取并合并；相同 UUID 或响应丢失后的重试不重复写入。明确中断的 TLS 只读请求最多重连一次；证书错误不绕过，同源连接故障合并提示且详情可查。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java), [test_ui.js](../scripts/test_ui.js) |
 | MW-AR-015 | 私有数据仓库重命名兼容（[DR #31](https://github.com/z2846852/mywork/issues/31)）。 | 新旧名称对应同一私有仓库 ID；拒绝错误身份或公开仓库；保留路径、待同步记录与幂等写入。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java) |
 | MW-AR-018 | 数据仓库改名真机验收（DR #31）。 | 覆盖升级后实际 PAT 同步且旧待同步记录保留。 | 真机 |
 
@@ -80,7 +80,7 @@
 |---|---|---|---|
 | MW-AR-022 | 录音实时保存逐秒声学及 AI 得分。 | 反馈关闭仍保存；每30秒落盘；正常停录直接读实时结果。缺测为 null，反馈屏蔽与意外缺测分开，只有手动操作才重算本机录音。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), 真机 |
 | MW-AR-024 | 录音中与保存后共用同一张完整声音时间线。 整晚总览显示疑似鼾声密度、实际提醒、以及下方的实测响度柱和当晚门槛，分别点击进入十分钟波形或一分钟触发诊断；无效参数、重算失败和零模拟触发均不应切换视图或改变实际提醒。 | 录音期间显示从开录到当前的声音和已取得的 AI 评分，可跟随近一分钟或点进早些时候。切视图不结束录音；反馈设置收进录音，多晚比较在趋势页。录完保留历史声音图与标记；远景范围带保留极值并显示有效 RMS 趋势；明细显示单一响度柱和当晚门槛，区分实记和回算；实际提醒显示当时的 AI、窗口命中与响度差，缺数据不猜测；刺激对照单独保留。顶部录音控制与下方选中会话相互独立，唯一日期列表纳入正在录制的真实会话，默认展示开录至今整段，共用图层、实播和模拟、AI 得分、鼾声密度、响度、门槛及四档缩放；模拟后台回算并标注覆盖终点，未算不报零。时间线增量刷新并接收迟到得分和实播结果，跟随末端或保持手动定位；录制中可直接查看往夜缓存图、候选和累计，回听禁用；切换日期、迟到的缓存结果和录音结束不得抢走用户选择；疑似鼾声标记按实时 AI 得分显示，不依赖反馈开关，不等同实播；有效录音决定显示纵轴，灰色录音缺口不绘制门槛，也不拉低纵轴；明细可显示参考均线，背景估计排除明确缺测及长数字静音缺口；刺激双排按时间槽合计；单条显示原计划和确认实播，解释可核实的时长限制。录音页直接显示疑似鼾声累计时长，测试入口可试听声振、手动开启不保存音频的实时监听。录音开始/停止共用一个键；图表上下同步播放/暂停，暂停保留原片段及实际 MediaPlayer 位置。拖动或点选波形只选择时间；拖动中显示游标旁的准确时间，不改变音频。松手确认新位置，如有旧播放则停止，点播放才从所选位置回听。刷新只读缓存。 | [LiveSleepTraceTest.java](../scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java), [test_sleep_recording.js](../scripts/test_sleep_recording.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
-| MW-AR-031 | 夜间锁屏录音不能提前结束或只增长界面计时。采集无进度或持续数字全零时限频重连，标记缺失时间。 | 真机锁屏至少 100 分钟，M4A 持续写入，解锁手动结束并检查音频轨实际时长；整夜再跑 480 分钟。强停后再次打开可继续原记录或停止并保存，稍后也能处理；不自动开麦，标明中断且剔除未录的空档。主动停止与异常原因分别记录，私有分析只同步不足 1 KB 的诊断摘要。 | [真机回归](SLEEP_DEVICE_REGRESSION.md) |
+| MW-AR-031 | 夜间锁屏录音不能提前结束或只增长界面计时。采集无进度或持续数字全零时限频重连，标记缺失时间。 | 真机锁屏至少 100 分钟，M4A 持续写入，解锁手动结束并检查音频轨实际时长；整夜再跑 480 分钟。默认关闭的自启动开关只允许系统恢复已主动开始且未结束的录音；每5分钟按服务状态记心跳，麦克风占用另记，日志只在本机。强停后再次打开可继续原记录或停止并保存，稍后也能处理；不自动开麦，标明中断且剔除未录的空档。主动停止与异常原因分别记录，私有分析只同步不足 1 KB 的诊断摘要。 | [test_android_startup_contract.py](../scripts/test_android_startup_contract.py), [test_sleep_startup.js](../scripts/test_sleep_startup.js), [test_sleep_recording.js](../scripts/test_sleep_recording.js), 真机 |
 | MW-AR-028 | 手机翻转可独立测试；睡眠录音期间额外保存手机翻转时间。 | 不需要先录音或锁屏才能测试，测试结束或超时停止监听。录音期间保存手机方向变化及时间，事后可定位回看。不推断身体姿势、不生成侧睡自报、不调声音或振动。 | [test_sleep_flip.sh](../scripts/test_sleep_flip.sh), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 | MW-AR-029 | 手动归档清理超过 30 天的本机自录音频。 | 必须确认，不处理导入/未知日期/进行中或未完成录音。曲线缺失先补分析；检查事件日志，把所有分块及清单上传或逐字节核验到固定私有库。删前重查版本，仅删除 M4A，保留分析与事件；任何失败或不完整都保留该音频。 | [test_sleep_startup.js](../scripts/test_sleep_startup.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 

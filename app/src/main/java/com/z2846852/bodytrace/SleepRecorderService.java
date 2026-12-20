@@ -294,6 +294,33 @@ public final class SleepRecorderService extends Service {
     }
     static final String EXTRA_RESUME="resume_recording_id";
     private String resumeId="";
+    private SleepAutoRecovery.Lease automaticLease;
+    private volatile boolean audioSuppressed;
+    private volatile boolean audioFault;
+    private final Handler serviceHeartbeats=new Handler(android.os.Looper.getMainLooper());
+    private final Runnable servicePulse=new Runnable(){
+        @Override public void run(){
+            String active=currentId;
+            if(!running||active.isEmpty())return;
+            long last=lastRecordedPcmElapsed;
+            boolean samples=last>0&&SystemClock.elapsedRealtime()-last<10_000L;
+            SleepAutoRecovery.pulse(SleepRecorderService.this,active);
+            SleepAutoRecovery.log(SleepRecorderService.this,"ok",
+                audioSuppressed?"服务仍在运行；系统暂时静音了麦克风，例如语音通话。":
+                !samples||audioFault?"服务仍在运行；暂未采到可用音频。":"服务仍在运行；录音采集正常。");
+            serviceHeartbeats.postDelayed(this,SleepAutoRecovery.INTERVAL_MS);
+        }
+    };
+    static JSONObject autoRecoveryStatus(android.content.Context c){
+        return SleepAutoRecovery.status(c,microphoneActive||SleepRecovery.busy());
+    }
+    private int restartMode(){
+        return running&&(isRecording()||recordRequested)?START_STICKY:START_NOT_STICKY;
+    }
+    private boolean mayContinueAutomatic(){
+        return automaticLease==null||SleepAutoRecovery.enabled(this)&&
+            SystemClock.elapsedRealtime()<automaticLease.deadline;
+    }
     private JSONObject resumeMeta;
     private JSONArray priorEvents;
     private LiveSleepTrace restoredTrace;
@@ -353,9 +380,17 @@ public final class SleepRecorderService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public synchronized int onStartCommand(Intent intent,int flags,int startId) {
-        String action=intent==null?"":intent.getAction();
+        if(intent==null){
+            if(running)return restartMode();
+            automaticLease=SleepAutoRecovery.take(this);
+            if(automaticLease==null){stopSelf(startId);return START_NOT_STICKY;}
+            startCapture(true,automaticLease.id);
+            return restartMode();
+        }
+        String action=intent.getAction();
         if(ACTION_STOP.equals(action)||ACTION_STOP_NOTIFICATION.equals(action)){
             requestStop(ACTION_STOP_NOTIFICATION.equals(action)?SleepRecordingDfx.NOTIFICATION:SleepRecordingDfx.APP,false);
+            if(captureThread==null)stopSelf(startId);
             return START_NOT_STICKY;
         }
         if(ACTION_MONITOR_OFF.equals(action)){
@@ -363,52 +398,52 @@ public final class SleepRecorderService extends Service {
             if(isRecording()||recordRequested)sendError("正在录音，麦克风不能单独关闭；可关闭鼾声反馈");
             else requestStop(SleepRecordingDfx.NONE,false);
             sendFeedbackStatus();
-            return START_NOT_STICKY;
+            return restartMode();
         }
         if(ACTION_REJECT_LAST.equals(action)){
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
-            feedbackEnabled=false;stopAutoCue();
+            feedbackEnabled=false;SleepAutoRecovery.feedback(this,currentId,false);stopAutoCue();
             try{FeedbackExperiment.rejectRecent(this);}catch(Exception e){sendError("反馈评价："+e.getMessage());}
-            sendFeedbackStatus();return START_NOT_STICKY;
+            sendFeedbackStatus();return restartMode();
         }
         if(ACTION_FEEDBACK_OFF.equals(action)){
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
-            feedbackEnabled=false;stopAutoCue();
+            feedbackEnabled=false;SleepAutoRecovery.feedback(this,currentId,false);stopAutoCue();
             sendFeedbackStatus();
-            return START_NOT_STICKY;
+            return restartMode();
         }
         if(ACTION_START.equals(action)){
             String resume=intent.getStringExtra(EXTRA_RESUME);
             if(SleepRecovery.busy()||(resume!=null&&(running||microphoneActive))){
                 sendError("请先完成正在进行的录音或断点处理");
                 if(!running&&!microphoneActive)stopSelf(startId);
-                return START_NOT_STICKY;
+                return restartMode();
             }
             if(running){
                 if(!isRecording())recordRequested=true; // upgrade mic-only capture in place
-            }else startCapture(true,resume);
+            }else{automaticLease=null;startCapture(true,resume);}
             sendFeedbackStatus();
-            return START_NOT_STICKY;
+            return restartMode();
         }
         if(ACTION_MONITOR_ON.equals(action)){
             if(!running)startCapture(false,null);
             sendFeedbackStatus();
-            return START_NOT_STICKY;
+            return restartMode();
         }
         if(ACTION_FEEDBACK_ON.equals(action)){
             if(!isRecording()){
                 sendError("请先开始录音，录音会自动开启鼾声反馈");
-                sendFeedbackStatus();return START_NOT_STICKY;
+                sendFeedbackStatus();return restartMode();
             }
             if(!feedbackEnabled){
                 feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
-                feedbackEnabled=true;triggerReason="等待持续鼾声达到门槛";
+                feedbackEnabled=true;SleepAutoRecovery.feedback(this,currentId,true);triggerReason="等待持续鼾声达到门槛";
                 recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
             }
             sendFeedbackStatus();
-            return START_NOT_STICKY;
+            return restartMode();
         }
-        return START_NOT_STICKY;
+        return restartMode();
     }
 
     private void startCapture(boolean saveAudio,String resume) {
@@ -418,6 +453,7 @@ public final class SleepRecorderService extends Service {
             return;
         }
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            if(automaticLease!=null)failedAutomatic("麦克风未授权；请在应用里手动续录。");
             feedbackEnabled=false;
             sendError("麦克风未授权");stopSelf();return;
         }
@@ -430,6 +466,7 @@ public final class SleepRecorderService extends Service {
             id=null;resumeId=resume==null?"":resume;resumeMeta=null;prefixMs=0;
             restoredTrace=null;priorEvents=null;recordingBreaks=null;
             startElapsed=SystemClock.elapsedRealtime();
+            audioSuppressed=false;audioFault=false;
             recordRequested=saveAudio;
             renewCaptureWakeLock();
             synchronized(stopGuard){stopOrigin=SleepRecordingDfx.NONE;serviceDestroyed=false;captureEnding=false;}
@@ -445,16 +482,25 @@ public final class SleepRecorderService extends Service {
             sendFeedbackStatus();
         }catch(Exception e){
             running=false;microphoneActive=false;feedbackEnabled=false;
+            if(automaticLease!=null)failedAutomatic("系统未允许在后台恢复麦克风；请打开应用手动续录。");
             sendError("麦克风启动失败："+e.getClass().getSimpleName());
             releaseWakeLock();
             stopSelf();
         }
     }
 
-    // Called only for the explicit Continue action. Scan before opening the
-    // microphone, so a slow disk cannot overflow the AudioRecord buffer.
+    private void failedAutomatic(String detail){
+        SleepAutoRecovery.Lease lease=automaticLease;
+        if(lease!=null){
+            SleepAutoRecovery.clear(this,lease.id);
+            SleepAutoRecovery.log(this,"blocked",detail);
+        }
+    }
+
+    // Scan the existing AAC journal before opening the microphone.
     private void prepareResume()throws Exception {
-        resumeMeta=SleepRecovery.claim(this,resumeId,true);
+        if(!mayContinueAutomatic())throw new IllegalStateException("自动续录已关闭或过期");
+        resumeMeta=SleepRecovery.claim(this,resumeId,true,automaticLease!=null);
         File file=SleepRecovery.journal(this,resumeId);
         AacJournal.Scan scan=AacJournal.scan(file,null);
         if(!RecordingBreaks.canResume(resumeMeta,scan.durationMs))
@@ -496,7 +542,7 @@ public final class SleepRecorderService extends Service {
         try{
             if(resume)recordingBreaks=RecordingBreaks.resume(session,prefixMs,recordedStartMs);
             synchronized(stopGuard){
-                if(!running)throw new IllegalStateException("录音启动已取消");
+                if(!running||!mayContinueAutomatic())throw new IllegalStateException("录音启动已取消");
                 SleepSessions.write(this,session);
                 id=target;
             }
@@ -547,10 +593,21 @@ public final class SleepRecorderService extends Service {
             if(!resumeId.isEmpty())SleepRecovery.release(resumeId);
             feedbackStartedMs=Math.max(System.currentTimeMillis(),feedbackStartedMs+1);
             feedbackCount=0;snoreTriggerCount=0;snoreSustainedSeconds=0;triggerReason="等待持续鼾声达到门槛";
-            feedbackEnabled=true;
-            recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
+            feedbackEnabled=automaticLease==null||automaticLease.feedback;
+            if(feedbackEnabled)
+                recordingEvent(this,"feedback_on",Double.NaN,SnoreFeedbackController.Settings.load(this),-1,0);
+            synchronized(stopGuard){
+                if(running){
+                    if(automaticLease==null)SleepAutoRecovery.arm(this,id,prefixMs,feedbackEnabled);
+                    else SleepAutoRecovery.pulse(this,id);
+                    SleepAutoRecovery.log(this,automaticLease==null?"started":"resumed",
+                        automaticLease==null?"睡眠录音开始。":"已从同一晚的断点续录；缺失时间在录音时间轴上标出。");
+                }
+            }
         }
         startPhoneFlipMonitor(id);
+        serviceHeartbeats.removeCallbacks(servicePulse);
+        serviceHeartbeats.postDelayed(servicePulse,SleepAutoRecovery.INTERVAL_MS);
         recordRequested=false;
         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE))
             .notify(NOTIFICATION_ID,notification());
@@ -576,6 +633,14 @@ public final class SleepRecorderService extends Service {
             }
             return next;
         }catch(RuntimeException e){next.release();throw e;}
+    }
+
+    private static boolean clientSilenced(AudioRecord record){
+        if(Build.VERSION.SDK_INT<29||record==null)return false;
+        try{
+            android.media.AudioRecordingConfiguration config=record.getActiveRecordingConfiguration();
+            return config!=null&&config.isClientSilenced();
+        }catch(RuntimeException unavailable){return false;}
     }
 
     private void noteFault(long now){
@@ -641,13 +706,30 @@ public final class SleepRecorderService extends Service {
             int alignmentSamples=(int)((1000-prefixMs%1000)%1000)*SAMPLE_RATE/1000;
             SleepAudioAnalyzer.EnvelopeAccumulator recordEnvelope=null;
             boolean reopenSilent=false;
-            while(running&&SystemClock.elapsedRealtime()-startElapsed+prefixMs<MAX_DURATION_MS){
+            long nextMicCheck=0;
+            while(running&&SystemClock.elapsedRealtime()-startElapsed+prefixMs<MAX_DURATION_MS&&
+                    (automaticLease==null||SystemClock.elapsedRealtime()<automaticLease.deadline)){
                 stage="mic_read";
+                long now=SystemClock.elapsedRealtime();
+                if(Build.VERSION.SDK_INT>=29&&now>=nextMicCheck){
+                    nextMicCheck=now+1000L;
+                    boolean wasSuppressed=audioSuppressed;
+                    audioSuppressed=clientSilenced(record);
+                    if(audioSuppressed!=wasSuppressed&&id!=null)
+                        SleepAutoRecovery.log(this,audioSuppressed?"fault":"resumed",audioSuppressed?
+                            "系统将本应用的麦克风静音，服务继续运行。":"麦克风不再被系统静音，等待音频恢复。");
+                }
                 int count=reopenSilent||record==null?-1:record.read(pcm,0,pcm.length,AudioRecord.READ_NON_BLOCKING);
                 if(!running)break;
-                long now=SystemClock.elapsedRealtime();
+                now=SystemClock.elapsedRealtime();
+                if(audioSuppressed){
+                    heartbeat.last=now;heartbeat.zeroSamples=0;reopenSilent=false;
+                    windowPos=0;windowMuted=true;SystemClock.sleep(50);continue;
+                }
                 if(heartbeat.stalled(now,count)){
                     noteFault(now);
+                    if(!audioFault&&id!=null)SleepAutoRecovery.log(this,"fault","采集暂未取得可用音频，服务正在尝试恢复麦克风。");
+                    audioFault=true;
                     if(!heartbeat.retry(now,reopenSilent))
                         throw new IllegalStateException("麦克风连续三次重连后仍无数据");
                     reopenSilent=false;
@@ -668,6 +750,8 @@ public final class SleepRecorderService extends Service {
                     continue;
                 }
                 if(count==0){SystemClock.sleep(50);continue;}
+                if(audioFault&&id!=null)SleepAutoRecovery.log(this,"resumed","麦克风恢复返回采样。");
+                audioFault=false;
                 if(writer==null&&recordRequested){
                     stage="encoder_open";
                     writer=beginRecording();
@@ -724,7 +808,8 @@ public final class SleepRecorderService extends Service {
             synchronized(stopGuard){
                 captureEnding=true;
                 reason=SleepRecordingDfx.outcome(stopOrigin,serviceDestroyed,
-                    SystemClock.elapsedRealtime()-startElapsed+prefixMs>=MAX_DURATION_MS);
+                    SystemClock.elapsedRealtime()-startElapsed+prefixMs>=MAX_DURATION_MS||
+                    (automaticLease!=null&&SystemClock.elapsedRealtime()>=automaticLease.deadline));
             }
             if(writer!=null){
                 stage="encoder_finish";
@@ -762,8 +847,18 @@ public final class SleepRecorderService extends Service {
             priorEvents=null;
             if(!resumeId.isEmpty()&&id==null){
                 lifecycleId="";
+                if(automaticLease!=null)failedAutomatic("自动续录未成功；已保留原录音断点，可在应用里续录或保存。");
                 try{broadcast(new JSONObject().put("type","sleep_start_failed").put("message",problem+"；原断点已保留"));}catch(Exception ignored){}
-            }else finalizeSession(valid,problem,reason,prefixMs+writtenSamples*1000L/SAMPLE_RATE,mediaMs);
+            }else {
+                if(id!=null){
+                    SleepAutoRecovery.clear(this,id);
+                    SleepAutoRecovery.log(this,SleepRecordingDfx.NORMAL.equals(reason)||"duration_limit".equals(reason)?
+                        "stopped":"interrupted",SleepRecordingDfx.NORMAL.equals(reason)?
+                        "主动停止录音。":"duration_limit".equals(reason)?"达到本次录音时限。":"录音已中断；保留已写入的内容。");
+                }
+                finalizeSession(valid,problem,reason,prefixMs+writtenSamples*1000L/SAMPLE_RATE,mediaMs);
+            }
+            serviceHeartbeats.removeCallbacks(servicePulse);
             if(!resumeId.isEmpty()&&resumeMeta!=null)SleepRecovery.release(resumeId);
             resumeMeta=null;restoredTrace=null;
             if(activeUiTrace==liveTrace)activeUiTrace=null;
@@ -983,6 +1078,7 @@ public final class SleepRecorderService extends Service {
 
     private void requestStop(String origin,boolean destroyed) {
         synchronized(stopGuard){
+            if(SleepRecordingDfx.manual(origin))SleepAutoRecovery.clear(this,currentId);
             if(running&&!captureEnding){
                 serviceDestroyed=destroyed;
                 String active=currentId;
