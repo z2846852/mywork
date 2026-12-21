@@ -407,12 +407,16 @@ function strengthGoalEstimate(goal,basis,bodyWeight=null){
  return goal.kg*(1+goal.reps/30);
 }
 function trendRelativeIndex(value,reference,assisted,exerciseId="",goalEstimate=null){
+ if(assisted){
+  const anchor=Number.isFinite(goalEstimate)?goalEstimate:reference;
+  return 100+100*(value-anchor)/Math.max(20,Math.abs(anchor));
+ }
  // With a personal milestone, index 100 is its e1RM. Power > 1 compresses
  // the novice range without suppressing later small improvements.
  if(Number.isFinite(goalEstimate)&&goalEstimate>0)
   return 100*Math.pow(Math.max(0,value)/goalEstimate,1.35);
- // Uncalibrated/assisted curves retain their own historical series.
- const denominator=Math.max(assisted?20:10,reference*.6);
+ // Uncalibrated load curves retain their own historical series.
+ const denominator=Math.max(10,reference*.6);
  return 100+100*(value-reference)/denominator;
 }
 function trendRecordedRange(series){
@@ -440,7 +444,7 @@ function trendInitialDates(period){
  return {from:period==="all"?(known[0]||plus(end,-29)):
   plus(end,-(Number(period)||90)+1),end};
 }
-function trendData(rows,from,end,bodyWeight=null){
+function trendData(rows,from,end){
  const groups=new Map(),ignored={failed:0,missing:0,highReps:0,other:0};
  for(const row of rows){
   const day=row.session_date,region=categoryForRow(row);
@@ -453,9 +457,6 @@ function trendData(rows,from,end,bodyWeight=null){
   }
   const assisted=row.exercise_id==="assisted_pullup"||
    row.exercise_id==="assisted_dip";
-  if(assisted&&(!Number.isFinite(bodyWeight)||bodyWeight<=0)){
-   ignored.missing++;continue;
-  }
   const basis=assisted?"assisted":row.load_basis==="per_side"?"per_side":
    row.load_basis==="bodyweight"?"bodyweight":"machine";
   // A raw 'bodyweight' field is typically EXTRA kg, not the total weight.
@@ -466,8 +467,7 @@ function trendData(rows,from,end,bodyWeight=null){
   if(!validNum(raw)||!Number.isFinite(load)||load<0||(!assisted&&load===0)){
    ignored.missing++;continue;
   }
-  const effective=assisted?Math.max(0,bodyWeight-load):load;
-  const estimate=effective*(1+reps/30);
+  const estimate=assisted?-load:load*(1+reps/30);
   if(!Number.isFinite(estimate)){ignored.missing++;continue}
   const id=row.exercise_id||row.exercise;
   if(!id){ignored.missing++;continue}
@@ -479,7 +479,7 @@ function trendData(rows,from,end,bodyWeight=null){
   }
   const group=groups.get(key),prev=group.days.get(day);
   if(!prev||estimate>prev.value)group.days.set(day,{
-   date:day,value:estimate,load,reps,bodyWeight:assisted?bodyWeight:null,
+   date:day,value:estimate,load,reps,
    note:row.note||"",unit:basis==="per_side"?"每侧":"标称"
   });
  }
@@ -566,7 +566,7 @@ function renderRegionDashboard(){
  }
  const {from,end,valid}=trendRange();
  if(!valid){root.textContent="起始日期不能晚于结束日期";trendFocusKey=null;syncFocusedStrengthCard();return}
- const dataset=trendData(state.rows,from,end,trendAssistBase);
+ const dataset=trendData(state.rows,from,end);
  const all=dataset.series;
  const focusedForCaption=all.find(group=>group.key===trendFocusKey);
  if(focusedForCaption)caption.textContent=caption.textContent.replace("全部动作",
@@ -583,7 +583,7 @@ function renderRegionDashboard(){
  aside.append(weightJump);
  // A reference is established from the first recorded session for THIS
  // exercise, regardless of the currently selected viewing window.
- const history=trendData(state.rows,"1900-01-01",end,trendAssistBase).series;
+ const history=trendData(state.rows,"1900-01-01",end).series;
  const reference=new Map(history.map(group=>[group.key,group.points[0]?.value??0]));
  if(trendFocusKey&&!all.some(group=>group.key===trendFocusKey))trendFocusKey=null;
  const ns="http://www.w3.org/2000/svg";
@@ -651,7 +651,7 @@ function renderRegionDashboard(){
  const curveValues=all.map(group=>{
   const base=reference.get(group.key)??group.points[0].value;
   const goal=strengthGoalFor(group.id,group.basis);
-  const milestone=strengthGoalEstimate(goal,group.basis,trendAssistBase);
+  const milestone=group.assisted?(goal?.kg>0?-goal.kg:null):strengthGoalEstimate(goal,group.basis,trendAssistBase);
   return {group,base,points:group.points.map(point=>({
    point,index:trendRelativeIndex(point.value,base,group.assisted,group.id,milestone)
   }))};
@@ -716,7 +716,7 @@ function renderRegionDashboard(){
   const change=difference>0.05?"较起点提高":difference<-.05?"较起点下降":"与起点接近";
   details.textContent=group.name+" · "+point.date+" · "+
    round1(point.load)+" kg"+(group.assisted?"辅助":"")+
-   " × "+point.reps+"次 · 表现估算 "+round1(point.value)+" kg"+
+   " × "+point.reps+"次 · "+(group.assisted?"趋势值 ":"表现估算 ")+round1(point.value)+" kg"+
    "（"+change+" "+round1(Math.abs(difference))+" kg）";
  };
  const setFocus=(key,pt)=>{
@@ -731,7 +731,7 @@ function renderRegionDashboard(){
    const detailsNode=root.querySelector(".combined-trend-selection");
    if(detailsNode)detailsNode.textContent=name.name+" · "+pt.date+" · "+
     round1(pt.load)+" kg"+(name.assisted?"辅助":"")+" × "+pt.reps+
-    "次 · 表现估算 "+round1(pt.value)+" kg（"+change+" "+
+    "次 · "+(name.assisted?"趋势值 ":"表现估算 ")+round1(pt.value)+" kg（"+change+" "+
     round1(Math.abs(difference))+" kg）";
   }
  };
@@ -770,7 +770,7 @@ function renderRegionDashboard(){
    const hit=el("circle",{class:"combined-trend-point",cx:pt.x,cy:pt.y,
     r:11,fill:"transparent","pointer-events":"none",tabindex:0,
     role:"button","aria-label":group.name+" "+pt.point.date+
-    " 估算1RM "+round1(pt.point.value)+"公斤"});
+    (group.assisted?" 趋势值 ":" 估算1RM ")+round1(pt.point.value)+"公斤"});
    hit.addEventListener("keydown",e=>{
     if(e.key==="Enter"||e.key===" "){e.preventDefault();setFocus(group.key,pt.point);}
    });
@@ -879,8 +879,7 @@ function renderRegionDashboard(){
   "点选曲线会高亮并将对应单动作图表置顶；点击空白恢复最近训练排序，纵轴不变。"+
   "这些是自定训练目标，不是普通成年人的平均力量或人口百分位；"+
   "器械刻度受滑轮倍率和不同型号影响，不适宜跨机器比较。"+
-  "未训练日不补点；辅助动作使用身体页最新体重作为统一换算基准"+
-  (trendAssistBase===null?"（尚无体重，暂不绘制辅助动作）":"（"+round1(trendAssistBase)+" kg，非各训练日体重）")+"。";
+  "未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
  help.append(heading,note);legendHost.append(help);
  syncFocusedStrengthCard();
 }
@@ -1351,17 +1350,19 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  const failures=values.filter(isFailedAttempt);
  // A red 0-rep marker is at its actual ATTEMPTED load in the same plot
  // coordinates, NOT at zero kg and NOT treated as a measured e1RM.
- const tracked=completed.map(v=>isAssist?v.load:(v.estimated??v.load));
- const attempts=failures.map(v=>v.load);
+ const plotValue=(v,failed=false)=>isAssist?-v.load:failed?v.load:(v.estimated??v.load);
+ const tracked=completed.map(v=>plotValue(v));
+ const attempts=failures.map(v=>plotValue(v,true));
  const referenceLine=goal.hidden||!goal.kg?null:
-  isAssist?goal.kg:goalEstimate;
+  isAssist?-goal.kg:goalEstimate;
  const domain=tracked.concat(attempts);
  if(referenceLine!==null&&Number.isFinite(referenceLine))domain.push(referenceLine);
  const maximum=Math.max(...domain),minimum=Math.min(...domain);
- const spread=Math.max(1,maximum-minimum,maximum*.05);
- const lo=Math.max(0,minimum-spread*.25),hi=maximum+spread*.25;
+ const spread=Math.max(1,maximum-minimum,(isAssist?-minimum:maximum)*.05);
+ const lo=isAssist?minimum-spread*.25:Math.max(0,minimum-spread*.25);
+ const hi=isAssist?Math.min(0,maximum+spread*.25):maximum+spread*.25;
  range.textContent=(completed.length?
-  round1(minimum)+"–"+round1(maximum)+(isAssist?" kg 辅助量":" kg 参考值")+
+  round1(isAssist?-maximum:minimum)+"–"+round1(isAssist?-minimum:maximum)+(isAssist?" kg 辅助量":" kg 参考值")+
    " · "+completed.length+"组成功记录":"尚无成功完成组")+
   (failures.length?" · "+failures.length+"次失败尝试":"");
  const NS="http://www.w3.org/2000/svg";
@@ -1371,7 +1372,11 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   return item;
  };
  const svg=el("svg",{viewBox:"0 0 400 225",role:"img",
-   "aria-label":(exerciseLabels[ex]||ex)+"训练重量与失败尝试趋势"});
+   "aria-label":(exerciseLabels[ex]||ex)+(isAssist?"负辅助量趋势（越高越强）":"训练重量与失败尝试趋势")});
+ if(isAssist){
+  const unit=el("text",{x:32,y:16,fill:"#9eafa7","font-size":10});
+  unit.textContent="−辅助量 (kg)";svg.append(unit);
+ }
  const days=[...new Set(values.map(v=>v.session_date))].sort();
  const xVal=day=>days.length===1?200:32+days.indexOf(day)/(days.length-1)*338;
  const byDayPoints=new Map();
@@ -1392,7 +1397,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   const rule=el("line",{x1:31,y1:yVal(referenceLine),x2:378,y2:yVal(referenceLine),
    stroke:"#e3ded0","stroke-width":1.7,"stroke-dasharray":"7 6",
    opacity:".8",class:"strength-reference-line",
-   "aria-label":"个人参考目标 "+round1(referenceLine)+" kg"});
+   "aria-label":"个人参考目标 "+round1(isAssist?-referenceLine:referenceLine)+" kg"+(isAssist?" 辅助":"")});
   svg.append(rule);
  }
  for(let i=0;i<5;i++){
@@ -1425,9 +1430,9 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  detail.textContent="点击图中圆点查看日期、重量和次数；红点表示该重量尝试0次（不代表1RM）";
  // The colored trend line must never interpolate through a failed attempt.
  for(const v of completed){
-  const numeric=isAssist?v.load:(v.estimated??v.load);
+  const numeric=plotValue(v);
   const old=byDate.get(v.session_date);
-  if(old===undefined||(isAssist?numeric<old:numeric>old))byDate.set(v.session_date,numeric);
+  if(old===undefined||numeric>old)byDate.set(v.session_date,numeric);
  }
  if(byDate.size>1){
   const lineDays=[...byDate.keys()].sort();
@@ -1440,8 +1445,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  }
  for(const v of values){
   const failure=isFailedAttempt(v);
-  const numeric=isAssist?v.load:(v.estimated??v.load);
-  const cx=pointX(v),cy=yVal(failure?v.load:numeric);
+  const cx=pointX(v),cy=yVal(plotValue(v,failure));
   const point=el("circle",{cx,cy,r:failure?6:4.5,
     fill:failure?"#F07780":plotColor,
     stroke:failure?"#ffcbcb":"#0a2419","stroke-width":1});
@@ -1507,8 +1511,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  chart.append(svg,detail,recent);
  chart.append(editAction);
  if(!goal.hidden&&referenceLine!==null&&Number.isFinite(referenceLine)&&completed.length){
-  const strongest=isAssist?Math.min(...tracked):Math.max(...tracked);
-  const delta=isAssist?strongest-referenceLine:referenceLine-strongest;
+  const strongest=Math.max(...tracked);
+  const delta=referenceLine-strongest;
   const note=document.createElement("span");note.className="strength-benchmark-progress";
   if(isAssist)note.textContent=delta>0?
    " · 还需减少辅助 "+round1(delta)+"kg":" · 已达到辅助量目标";
@@ -1522,7 +1526,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  // On each sync, show the newest SAVED set without requiring a dot tap.
  if(pointSelectors.length)pointSelectors[pointSelectors.length-1].select();
  disclaimer.textContent=isAssist?
-  "部位色点显示成功组标称辅助量；红点按实际尝试的辅助量定位，表示0次失败，不参与趋势线。":
+  "纵轴按负辅助量绘制，辅助越少越靠上；点开仍显示器械标称辅助量。红点表示0次失败，不参与连线。":
   "部位色点按负重/简化Epley e1RM展示（仅1–15次）；红点按尝试重量定位，表示0次失败，不是测得的1RM、不参与连线。";
 }
 

@@ -162,6 +162,33 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator(".gym-change-line").count(),0);
    await load({days:[]});
   });
+  await run("assisted-trend-direction",async()=>{
+   await page.locator('.tabs button[data-page="analytics"]').click();
+   await page.evaluate(()=>{
+    const workout=(exercise_id,exercise_region,offset,w,reps)=>({exercise_id,exercise_region,
+     session_date:plus(today,offset),assistance_kg:w,reps});
+    const rows=[...["assisted_dip","assisted_pullup"].flatMap((id,i)=>[
+     workout(id,i?"背":"胸",-5,80,5),workout(id,i?"背":"胸",-4,60,8),
+     workout(id,i?"背":"胸",-3,90,0),workout(id,i?"背":"胸",-2,40,4)
+    ])];
+    window.bodyTraceReceive({type:"data",cached:true,view_model:{view_schema_version:1,workouts:rows}});
+   });
+   for(const id of ["assisted_dip","assisted_pullup"]){
+    const card=page.locator('.strength-exercise-card[data-exercise-id="'+id+'"]');
+    const chart=card.locator("svg"),points=chart.locator(".strength-visible-point");
+    await chart.waitFor();
+    assert.match(await chart.getAttribute("aria-label"),/负辅助量/);
+    const y=await points.evaluateAll(nodes=>nodes.map(n=>Number(n.getAttribute("cy"))));
+    assert.ok(y[2]>y[0]&&y[0]>y[1]&&y[1]>y[3],"failure uses inverted amount and smaller assistance is higher");
+    const line=page.locator('.combined-trend-line[data-key="'+id+'|assisted"]');
+    const combined=(await line.getAttribute("points")).split(" ").map(p=>Number(p.split(",")[1]));
+    assert.equal(combined.length,3,"shared line excludes failed attempt");
+    assert.ok(combined[0]>combined[1]&&combined[1]>combined[2],"shared index should rise as assistance drops");
+    await card.locator(".strength-point-hit").last().click();
+    assert.match(await card.locator(".strength-point-detail").innerText(),/40 kg × 4 次（辅助量）/);
+   }
+   await page.evaluate(()=>window.bodyTraceReceive({type:"data",cached:true,days:[]}));
+  });
   await run("body-lab-trends",async()=>{
    await page.locator('.tabs button[data-page="body"]').click();
    const panel=page.locator("#labPanel"),plot=page.locator("#labPlot");

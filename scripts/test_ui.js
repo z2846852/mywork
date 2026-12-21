@@ -1410,7 +1410,7 @@ assert.ok(html.includes('id="trainingOverview"')&&html.includes('id="regionTrend
 assert.ok(html.includes('id="trendStartDate"')&&html.includes('id="trendEndDate"'));
 assert.ok(html.includes('id="trendAssistWeight"')&&html.includes('id="strengthDetailExpander"'));
 assert.ok(html.includes('data-period="365"')&&html.includes('data-period="custom"'));
-assert.ok(features.includes('function trendData(rows,from,end,bodyWeight=70)'));
+assert.ok(features.includes('function trendData(rows,from,end)'));
 assert.ok(features.includes('const assisted=row.exercise_id==="assisted_pullup"'));
 assert.ok(features.includes('Math.max(0,bodyWeight-load)'));
 assert.ok(features.includes('estimate=effective*(1+reps/30)'));
@@ -1525,8 +1525,7 @@ const estimated=estimate([
 assert.equal(estimated.series.length,4);
 assert.equal(estimated.series.find(s=>s.id==="adductor").points.length,1);
 assert.equal(estimated.series.find(s=>s.id==="adductor").points[0].value,49);
-assert.equal(estimated.series.find(s=>s.id==="assisted_pullup").points[0].value,0);
-assert.ok(Math.abs(estimated.series.find(s=>s.id==="assisted_pullup").points[1].value-13.333)<.01);
+assert.deepEqual(Array.from(estimated.series.find(s=>s.id==="assisted_pullup").points,p=>p.value),[-70,-60]);
 assert.equal(estimated.ignored.failed,1);
 assert.equal(estimated.ignored.highReps,1);
 assert.equal(new Set(estimated.series.filter(s=>s.region==="腿").map(s=>s.color)).size,3);
@@ -1537,7 +1536,9 @@ const visualModel=vm.runInNewContext(estimateJs+'\ntrendRelativeIndex',{Math});
 assert.equal(visualModel(40,40,false),100);
 assert.ok(visualModel(50,40,false)>100);
 assert.ok(visualModel(30,40,false)<100);
-assert.ok(visualModel(10,0,true)>100);
+assert.ok(visualModel(-45,-60,true)>100);
+assert.ok(visualModel(-80,-60,true)<100);
+assert.equal(visualModel(-40,-60,true,"assisted_pullup",-40),100);
 assert.ok(visualModel(42,40,false)-100>0,
  "Small improvements must be retained without tanh flattening");
 
