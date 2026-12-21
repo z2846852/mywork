@@ -320,6 +320,7 @@ body.overview-muscle-open{overflow:hidden}
     <div class="record-weight-heading">
      <label id="weightLabel" for="recordKg">器械标称重量 (kg)</label>
      <button type="button" id="recordRestoreMax" class="record-max-button" title="恢复历史最大重量（该组至少完成6次）" aria-label="恢复当前动作历史最大重量及对应次数，排除5次及以下的组" disabled>R</button>
+     <button type="button" id="recordOpenHistory" class="record-max-button" title="查看并应用近期训练组" aria-label="查看并应用当前动作的历史训练组" aria-haspopup="dialog">O</button>
     </div>
     <div class="wheel-entry"><input id="recordKg" type="number" min="0" max="500" step="0.1" inputmode="decimal" placeholder="点此用滚轮选择" readonly aria-label="选择器械重量"><button type="button" id="wheelKgOpen" class="wheel-open" aria-label="打开重量滚轮">▥</button></div></div>
    <div class="field">
@@ -1461,6 +1462,15 @@ body.overview-muscle-open{overflow:hidden}
 
 </section>
 </main>
+ <dialog id="recordHistoryDialog" aria-labelledby="recordHistoryTitle">
+  <header class="record-history-head">
+   <div><h2 id="recordHistoryTitle">历史训练组</h2><p id="recordHistoryExercise"></p></div>
+   <form method="dialog"><button class="secondary mini">关闭</button></form>
+  </header>
+  <p class="record-history-hint">点一组填入重量和次数，不会保存或开始计时。</p>
+  <div id="recordHistoryList"></div>
+ </dialog>
+
 <div id="workoutEditOverlay" class="workout-edit-overlay" hidden role="dialog"
  aria-modal="true" aria-labelledby="workoutEditTitle">
  <section class="workout-edit-sheet">
@@ -2007,6 +2017,32 @@ function updateMaximumRepeatableButton(){
    "kg × "+best.reps+"次（至少6次，"+best.date+"）":
   "当前动作暂无完成至少6次的历史重量";
 }
+function recentWorkoutSets(rows,id){
+ if(!id)return [];
+ const assist=id==="assisted_pullup"||id==="assisted_dip";
+ const asNumber=value=>typeof value==="number"||typeof value==="string"&&value.trim()!==""?Number(value):NaN;
+ const groups=new Map();
+ const sorted=rows.map((row,index)=>({row,index}))
+  .filter(({row})=>row.exercise_id===id&&/^\d{4}-\d{2}-\d{2}$/.test(row.session_date||"")&&!isFailedAttempt(row))
+  .sort((a,b)=>b.row.session_date.localeCompare(a.row.session_date)||
+   String(a.row.created_at||"").localeCompare(String(b.row.created_at||""))||a.index-b.index);
+ for(const {row} of sorted){
+  const date=row.session_date,reps=asNumber(row.reps);
+  const ratio=!assist&&Number(row.pulley_ratio)===2?2:1;
+  const basis=["machine","per_side","bodyweight","unspecified"].includes(row.load_basis)?row.load_basis:ratio===2?"machine":"";
+  const nominal=asNumber(row.nominal_load_kg),load=asNumber(row.load_kg);
+  const amount=assist?asNumber(row.assistance_kg):
+   ratio===2&&Number.isFinite(load)?Number((load*2).toFixed(1)):Number.isFinite(nominal)?nominal:load;
+  if(!Number.isFinite(amount)||amount<0||amount>500||Math.abs(Math.round(amount*10)-amount*10)>0.00001||
+     !Number.isInteger(reps)||reps<1||reps>200)continue;
+  if(!groups.has(date)){
+   if(groups.size===3)break;
+   groups.set(date,[]);
+  }
+  groups.get(date).push({amount,reps,ratio,basis,assist,date});
+ }
+ return [...groups].map(([date,sets])=>({date,sets}));
+}
 function recordPulleyAllowed(){
  const id=$("recordExercise").value;
  return id!=="assisted_pullup"&&id!=="assisted_dip"&&$("recordLoadBasis").value==="machine";
@@ -2068,6 +2104,53 @@ $("recordRestoreMax").onclick=()=>{
  $("suggestedLoad").textContent="R：历史最大"+(best.isAssist?"辅助量":"重量")+
   " "+nominal+"kg × "+best.reps+"次（"+best.date+"，只回填本次输入）。";
  window.BodyTraceE1rmPreview?.refresh?.(true);
+};
+function applyWorkoutHistorySet(set){
+ if(set.basis)$("recordLoadBasis").value=set.basis;
+ selectedPulleyRatio=set.ratio;
+ $("recordKg").value=String(set.amount);
+ $("recordReps").value=String(set.reps);
+ weightEditedByUser=true;
+ repsEditedByUser=true;
+ trainingFormDirty=true;
+ updateRecordPulley();
+ $("suggestedLoad").textContent="O："+set.date+" · "+(set.assist?"辅助 ":"")+set.amount+" kg × "+set.reps+" 次";
+ window.BodyTraceE1rmPreview?.refresh?.(true);
+ $("recordHistoryDialog").close();
+}
+$("recordOpenHistory").onclick=()=>{
+ const exercise=$("recordExercise"),id=exercise.value;
+ const dialog=$("recordHistoryDialog"),list=$("recordHistoryList");
+ if(dialog.open)return;
+ $("recordHistoryExercise").textContent=exercise.selectedOptions[0]?.textContent?.trim()||"当前动作";
+ list.replaceChildren();
+ const days=recentWorkoutSets(state.rows,id);
+ if(!days.length){
+  const empty=document.createElement("p");
+  empty.textContent="这个动作还没有可应用的历史训练组。";
+  list.append(empty);
+ }
+ const basisLabels={per_side:"单侧",bodyweight:"自重口径",machine:"器械",unspecified:"未指定口径"};
+ for(const {date,sets} of days){
+  const group=document.createElement("section");
+  const heading=document.createElement("h3");
+  heading.textContent=date;group.append(heading);
+  for(const set of sets){
+   const button=document.createElement("button"),label=document.createElement("strong"),action=document.createElement("span");
+   button.type="button";button.className="record-history-set secondary";
+   const basis=set.assist?"辅助 ":set.basis==="per_side"?basisLabels.per_side+" ":"";
+   label.textContent=basis+set.amount+" kg × "+set.reps+" 次";
+   action.textContent=(set.ratio===2?"2× · ":"")+"应用";
+   button.append(label,action);
+   button.onclick=()=>{
+    if($("recordExercise").value===id)applyWorkoutHistorySet(set);
+    else dialog.close();
+   };
+   group.append(button);
+  }
+  list.append(group);
+ }
+ dialog.showModal();
 };
 $("recordKg").addEventListener("input",()=>{weightEditedByUser=true;trainingFormDirty=true;updateRecordPulley();});
 $("recordReps").addEventListener("input",()=>{repsEditedByUser=true;trainingFormDirty=true;});

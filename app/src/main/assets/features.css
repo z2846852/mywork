@@ -2186,6 +2186,19 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #page-record .record-max-button:active:not(:disabled){background:#4a9667;
  color:#0f2019;transform:translateY(1px)}
 #page-record .record-max-button:disabled{opacity:.35;cursor:default}
+#page-record .record-weight-heading label{white-space:normal;line-height:1.15}
+#page-record #recordOpenHistory{flex-basis:28px;width:28px;height:28px}
+#recordHistoryDialog{width:min(calc(100vw - 28px),420px);max-height:76vh;max-height:76dvh;
+ box-sizing:border-box;padding:16px;border:1px solid var(--line);border-radius:16px;
+ background:#142624;color:var(--white);overflow:auto}
+#recordHistoryDialog::backdrop{background:#050e0cd4}
+.record-history-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.record-history-head h2{color:inherit;margin:0;font-size:17px}
+.record-history-head p,.record-history-hint{margin:5px 0 11px;color:#a6c0b7;font-size:12px}
+#recordHistoryList h3{margin:13px 0 4px;color:#a6c0b7;font-size:12px;font-weight:600}
+#recordHistoryDialog .record-history-set{display:flex;justify-content:space-between;align-items:center;
+ text-align:left;width:100%;margin:0 0 5px;padding:8px 10px;min-height:44px;gap:8px}
+.record-history-set span{color:#9fe9c5;font-size:12px;white-space:nowrap}
 /* e1RM is intentionally always present directly above More Settings. */
 #page-record .e1rm-tool{margin-top:12px;margin-bottom:3px}
 #page-record .e1rm-tool>.e1rm-head{gap:8px}

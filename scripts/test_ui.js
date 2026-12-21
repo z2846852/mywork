@@ -27,6 +27,21 @@ const legacy = vm.runInNewContext(helpers + "\nhistoricalRecommendation",{isFail
 const repeatMax=vm.runInNewContext(helpers + "\nmaximumRepeatableLoad",{
  isFailedAttempt:r=>r.attempt_status==="failed"||String(r.reps).trim()==="0"
 });
+const recentSets=vm.runInNewContext(helpers+"\nrecentWorkoutSets",{
+ isFailedAttempt:r=>r.attempt_status==="failed"||String(r.reps).trim()==="0"
+});
+const prior=(date,kg,reps,extra={})=>({exercise_id:"row",session_date:date,load_kg:kg,reps,...extra});
+const grouped=JSON.parse(JSON.stringify(recentSets([
+ prior("2026-10-10",38,12),prior("2026-10-10",42,5),prior("2026-10-10",42,0),
+ prior("2026-10-09",30,10,{pulley_ratio:2,nominal_load_kg:60,load_basis:"machine"}),
+ prior("2026-10-08",50,6,{load_basis:"per_side"}),prior("2026-10-07",25,7),
+ prior("2026-10-12","",10),prior("2026-10-12",30,6,{exercise_id:"adductor"})
+],"row")));
+assert.deepEqual(grouped.map(x=>[x.date,x.sets.map(y=>[y.amount,y.reps,y.ratio,y.basis])]),[
+ ["2026-10-10",[[38,12,1,""],[42,5,1,""]]],["2026-10-09",[[60,10,2,"machine"]]],["2026-10-08",[[50,6,1,"per_side"]]]
+]);
+assert.equal(recentSets([{exercise_id:"assisted_pullup",session_date:"2026-10-10",assistance_kg:0,reps:3}],"assisted_pullup")[0].sets[0].amount,0);
+assert.ok(html.indexOf('id="recordRestoreMax"')<html.indexOf('id="recordOpenHistory"')&&html.indexOf('id="recordOpenHistory"')<html.indexOf('id="recordKg"'));
 const maxRows=[
  {exercise_id:"row",session_date:"2026-11-20",load_kg:"45",reps:"8"},
  {exercise_id:"row",session_date:"2026-11-23",load_kg:"30",reps:"15"},

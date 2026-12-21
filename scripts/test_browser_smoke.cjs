@@ -71,6 +71,43 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("record-history-apply",async()=>{
+   await page.setViewportSize({width:320,height:680});
+   try{
+    await page.locator('.tabs button[data-page="record"]').click();
+    await page.evaluate(()=>{
+     const id=document.getElementById("recordExercise").value;
+     if(!id)throw Error("No default exercise");
+     const row=(exercise_id,session_date,load_kg,reps,extra={})=>({exercise_id,session_date,load_kg,reps,
+      ...(id==="assisted_pullup"||id==="assisted_dip"?{assistance_kg:load_kg}:{}),...extra});
+     state.rows=[row(id,"2026-10-10",32,12),row(id,"2026-10-10",37,6),row(id,"2026-10-09",25,10),
+      row(id,"2026-10-10",52,0),row("not-the-selected-exercise","2026-10-11",90,12)];
+     document.getElementById("recordKg").value="21";
+     document.getElementById("recordReps").value="14";
+     window.__historySaves=0;
+     window.BodyTraceNative.saveBatch=()=>window.__historySaves++;
+    });
+    const opener=page.locator("#recordOpenHistory"),r=page.locator("#recordRestoreMax");
+    const rb=await r.boundingBox(),ob=await opener.boundingBox();
+    assert.ok(ob.x>=rb.x+rb.width&&ob.x+ob.width<=320,"R and O must be next to each other on a narrow phone");
+    const dialog=page.locator("#recordHistoryDialog");
+    await opener.click();
+    assert.ok(await dialog.isVisible());
+    assert.equal(await dialog.locator(".record-history-set").count(),3);
+    await dialog.getByRole("button",{name:"关闭"}).click();
+    assert.equal(await page.locator("#recordKg").inputValue(),"21","closing must not apply a set");
+    await opener.click();
+    await dialog.getByRole("button",{name:/37 kg × 6 次/}).click();
+    assert.equal(await dialog.isVisible(),false);
+    assert.equal(await page.locator("#recordKg").inputValue(),"37");
+    assert.equal(await page.locator("#recordReps").inputValue(),"6");
+    assert.equal(await page.evaluate(()=>window.__historySaves),0);
+    await page.evaluate(()=>{state.rows=[];});
+    await opener.click();
+    assert.match(await dialog.innerText(),/还没有可应用/);
+    await dialog.getByRole("button",{name:"关闭"}).click();
+   }finally{await page.setViewportSize({width:390,height:844});}
+  });
   await run("gym-change-trends",async()=>{
    await page.locator('.tabs button[data-page="home"]').click();
    const [a,b,change,c]=await page.evaluate(()=>[-27,-24,-18,0].map(n=>plus(today,n)));
