@@ -326,7 +326,7 @@ const trendColorShades={
  腿:["#C7A6FF","#A78CE2","#E0C4FF","#9270D0","#D9A0E5","#B59ACD","#AE80EF","#E1B5D6"]
 };
 let trendSelectedPeriod="30",trendStart="",trendEnd="",trendAssistBase=null;
-let trendFocusKey=null;
+let trendFocusKey=null,trendFocusSet=null;
 let trendLegendExpanded=false;
 try{trendLegendExpanded=localStorage.getItem("bodytrace.trendLegendExpanded")==="true";}catch(_){}
 // All exercises use the SAME y-axis in the SAME plot, without per-region lanes.
@@ -444,9 +444,16 @@ function trendInitialDates(period){
  return {from:period==="all"?(known[0]||plus(end,-29)):
   plus(end,-(Number(period)||90)+1),end};
 }
+function trendSetKey(row,index){
+ return row.session_date+"|"+(row.id?"id:"+row.id:"slot:"+index+":"+row.load_kg+":"+row.assistance_kg+":"+row.reps);
+}
+function trendDateX(day,first,last,left,right){
+ const span=trendMillis(last)-trendMillis(first);
+ return span>0?left+(trendMillis(day)-trendMillis(first))/span*(right-left):(left+right)/2;
+}
 function trendData(rows,from,end){
  const groups=new Map(),ignored={failed:0,missing:0,highReps:0,other:0};
- for(const row of rows){
+ for(const [index,row] of rows.entries()){
   const day=row.session_date,region=categoryForRow(row);
   if(!validTrendDate(day)||day<from||day>end)continue;
   if(!dashboardRegions.includes(region)){ignored.other++;continue}
@@ -479,7 +486,7 @@ function trendData(rows,from,end){
   }
   const group=groups.get(key),prev=group.days.get(day);
   if(!prev||estimate>prev.value)group.days.set(day,{
-   date:day,value:estimate,load,reps,
+   date:day,value:estimate,load,reps,setKey:trendSetKey(row,index),
    note:row.note||"",unit:basis==="per_side"?"每侧":"标称"
   });
  }
@@ -506,7 +513,7 @@ function trendLegendColumns(series){
   .sort((a,b)=>latest(b).localeCompare(latest(a))||
    a.name.localeCompare(b.name,"zh-CN")||a.key.localeCompare(b.key)));
 }
-// The shared graph uses calendar time; individual plots space workouts equally.
+// Both plots place days and markers on an elapsed-calendar-time axis.
 // Always use the host graph's coordinates. Never add a day or change its range.
 function drawGymChanges(svg,el,{first,last,x,top,bottom,left,right,scale=1}){
  const dates=state.gymChanges.filter(day=>first<day&&day<=last);
@@ -565,7 +572,7 @@ function renderRegionDashboard(){
   button.setAttribute("aria-pressed",String(button.dataset.period===trendSelectedPeriod));
  }
  const {from,end,valid}=trendRange();
- if(!valid){root.textContent="起始日期不能晚于结束日期";trendFocusKey=null;syncFocusedStrengthCard();return}
+ if(!valid){root.textContent="起始日期不能晚于结束日期";trendFocusKey=null;trendFocusSet=null;syncFocusedStrengthCard();return}
  const dataset=trendData(state.rows,from,end);
  const all=dataset.series;
  const focusedForCaption=all.find(group=>group.key===trendFocusKey);
@@ -585,7 +592,9 @@ function renderRegionDashboard(){
  // exercise, regardless of the currently selected viewing window.
  const history=trendData(state.rows,"1900-01-01",end).series;
  const reference=new Map(history.map(group=>[group.key,group.points[0]?.value??0]));
- if(trendFocusKey&&!all.some(group=>group.key===trendFocusKey))trendFocusKey=null;
+ if(trendFocusKey&&!all.some(group=>group.key===trendFocusKey)){
+  trendFocusKey=null;trendFocusSet=null;
+ }
  const ns="http://www.w3.org/2000/svg";
  const el=(tag,attrs={})=>{
   const node=document.createElementNS(ns,tag);
@@ -646,8 +655,7 @@ function renderRegionDashboard(){
  const defs=el("defs");defs.append(clip);svg.append(defs);
  const span=Math.max(0,trendMillis(recorded.last)-trendMillis(recorded.first));
  // Only recorded dates set chart extents. No left-only blank 90-day viewport.
- const x=day=>span===0?775:73+
-  (trendMillis(day)-trendMillis(recorded.first))/span*702;
+ const x=day=>span===0?775:trendDateX(day,recorded.first,recorded.last,73,775);
  const curveValues=all.map(group=>{
   const base=reference.get(group.key)??group.points[0].value;
   const goal=strengthGoalFor(group.id,group.basis);
@@ -716,27 +724,21 @@ function renderRegionDashboard(){
   const change=difference>0.05?"较起点提高":difference<-.05?"较起点下降":"与起点接近";
   details.textContent=group.name+" · "+point.date+" · "+
    round1(point.load)+" kg"+(group.assisted?"辅助":"")+
-   " × "+point.reps+"次 · "+(group.assisted?"趋势值 ":"表现估算 ")+round1(point.value)+" kg"+
+   " × "+point.reps+"次 · 指数 "+round1(pt.index)+" · "+
+   (group.assisted?"趋势值 ":"估算 1RM ")+round1(point.value)+" kg"+
    "（"+change+" "+round1(Math.abs(difference))+" kg）";
  };
  const setFocus=(key,pt)=>{
   trendFocusKey=trendFocusKey===key&&!pt?null:key;
+  trendFocusSet=trendFocusKey&&pt?.setKey?{key:trendFocusKey,setKey:pt.setKey}:null;
   renderRegionDashboard();
-  // Preserve the picked observation after rebuilding.
-  if(key&&pt&&trendFocusKey===key){
-   const name=all.find(g=>g.key===key);
-   const referenceValue=reference.get(key)??0;
-   const difference=pt.value-referenceValue;
-   const change=difference>0.05?"较起点提高":difference<-.05?"较起点下降":"与起点接近";
-   const detailsNode=root.querySelector(".combined-trend-selection");
-   if(detailsNode)detailsNode.textContent=name.name+" · "+pt.date+" · "+
-    round1(pt.load)+" kg"+(name.assisted?"辅助":"")+" × "+pt.reps+
-    "次 · "+(name.assisted?"趋势值 ":"表现估算 ")+round1(pt.value)+" kg（"+change+" "+
-    round1(Math.abs(difference))+" kg）";
-  }
  };
  const selection=trendFocusKey?all.find(s=>s.key===trendFocusKey):null;
- if(selection){
+ const focusCurve=curves.find(c=>c.group.key===trendFocusKey);
+ const focusPoint=focusCurve&&trendFocusSet?.key===trendFocusKey?
+  focusCurve.pts.find(pt=>pt.point.setKey===trendFocusSet.setKey):null;
+ if(focusPoint)showPoint(focusCurve,focusPoint);
+ else if(selection){
   const latest=selection.points[selection.points.length-1];
   const old=reference.get(selection.key)??latest.value;
   const delta=latest.value-old;
@@ -762,6 +764,10 @@ function renderRegionDashboard(){
   svg.append(line);
   for(const pt of pts){
    const marker=svgMarker(group.marker,pt.x,pt.y,group.color,focused?8:6);
+   if(pt===focusPoint){
+    marker.classList.add("combined-trend-selected-point");
+    marker.setAttribute("stroke","#ffffff");marker.setAttribute("stroke-width","3");
+   }
    if(dimmed)marker.setAttribute("opacity",".16");
    marker.setAttribute("clip-path","url(#trend-shared-plot-clip)");
    svg.append(marker);
@@ -879,7 +885,7 @@ function renderRegionDashboard(){
   "点选曲线会高亮并将对应单动作图表置顶；点击空白恢复最近训练排序，纵轴不变。"+
   "这些是自定训练目标，不是普通成年人的平均力量或人口百分位；"+
   "器械刻度受滑轮倍率和不同型号影响，不适宜跨机器比较。"+
-  "未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
+  "总图每天只连最佳组，动作详情显示每组。未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
  help.append(heading,note);legendHost.append(help);
  syncFocusedStrengthCard();
 }
@@ -1132,6 +1138,7 @@ function syncFocusedStrengthCard(){
   const selected=!!exerciseId&&card.dataset.exerciseId===exerciseId;
   card.classList.toggle("selected-trend-exercise",selected);
   card.dataset.trendSelected=String(selected);
+  if(selected&&trendFocusSet?.key===trendFocusKey)card.selectTrendSet?.(trendFocusSet.setKey);
  }
  // Put the chosen exercise in the first slot; the other cards retain their
  // original most-recent-workout order. Clearing selection restores that order.
@@ -1147,13 +1154,13 @@ function syncFocusedStrengthCard(){
    list.insertBefore(card,list.children[index]||null);
  });
 }
-function focusTrendFromStrengthCard(exerciseId,loadBasis=null){
+function focusTrendFromStrengthCard(exerciseId,loadBasis=null,setKey=null){
  if(!exerciseId)return false;
  const basis=exerciseId==="assisted_pullup"||exerciseId==="assisted_dip"?
   "assisted":loadBasis==="per_side"?"per_side":
   loadBasis==="bodyweight"?"bodyweight":"machine";
  const findMatches=()=>{const {from,end,valid}=trendRange();
-  return valid?trendData(state.rows,from,end,latestTrendWeight()).series
+  return valid?trendData(state.rows,from,end).series
    .filter(group=>group.id===exerciseId):[];};
  let matches=findMatches();
  if(!matches.some(group=>group.basis===basis)){
@@ -1172,6 +1179,7 @@ function focusTrendFromStrengthCard(exerciseId,loadBasis=null){
  matching.sort((a,b)=>(b.points.at(-1)?.date||"").localeCompare(
   a.points.at(-1)?.date||"")||b.points.length-a.points.length);
  trendFocusKey=matching[0].key;
+ trendFocusSet=setKey&&matching[0].points.some(pt=>pt.setKey===setKey)?{key:trendFocusKey,setKey}:null;
  renderRegionDashboard();
  return true;
 }
@@ -1378,7 +1386,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   unit.textContent="−辅助量 (kg)";svg.append(unit);
  }
  const days=[...new Set(values.map(v=>v.session_date))].sort();
- const xVal=day=>days.length===1?200:32+days.indexOf(day)/(days.length-1)*338;
+ const labels=days.length===1?days:[days[0],days.at(-1)];
+ const xVal=day=>trendDateX(day,days[0],days.at(-1),32,370);
  const byDayPoints=new Map();
  for(const v of values){
   if(!byDayPoints.has(v.session_date))byDayPoints.set(v.session_date,[]);
@@ -1389,7 +1398,11 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  const pointX=v=>{
   const sameDay=byDayPoints.get(v.session_date);
   const index=sameDay.indexOf(v);
-  const step=Math.min(9,36/Math.max(1,sameDay.length-1));
+  const dayIndex=days.indexOf(v.session_date),cx=xVal(v.session_date);
+  const prevGap=dayIndex>0?cx-xVal(days[dayIndex-1]):Infinity;
+  const nextGap=dayIndex+1<days.length?xVal(days[dayIndex+1])-cx:Infinity;
+  const step=Math.min(9,36/Math.max(1,sameDay.length-1),
+   Math.min(prevGap,nextGap)*.45/Math.max(1,sameDay.length-1));
   return xVal(v.session_date)+(index-(sameDay.length-1)/2)*step;
  };
  const yVal=num=>199-(num-lo)/(hi-lo)*160;
@@ -1404,16 +1417,11 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   const y=28+i*42;
   svg.append(el("line",{x1:31,y1:y,x2:378,y2:y,stroke:"#365249","stroke-width":.8}));
  }
- const labels=[days[0],days[days.length-1]];
- drawGymChanges(svg,el,{first:labels[0],last:labels[1],top:28,bottom:199,
-  left:8,right:392,x:day=>{
-   const i=days.findIndex(d=>d>=day);
-   const before=days[i-1],after=days[i];
-   const ratio=(trendMillis(day)-trendMillis(before))/(trendMillis(after)-trendMillis(before));
-   return xVal(before)+ratio*(xVal(after)-xVal(before));
-  }});
+ drawGymChanges(svg,el,{first:days[0],last:days.at(-1),top:28,bottom:199,
+  left:8,right:392,x:xVal});
  for(let i=0;i<labels.length;i++){
-  const t=el("text",{x:i?375:32,y:217,"text-anchor":i?"end":"start",
+  const t=el("text",{x:labels.length===1?201:i?370:32,y:217,
+    "text-anchor":labels.length===1?"middle":i?"end":"start",
     fill:"#9eafa7","font-size":10});
   t.textContent=labels[i].slice(5);svg.append(t);
  }
@@ -1483,7 +1491,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
    editAction.disabled=!v.id;
    editAction.onclick=()=>window.BodyTraceWorkoutEditor?.open(v);
    for(const entry of recentButtons)entry.button.classList.toggle("active",entry.value===v);
-   if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis);
+   if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis,trendSetKey(v,v.sequence));
   };
   hit.addEventListener("click",()=>selectPoint(true));
   hit.addEventListener("keydown",event=>{
@@ -1523,8 +1531,15 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   }
   status.append(note);
  }
- // On each sync, show the newest SAVED set without requiring a dot tap.
- if(pointSelectors.length)pointSelectors[pointSelectors.length-1].select();
+ // On each sync, preserve an exact shared point; otherwise show the most recent set.
+ const card=chart.closest(".strength-exercise-card");
+ card.selectTrendSet=setKey=>{
+  const selected=pointSelectors.find(entry=>trendSetKey(entry.value,entry.value.sequence)===setKey);
+  if(selected)selected.select();
+  return !!selected;
+ };
+ if(!(trendFocusSet?.key===trendFocusKey&&trendFocusKey?.split("|")[0]===ex&&card.selectTrendSet(trendFocusSet.setKey)))
+  pointSelectors.at(-1)?.select();
  disclaimer.textContent=isAssist?
   "纵轴按负辅助量绘制，辅助越少越靠上；点开仍显示器械标称辅助量。红点表示0次失败，不参与连线。":
   "部位色点按负重/简化Epley e1RM展示（仅1–15次）；红点按尝试重量定位，表示0次失败，不是测得的1RM、不参与连线。";

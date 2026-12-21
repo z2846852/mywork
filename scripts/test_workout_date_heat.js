@@ -147,7 +147,7 @@ const context={
  toast:message=>{throw Error("Unexpected toast: "+message)}
 };
 linkageApi=vm.runInNewContext(
- "let trendFocusKey=null,trendSelectedPeriod='30',trendStart='',trendEnd='';\n"+
+ "let trendFocusKey=null,trendFocusSet=null,trendSelectedPeriod='30',trendStart='',trendEnd='';\n"+
  linkage+"\n({syncFocusedStrengthCard,focusTrendFromStrengthCard,"+
  "selected:()=>trendFocusKey,clear:()=>{trendFocusKey=null;syncFocusedStrengthCard();}})",
  context);
@@ -188,7 +188,7 @@ assert.ok(trends.includes('const samples=curveValues.flatMap('));
 assert.ok(!trends.includes("const chosenValues=trendFocusKey?"));
 assert.ok(trends.includes("setFocus(null,null); // Empty plot = show all curves again."));
 assert.ok(!trends.includes('clear.textContent="显示全部曲线"'));
-assert.ok(trends.includes("if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis);"));
+assert.ok(trends.includes("if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis,trendSetKey(v,v.sequence));"));
 assert.ok(trends.includes("heading.addEventListener(\"keydown\""));
 assert.ok(trends.includes("button.onclick=()=>entry.select(true);"));
 assert.ok(html.includes('class="trend-dashboard-header"'));

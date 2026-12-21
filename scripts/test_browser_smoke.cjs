@@ -134,7 +134,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.locator('.tabs button[data-page="analytics"]').click();
    await checkLine(page.locator("#analyticsTrendSlot"),73+702/3);
    assert.ok(await shared.evaluate((svg,prior)=>svg===prior,mounted));
-   await checkLine(card,32+169+169/4); // interpolate within the second equal-width interval
+   await checkLine(card,32+338/3); // same elapsed-time fraction as the overview
    assert.equal(await page.locator("#strengthList .gym-change-line").count(),1);
    for(const [id,count] of [["abductor",1],["chest_press",2],["leg_extension",2]]){
     const item=page.locator('.strength-exercise-card[data-exercise-id="'+id+'"]');
@@ -143,7 +143,12 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    }
    assert.equal(await card.locator(".strength-visible-point").count(),3);
    await card.locator(".strength-point-hit").last().click();
-   assert.ok((await card.locator(".strength-point-detail").textContent()).includes("12 kg"));
+   assert.match(await card.locator(".strength-point-detail").textContent(),/12 kg/);
+   assert.equal(await shared.locator(".combined-trend-selected-point").count(),1);
+   const firstLeg=shared.locator('.combined-trend-point[aria-label^="倒蹬"][aria-label*="'+a+'"]').first();
+   await firstLeg.focus();await firstLeg.press("Enter");
+   assert.match(await card.locator(".strength-point-detail").textContent(),new RegExp(a));
+   assert.match(await page.locator(".combined-trend-selection").textContent(),new RegExp(a+".*指数"));
    await page.locator("#trendAdvancedSettings summary").click();
    await page.locator("#trendStartDate").fill(change);
    assert.equal(await shared.locator(".gym-change-line").count(),0);
