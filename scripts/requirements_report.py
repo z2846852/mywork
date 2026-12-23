@@ -12,6 +12,7 @@ SUITES = {
     "PhoneSleepInferenceTest.java": "scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java",
     "test_rest_timer.js": "scripts/test_rest_timer.js",
     "test_workout_date_heat.js": "scripts/test_workout_date_heat.js",
+    "test_trend_dates.js": "scripts/test_trend_dates.js",
     "VoiceLabDspTest.java": "scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java",
     "GitHubApiSyncTest.java": "scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java",
     "test_apk_delta.py": "scripts/test_apk_delta.py",

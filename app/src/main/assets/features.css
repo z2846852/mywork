@@ -679,6 +679,7 @@ body[data-active-page="record"] .page-scroll-shortcuts{
  background:#172d2a;border:1px solid #375447;border-radius:8px;
  padding:7px 9px;color:#bdd7ca;font-size:10.5px;line-height:1.25;
  font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap}
+.strength-day-sets[hidden]{display:none}
 .strength-recent-set.active{border-color:var(--region-accent,#7bbaa0);
  background:#204237;color:#e1f8eb}
 .strength-recent-set:focus-visible{outline:2px solid #f3f5ea;outline-offset:1px}

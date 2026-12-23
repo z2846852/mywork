@@ -167,6 +167,35 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator(".gym-change-line").count(),0);
    await load({days:[]});
   });
+  await run("elapsed-calendar-trend-axis",async()=>{
+   await page.locator('.tabs button[data-page="analytics"]').click();
+   const [first,before,change,after,last]=await page.evaluate(()=>[-27,-19,-18,-17,0].map(n=>plus(today,n)));
+   const row=(day,i,reps=3)=>({id:"fixture-"+i,exercise_id:"leg_press",session_date:day,reps,load_kg:7,exercise_region:"腿"});
+   const workouts=[row(first,0),...Array.from({length:9},(_,i)=>row(before,i+1,i===8?0:3)),row(change,10),row(after,11),...Array.from({length:7},(_,i)=>row(last,12+i))];
+   await page.evaluate(snapshot=>window.bodyTraceReceive({type:"data",cached:true,view_model:snapshot}),
+    {view_schema_version:1,workouts,gym_changes:[change]});
+   const card=page.locator('.strength-exercise-card[data-exercise-id="leg_press"]'),chart=card.locator("svg");
+   const dots=chart.locator(".strength-visible-point");
+   const actual=await dots.evaluateAll(nodes=>nodes.map(n=>({date:n.dataset.date,x:Number(n.getAttribute("cx"))})));
+   const expected=day=>32+338*(Date.parse(day)-Date.parse(first))/(Date.parse(last)-Date.parse(first));
+   for(const point of actual)assert.ok(Math.abs(point.x-expected(point.date))<.01);
+   const boundary=Number(await chart.locator(".gym-change-line").getAttribute("x1"));
+   assert.ok(actual.filter(p=>p.date===before).every(p=>p.x<boundary));
+   assert.ok(actual.filter(p=>p.date===change).every(p=>p.x===boundary));
+   assert.ok(actual.filter(p=>p.date===after).every(p=>p.x>boundary));
+   for(const tick of await chart.locator(".trend-date-tick").evaluateAll(nodes=>nodes.map(n=>({date:n.dataset.date,x:Number(n.getAttribute("x"))}))))
+    assert.ok(Math.abs(tick.x-expected(tick.date))<.01);
+   const hit=chart.locator('.strength-point-hit[data-date="'+before+'"]').first();
+   await hit.focus();await hit.press("Enter");
+   assert.match(await card.locator(".strength-point-detail").innerText(),new RegExp(before));
+   const groups=card.locator(".strength-day-set");
+   assert.equal(await groups.count(),9);
+   await groups.nth(8).click();
+   assert.match(await card.locator(".strength-point-detail").innerText(),/未完成/);
+   assert.equal(await groups.nth(8).getAttribute("aria-pressed"),"true");
+   assert.equal(await card.locator(".strength-edit-action").isEnabled(),true);
+   await page.evaluate(()=>window.bodyTraceReceive({type:"data",cached:true,days:[]}));
+  });
   await run("assisted-trend-direction",async()=>{
    await page.locator('.tabs button[data-page="analytics"]').click();
    await page.evaluate(()=>{

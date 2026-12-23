@@ -423,9 +423,9 @@ function trendRecordedRange(series){
  const dates=series.flatMap(s=>s.points.map(p=>p.date)).sort();
  return {first:dates[0]||"",last:dates[dates.length-1]||""};
 }
-const validTrendDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||"")&&
- !Number.isNaN(Date.parse(x+"T12:00:00Z"));
 const trendMillis=x=>Date.parse(x+"T12:00:00Z");
+const validTrendDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||"")&&
+ Number.isFinite(trendMillis(x))&&new Date(trendMillis(x)).toISOString().slice(0,10)===x;
 function latestTrendWeight(){
  const valid=state.measurements.map((row,index)=>({row,index}))
   .filter(({row})=>validTrendDate(row.reported_date)&&
@@ -450,6 +450,24 @@ function trendSetKey(row,index){
 function trendDateX(day,first,last,left,right){
  const span=trendMillis(last)-trendMillis(first);
  return span>0?left+(trendMillis(day)-trendMillis(first))/span*(right-left):(left+right)/2;
+}
+// Ticks, points, lines and event markers all share the same calendar axis.
+function drawTrendDateTicks(svg,el,{first,last,x,top,bottom,labelY,fontSize,fill}){
+ const dateSpan=Math.round((trendMillis(last)-trendMillis(first))/86400000);
+ const intervals=Math.min(4,dateSpan);
+ const crossYear=first.slice(0,4)!==last.slice(0,4);
+ for(let i=0;i<=intervals;i++){
+  const day=intervals?plus(first,Math.round(dateSpan*i/intervals)):first;
+  const px=x(day);
+  svg.append(el("line",{class:"trend-date-grid","data-date":day,
+   x1:px,y1:top,x2:px,y2:bottom,stroke:"#304d44",
+   "stroke-width":1,"stroke-dasharray":"2 9","pointer-events":"none"}));
+  const label=el("text",{class:"trend-date-tick","data-date":day,x:px,y:labelY,
+   "text-anchor":!intervals?"middle":i===0?"start":i===intervals?"end":"middle",
+   fill,"font-size":fontSize});
+  label.textContent=crossYear?day:day.slice(5);
+  svg.append(label);
+ }
 }
 function trendData(rows,from,end){
  const groups=new Map(),ignored={failed:0,missing:0,highReps:0,other:0};
@@ -653,9 +671,8 @@ function renderRegionDashboard(){
  clip.append(el("rect",{x:70,y:plotTop,width:718,
   height:plotBottom-plotTop}));
  const defs=el("defs");defs.append(clip);svg.append(defs);
- const span=Math.max(0,trendMillis(recorded.last)-trendMillis(recorded.first));
  // Only recorded dates set chart extents. No left-only blank 90-day viewport.
- const x=day=>span===0?775:trendDateX(day,recorded.first,recorded.last,73,775);
+ const x=day=>trendDateX(day,recorded.first,recorded.last,73,775);
  const curveValues=all.map(group=>{
   const base=reference.get(group.key)??group.points[0].value;
   const goal=strengthGoalFor(group.id,group.basis);
@@ -691,24 +708,8 @@ function renderRegionDashboard(){
    stroke:"#b1c7bd","stroke-width":1.4,opacity:".68",
    "stroke-dasharray":"5 6"}));
  }
- const dateSpan=Math.round(span/86400000);
- if(dateSpan>0){
-  const ticks=Math.min(4,dateSpan);
-  for(let i=0;i<=ticks;i++){
-   const day=plus(recorded.first,Math.round(dateSpan*i/ticks));
-   const px=x(day);
-   svg.append(el("line",{x1:px,y1:plotTop,x2:px,y2:plotBottom,
-    stroke:"#304d44","stroke-width":1,"stroke-dasharray":"2 9"}));
-   const label=el("text",{x:px,y:530,
-    "text-anchor":i===0?"start":i===ticks?"end":"middle",
-    fill:"#aecabb","font-size":17});
-   label.textContent=day.slice(5);svg.append(label);
-  }
- }else{
-  const label=el("text",{x:776,y:530,"text-anchor":"end",
-   fill:"#aecabb","font-size":17});
-  label.textContent=recorded.last.slice(5);svg.append(label);
- }
+ drawTrendDateTicks(svg,el,{...recorded,x,top:plotTop,bottom:plotBottom,
+  labelY:530,fontSize:17,fill:"#aecabb"});
  drawGymChanges(svg,el,{...recorded,x,top:plotTop,bottom:plotBottom,
   left:100,right:792,scale:2});
  const details=document.createElement("div");details.className="combined-trend-selection";
@@ -773,7 +774,7 @@ function renderRegionDashboard(){
    svg.append(marker);
    // Accessible named points; pointer activation is handled on SVG itself
    // so that overlapping touch targets never steal clicks.
-   const hit=el("circle",{class:"combined-trend-point",cx:pt.x,cy:pt.y,
+   const hit=el("circle",{class:"combined-trend-point","data-date":pt.point.date,cx:pt.x,cy:pt.y,
     r:11,fill:"transparent","pointer-events":"none",tabindex:0,
     role:"button","aria-label":group.name+" "+pt.point.date+
     (group.assisted?" 趋势值 ":" 估算1RM ")+round1(pt.point.value)+"公斤"});
@@ -1336,7 +1337,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  }
  benchmark.append(status,edit,toggle,editor);
  const list=group.records.map(({row,index})=>({...row,sequence:index}))
-   .filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.session_date||"")&&
+   .filter(r=>validTrendDate(r.session_date)&&
      validNum(r.reps)&&safeNum(r.reps)>=0&&
      validNum(isAssist?r.assistance_kg:r.load_kg))
    .sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.sequence-b.sequence);
@@ -1386,25 +1387,9 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   unit.textContent="−辅助量 (kg)";svg.append(unit);
  }
  const days=[...new Set(values.map(v=>v.session_date))].sort();
- const labels=days.length===1?days:[days[0],days.at(-1)];
  const xVal=day=>trendDateX(day,days[0],days.at(-1),32,370);
- const byDayPoints=new Map();
- for(const v of values){
-  if(!byDayPoints.has(v.session_date))byDayPoints.set(v.session_date,[]);
-  byDayPoints.get(v.session_date).push(v);
- }
- // Same-day records must not be identical pixels; small jitter retains the
- // day coordinate, and the recent-set buttons below allow precise selection.
- const pointX=v=>{
-  const sameDay=byDayPoints.get(v.session_date);
-  const index=sameDay.indexOf(v);
-  const dayIndex=days.indexOf(v.session_date),cx=xVal(v.session_date);
-  const prevGap=dayIndex>0?cx-xVal(days[dayIndex-1]):Infinity;
-  const nextGap=dayIndex+1<days.length?xVal(days[dayIndex+1])-cx:Infinity;
-  const step=Math.min(9,36/Math.max(1,sameDay.length-1),
-   Math.min(prevGap,nextGap)*.45/Math.max(1,sameDay.length-1));
-  return xVal(v.session_date)+(index-(sameDay.length-1)/2)*step;
- };
+ // Every set on the same calendar day has exactly the same x coordinate.
+ // Overlapping sets are selectable via the selected-day buttons below.
  const yVal=num=>199-(num-lo)/(hi-lo)*160;
  if(referenceLine!==null&&Number.isFinite(referenceLine)){
   const rule=el("line",{x1:31,y1:yVal(referenceLine),x2:378,y2:yVal(referenceLine),
@@ -1417,15 +1402,36 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   const y=28+i*42;
   svg.append(el("line",{x1:31,y1:y,x2:378,y2:y,stroke:"#365249","stroke-width":.8}));
  }
+ drawTrendDateTicks(svg,el,{first:days[0],last:days.at(-1),x:xVal,
+  top:28,bottom:199,labelY:217,fontSize:10,fill:"#9eafa7"});
  drawGymChanges(svg,el,{first:days[0],last:days.at(-1),top:28,bottom:199,
   left:8,right:392,x:xVal});
- for(let i=0;i<labels.length;i++){
-  const t=el("text",{x:labels.length===1?201:i?370:32,y:217,
-    "text-anchor":labels.length===1?"middle":i?"end":"start",
-    fill:"#9eafa7","font-size":10});
-  t.textContent=labels[i].slice(5);svg.append(t);
- }
- const byDate=new Map(),points=[],pointSelectors=[],recentButtons=[];
+ const byDate=new Map(),points=[],pointSelectors=[],recentButtons=[],dayButtons=[];
+ const selectedDay=document.createElement("div");
+ selectedDay.className="strength-recent-sets strength-day-sets";
+ selectedDay.hidden=true;
+ let visibleDay=null,selectedValue=null;
+ const updateDayButtons=value=>{
+  if(visibleDay!==value.session_date){
+   visibleDay=value.session_date;
+   selectedDay.replaceChildren();dayButtons.length=0;
+   const entries=pointSelectors.filter(entry=>entry.value.session_date===visibleDay);
+   selectedDay.hidden=entries.length<2;
+   selectedDay.setAttribute("aria-label",visibleDay+" 全部训练组");
+   if(entries.length>1)entries.forEach((entry,i)=>{
+    const button=document.createElement("button");
+    button.type="button";button.className="strength-recent-set strength-day-set";
+    button.textContent=(i+1)+"组 · "+compactStrengthSet(entry.value,ex);
+    button.setAttribute("aria-label",visibleDay+" 第"+(i+1)+"组 "+compactStrengthSet(entry.value,ex));
+    button.onclick=()=>entry.select(true);
+    dayButtons.push({button,value:entry.value});selectedDay.append(button);
+   });
+  }
+  for(const entry of dayButtons){
+   entry.button.classList.toggle("active",entry.value===value);
+   entry.button.setAttribute("aria-pressed",String(entry.value===value));
+  }
+ };
  const editAction=document.createElement("button");
  editAction.type="button";
  editAction.className="secondary mini strength-edit-action";
@@ -1453,8 +1459,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  }
  for(const v of values){
   const failure=isFailedAttempt(v);
-  const cx=pointX(v),cy=yVal(plotValue(v,failure));
-  const point=el("circle",{cx,cy,r:failure?6:4.5,
+  const cx=xVal(v.session_date),cy=yVal(plotValue(v,failure));
+  const point=el("circle",{cx,cy,"data-date":v.session_date,r:failure?6:4.5,
     fill:failure?"#F07780":plotColor,
     stroke:failure?"#ffcbcb":"#0a2419","stroke-width":1});
   point.setAttribute("class","strength-visible-point"+(failure?" failed-point":""));
@@ -1472,12 +1478,13 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
    (failure&&!milestone?"\n尚无此重量后续成功记录":"")+
    (v.note?"\n备注："+v.note:"");
   const tooltip=el("title");tooltip.textContent=hint+extra;point.append(tooltip);
-  const hit=el("circle",{cx,cy,r:17,fill:"transparent",
+  const hit=el("circle",{cx,cy,"data-date":v.session_date,r:17,fill:"transparent",
     "pointer-events":"all",tabindex:0,role:"button",
     "aria-label":"查看 "+hint});
   hit.setAttribute("class","strength-point-hit");
   hit.style.cursor="pointer";
   const selectPoint=(syncUpper=false)=>{
+   selectedValue=v;
    for(const other of points){
     other.setAttribute("r",other.dataset.normalRadius);
     other.setAttribute("stroke",other.classList.contains("failed-point")?"#ffcbcb":"#0a2419");
@@ -1491,17 +1498,36 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
    editAction.disabled=!v.id;
    editAction.onclick=()=>window.BodyTraceWorkoutEditor?.open(v);
    for(const entry of recentButtons)entry.button.classList.toggle("active",entry.value===v);
+   updateDayButtons(v);
    if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis,trendSetKey(v,v.sequence));
   };
-  hit.addEventListener("click",()=>selectPoint(true));
   hit.addEventListener("keydown",event=>{
    if(event.key==="Enter"||event.key===" "){
     event.preventDefault();selectPoint(true);
    }
   });
   svg.append(point,hit);
-  pointSelectors.push({value:v,select:selectPoint});
+  pointSelectors.push({value:v,select:selectPoint,cx,cy});
  }
+ // Large touch targets can overlap nearby dates. Select by the nearest visual
+ // center, not whichever transparent circle happened to be painted last.
+ svg.addEventListener("click",event=>{
+  const matrix=svg.getScreenCTM();
+  if(!matrix)return;
+  const tap=svg.createSVGPoint();tap.x=event.clientX;tap.y=event.clientY;
+  const p=tap.matrixTransform(matrix.inverse());
+  let closest=null,best=17**2;
+  for(const entry of pointSelectors){
+   const distance=(entry.cx-p.x)**2+(entry.cy-p.y)**2;
+   if(distance<best||(distance===best&&entry.value===selectedValue)){
+    closest=entry;best=distance;
+   }
+  }
+  if(closest){
+   event.stopPropagation();
+   closest.select(true);
+  }
+ });
  const recent=document.createElement("div");
  recent.className="strength-recent-sets";
  recent.setAttribute("aria-label","最近六次记录（可点击查看）");
@@ -1516,7 +1542,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   recentButtons.push({button,value:entry.value});
   recent.append(button);
  }
- chart.append(svg,detail,recent);
+ chart.append(svg,detail,selectedDay,recent);
  chart.append(editAction);
  if(!goal.hidden&&referenceLine!==null&&Number.isFinite(referenceLine)&&completed.length){
   const strongest=Math.max(...tracked);

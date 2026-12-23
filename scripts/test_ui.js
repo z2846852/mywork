@@ -1415,7 +1415,7 @@ assert.ok(features.includes('const assisted=row.exercise_id==="assisted_pullup"'
 assert.ok(features.includes('Math.max(0,bodyWeight-load)'));
 assert.ok(features.includes('estimate=effective*(1+reps/30)'));
 assert.ok(features.includes('group.days.set(day'));
-assert.ok(features.includes('const x=day=>span===0?775:73+'));
+assert.ok(features.includes('const x=day=>trendDateX(day,recorded.first,recorded.last,73,775)'));
 assert.ok(features.includes('function trendRelativeIndex(value,reference,assisted,exerciseId="",goalEstimate=null)'));
 assert.ok(!features.includes('const trendDisplayRegions='));
 assert.ok(!features.includes('const trendRegionLanes='));
@@ -1747,9 +1747,9 @@ const compact=vm.runInNewContext(
  {validNum:x=>x!==""&&x!=null&&Number.isFinite(Number(x)),
   isFailedAttempt:r=>r.attempt_status==="failed"||String(r.reps).trim()==="0"});
 assert.equal(compact(updated[0].latestRow,"smith_bench"),"30 kg × 5 次");
-assert.ok(features.includes('const byDayPoints=new Map()'));
-assert.ok(features.includes('const cx=pointX(v)'));
-assert.ok(features.includes('pointSelectors[pointSelectors.length-1].select()'));
+assert.ok(features.includes('const cx=xVal(v.session_date)'));
+assert.ok(features.includes('pointSelectors.at(-1)?.select()'));
+assert.ok(features.includes('strength-day-sets'));
 assert.ok(features.includes('strength-recent-sets'));
 assert.ok(!features.includes('（重量标注待核实）'),
  "Unspecified recording basis must not overwhelm user-facing chart labels");

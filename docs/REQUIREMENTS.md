@@ -45,7 +45,7 @@
 
 | MW-AR-034 | 器械标称重量与滑轮倍率独立记录，趋势使用等效重量。 | 1:1、2:1可切换；90kg ÷2为45kg；原始标称、倍率和等效重量同步保存，每个动作独立记忆1×/2×选择，重启仍保留，未设置时优先沿用最近倍率（无记录默认1×），编辑/历史趋势不重复换算。 | [test_ui.js](../scripts/test_ui.js), 真机 |
 
-| MW-AR-036 | 训练趋势能标注换健身房的日期。 | 私有日记录上的换场馆标记在跨越该日期的概况及单项训练曲线上以竖虚线出现，不要求当天有点；仅有一侧数据时不画，不改变范围、负重或身体、睡眠图。 | [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
+| MW-AR-036 | 训练趋势能标注换健身房的日期。 | 私有日记录上的换场馆标记在跨越该日期的概况及单项训练曲线上以竖虚线出现，不要求当天有点；仅有一侧数据时不画，不改变范围、负重或身体、睡眠图。训练组、折线、刻度、换场馆标记共用自然日横坐标，同日不横移，重叠组均可选中编辑。 | [test_trend_dates.js](../scripts/test_trend_dates.js), [GitHubApiSyncTest.java](../scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 ## 声音与发音
 
