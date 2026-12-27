@@ -28,14 +28,13 @@ final class SleepYamnetClassifier implements AutoCloseable {
     private static final int RATE=16000;
     private static final int WINDOW=15600;
     private static final int STRIDE=16000;
-    private static final int SPEECH=0, BREATHING=36, WHEEZE=37, SNORING=38, GASP=39, PANT=40, SNORT=41, COUGH=42, SNIFF=45, CLASSES=521;
     private double pulseSnore,pulseBreathing,pulseOther,contextSnore,contextBreathing,contextOther;
 
     private final Interpreter interpreter;
     private final float[] ring=new float[WINDOW];
     private final ByteBuffer input=ByteBuffer.allocateDirect(WINDOW*4)
             .order(ByteOrder.nativeOrder());
-    private final float[][] output=new float[1][CLASSES];
+    private final float[][] output=new float[1][YamnetScores.CLASSES];
     private final ArrayList<Double> scores=new ArrayList<>();
     private final ArrayList<Double> speechScores=new ArrayList<>();
     private int sourceRate,channels,channelPos;
@@ -75,7 +74,7 @@ final class SleepYamnetClassifier implements AutoCloseable {
             if(interpreter.getInputTensor(0).dataType()!=DataType.FLOAT32 ||
                     interpreter.getOutputTensor(0).dataType()!=DataType.FLOAT32 ||
                     !Arrays.equals(in,expected) ||
-                    !(out.length==2&&out[0]==1&&out[1]==CLASSES)) {
+                    !(out.length==2&&out[0]==1&&out[1]==YamnetScores.CLASSES)) {
                 throw new IllegalStateException("YAMNet 张量不匹配: 输入 "+
                     Arrays.toString(in)+", 输出 "+Arrays.toString(out));
             }
@@ -125,12 +124,12 @@ final class SleepYamnetClassifier implements AutoCloseable {
                 input.putFloat(ring[(writeHead+i)%WINDOW]);
             input.rewind();
             interpreter.run(input,output);
-            contextSnore=output[0][SNORING];contextBreathing=output[0][BREATHING];contextOther=otherScore();
+            contextSnore=YamnetScores.snore(output[0]);contextBreathing=YamnetScores.breathing(output[0]);contextOther=YamnetScores.other(output[0]);
             // A snort is a different AudioSet label; do not silently count it as Snoring.
-            float score=output[0][SNORING];
+            float score=YamnetScores.snore(output[0]);
             if(!Float.isFinite(score))throw new IllegalStateException("YAMNet returned non-finite Snoring score");
             scores.add(Math.round(Math.max(0,Math.min(1,score))*1000)/1000.0);
-            float speech=output[0][SPEECH];
+            float speech=YamnetScores.speech(output[0]);
             speechScores.add(Math.round(Math.max(0,Math.min(1,
                 Float.isFinite(speech)?speech:0))*1000)/1000.0);
         }
@@ -144,11 +143,10 @@ final class SleepYamnetClassifier implements AutoCloseable {
         input.clear();
         for(int i=0;i<WINDOW;i++)input.putFloat(i>=offset&&i<offset+length?pcm[i-offset]/32768f:0f);
         input.rewind();interpreter.run(input,output);
-        pulseSnore=output[0][SNORING];pulseBreathing=output[0][BREATHING];
-        pulseOther=otherScore();
+        pulseSnore=YamnetScores.snore(output[0]);pulseBreathing=YamnetScores.breathing(output[0]);
+        pulseOther=YamnetScores.other(output[0]);
         return FeedbackPolicy.confirmSnore(pulseSnore,pulseBreathing,pulseOther,threshold);
     }
-    private double otherScore(){double max=0;for(int k:new int[]{SPEECH,WHEEZE,GASP,PANT,SNORT,COUGH,SNIFF})max=Math.max(max,output[0][k]);return max;}
     boolean contextConfirms(double threshold){return FeedbackPolicy.contextSnore(contextSnore,contextBreathing,contextOther,threshold);}
     boolean strongContextConfirms(double threshold){return FeedbackPolicy.strongContextSnore(contextSnore,contextBreathing,contextOther,threshold);}
     double contextSnore(){return contextSnore;}

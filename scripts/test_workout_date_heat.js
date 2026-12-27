@@ -300,11 +300,14 @@ const handoffStart=script.indexOf("function applyTrialToRecord(){");
 const handoffEnd=script.indexOf("function refresh(reset=true){",handoffStart);
 assert.ok(handoffStart>0&&handoffEnd>handoffStart);
 const formFields={
- recordKg:{value:"30"},recordReps:{value:"15"},suggestedLoad:{textContent:""}
+ recordKg:{value:"30"},recordReps:{value:"15"},suggestedLoad:{textContent:""},
+ recordExercise:{value:"chest_press"},recordLoadBasis:{value:"machine"},
+ recordPulleyField:{},recordPulleyRatio:{setAttribute(){}},recordPulleyTwo:{setAttribute(){}},
+ recordPulleyEquivalent:{textContent:""}
 };
 let notice="";
 const handoffContext={
- current:{e1rm:60},
+ selectedPulleyRatio:2, current:{e1rm:60},
  node:{kg:{value:"45.26"},reps:{value:"8.4"}},
  num:value=>value!==""&&value!=null&&Number.isFinite(Number(value))?Number(value):null,
  round:value=>Number(value.toFixed(1)),
@@ -312,11 +315,15 @@ const handoffContext={
  showHint:message=>{notice=message;},
  weightEditedByUser:false,repsEditedByUser:false,trainingFormDirty:false
 };
-const handoff=vm.runInNewContext(script.slice(handoffStart,handoffEnd)+
+const pulleyStart=script.indexOf("function recordPulleyAllowed(){");
+const pulleyEnd=script.indexOf("function nominalForRecord(",pulleyStart);
+assert.ok(pulleyStart>=0&&pulleyEnd>pulleyStart);
+const handoff=vm.runInNewContext(script.slice(pulleyStart,pulleyEnd)+script.slice(handoffStart,handoffEnd)+
  "\n({applyTrialToRecord,flags:()=>({weightEditedByUser,repsEditedByUser,trainingFormDirty})})",
  handoffContext);
 assert.equal(handoff.applyTrialToRecord(),true);
 assert.equal(formFields.recordKg.value,"45.3");
+assert.equal(formFields.recordPulleyEquivalent.textContent,"等效 22.65 kg");
 assert.equal(formFields.recordReps.value,"8");
 assert.ok(notice.includes("上方"));
 assert.deepEqual(JSON.parse(JSON.stringify(handoff.flags())),{
@@ -326,6 +333,7 @@ handoffContext.node.kg.value="31.2";handoffContext.node.reps.value="17.7";
 assert.equal(handoff.applyTrialToRecord(),true);
 assert.equal(formFields.recordKg.value,"31.2");
 assert.equal(formFields.recordReps.value,"18");
+assert.equal(formFields.recordPulleyEquivalent.textContent,"等效 15.6 kg");
 handoffContext.node.kg.value="500.2";
 assert.equal(handoff.applyTrialToRecord(),false);
 assert.equal(formFields.recordKg.value,"31.2",

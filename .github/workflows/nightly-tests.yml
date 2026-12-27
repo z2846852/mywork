@@ -244,6 +244,14 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           mkdir -p "$d"
           curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
+      - name: Exercise model score routing and catalog wire contracts
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{YamnetScores,ExerciseCatalog}.java scripts/java_tests/com/z2846852/bodytrace/{YamnetScoresTest,ExerciseCatalogTest}.java
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.YamnetScoresTest
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.ExerciseCatalogTest
       - name: Validate durable JSON recovery
         if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
         run: |
