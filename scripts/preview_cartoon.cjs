@@ -12,6 +12,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
  const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
  try{
   const page=await browser.newPage({viewport:{width:390,height:900},deviceScaleFactor:2});
+  // Fix the browser clock to the synthetic fixture month, not the CI run date.
+  await page.clock.setFixedTime(new Date("2026-11-25T12:00:00+08:00"));
   const errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
