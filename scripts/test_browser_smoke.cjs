@@ -110,7 +110,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
   });
   await run("gym-change-trends",async()=>{
    await page.locator('.tabs button[data-page="home"]').click();
-   const [a,b,change,c]=await page.evaluate(()=>[-27,-24,-18,0].map(n=>plus(today,n)));
+   const [a,b,change,c]=await page.evaluate(()=>[-27,-20,-18,0].map(n=>plus(today,n)));
    const row=(exercise_id,session_date)=>({exercise_id,session_date,reps:6,load_kg:12,
     exercise_region:exercise_id==="chest_press"?"胸":"腿"});
    const workouts=[row("leg_press",a),row("leg_press",b),row("leg_press",c),
@@ -167,9 +167,9 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator(".gym-change-line").count(),0);
    await load({days:[]});
   });
-  await run("elapsed-calendar-trend-axis",async()=>{
+  await run("segmented-calendar-trend-axis",async()=>{
    await page.locator('.tabs button[data-page="analytics"]').click();
-   const [first,before,change,after,last]=await page.evaluate(()=>[-27,-19,-18,-17,0].map(n=>plus(today,n)));
+   const [first,before,change,after,last]=await page.evaluate(()=>[-180,-19,-18,-17,0].map(n=>plus(today,n)));
    const row=(day,i,reps=3)=>({id:"fixture-"+i,exercise_id:"leg_press",session_date:day,reps,load_kg:7,exercise_region:"腿"});
    const workouts=[row(first,0),...Array.from({length:9},(_,i)=>row(before,i+1,i===8?0:3)),row(change,10),row(after,11),...Array.from({length:7},(_,i)=>row(last,12+i))];
    await page.evaluate(snapshot=>window.bodyTraceReceive({type:"data",cached:true,view_model:snapshot}),
@@ -177,11 +177,27 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    const card=page.locator('.strength-exercise-card[data-exercise-id="leg_press"]'),chart=card.locator("svg");
    const dots=chart.locator(".strength-visible-point");
    const actual=await dots.evaluateAll(nodes=>nodes.map(n=>({date:n.dataset.date,x:Number(n.getAttribute("cx"))})));
-   const expected=day=>32+338*(Date.parse(day)-Date.parse(first))/(Date.parse(last)-Date.parse(first));
+   await page.locator('.trend-period[data-period="all"]').click();
+   const offset=day=>{
+    const n=(Date.parse(day)-Date.parse(first))/86400000;
+    return n<=161?n*7/161:7+n-161;
+   };
+   const expected=day=>32+338*offset(day)/26;
+   const shared=page.locator("#regionTrendGrid svg");
+   for(const plot of [chart,shared]){
+    const folds=plot.locator(".trend-axis-fold");
+    assert.equal(await folds.count(),1);
+    assert.equal(await folds.getAttribute("data-days"),"160");
+    assert.equal(await folds.getAttribute("data-from"),first);
+    assert.equal(await folds.getAttribute("data-to"),before);
+   }
+   const overview=await shared.locator(".combined-trend-point").evaluateAll(nodes=>nodes.map(n=>({day:n.dataset.date,x:Number(n.getAttribute("cx"))})));
+   for(const point of overview)assert.ok(Math.abs(point.x-(73+702*offset(point.day)/26))<.01);
    for(const point of actual)assert.ok(Math.abs(point.x-expected(point.date))<.01);
    const boundary=Number(await chart.locator(".gym-change-line").getAttribute("x1"));
    assert.ok(actual.filter(p=>p.date===before).every(p=>p.x<boundary));
    assert.ok(actual.filter(p=>p.date===change).every(p=>p.x===boundary));
+   assert.ok(actual.find(p=>p.date===before).x-actual[0].x<338/3);
    assert.ok(actual.filter(p=>p.date===after).every(p=>p.x>boundary));
    for(const tick of await chart.locator(".trend-date-tick").evaluateAll(nodes=>nodes.map(n=>({date:n.dataset.date,x:Number(n.getAttribute("x"))}))))
     assert.ok(Math.abs(tick.x-expected(tick.date))<.01);
@@ -194,6 +210,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.match(await card.locator(".strength-point-detail").innerText(),/未完成/);
    assert.equal(await groups.nth(8).getAttribute("aria-pressed"),"true");
    assert.equal(await card.locator(".strength-edit-action").isEnabled(),true);
+   await page.locator('.trend-period[data-period="30"]').click();
    await page.evaluate(()=>window.bodyTraceReceive({type:"data",cached:true,days:[]}));
   });
   await run("assisted-trend-direction",async()=>{

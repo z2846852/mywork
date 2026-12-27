@@ -1423,7 +1423,7 @@ const estimateFor=vm.runInNewContext('(load,reps,assisted)=>'+features.match(/co
 assert.equal(estimateFor(40,6,true),-40);
 assert.equal(estimateFor(40,6,false),48);
 assert.ok(features.includes('group.days.set(day'));
-assert.ok(features.includes('const x=day=>trendDateX(day,recorded.first,recorded.last,73,775)'));
+assert.ok(features.includes('const axis=createTrendCalendarAxis(all.flatMap(s=>s.points.map(p=>p.date)),73,775)'));
 assert.ok(features.includes('function trendRelativeIndex(value,reference,assisted,exerciseId="",goalEstimate=null)'));
 assert.ok(!features.includes('const trendDisplayRegions='));
 assert.ok(!features.includes('const trendRegionLanes='));

@@ -451,19 +451,104 @@ function trendDateX(day,first,last,left,right){
  const span=trendMillis(last)-trendMillis(first);
  return span>0?left+(trendMillis(day)-trendMillis(first))/span*(right-left):(left+right)/2;
 }
-// Ticks, points, lines and event markers all share the same calendar axis.
-function drawTrendDateTicks(svg,el,{first,last,x,top,bottom,labelY,fontSize,fill}){
+// Preserve the elapsed-day scale within active periods; compress only long gaps.
+const TREND_GAP_THRESHOLD=21,TREND_GAP_DISPLAY_DAYS=7,TREND_DAY_MS=86400000;
+function createTrendCalendarAxis(dates,left,right){
+ const days=[...new Set(dates.filter(validTrendDate))].sort();
+ const first=days[0],last=days.at(-1),gaps=[];
+ const elapsed=day=>(trendMillis(day)-trendMillis(first))/TREND_DAY_MS;
+ let removed=0;
+ for(let i=1;i<days.length;i++){
+  const start=elapsed(days[i-1]),end=elapsed(days[i]),duration=end-start;
+  if(duration<=TREND_GAP_THRESHOLD)continue;
+  gaps.push({from:days[i-1],to:days[i],start,end,duration,blankDays:duration-1,
+   displayStart:start-removed,displayEnd:start-removed+TREND_GAP_DISPLAY_DAYS});
+  removed+=duration-TREND_GAP_DISPLAY_DAYS;
+ }
+ const span=elapsed(last)-removed;
+ const offset=day=>{
+  const actual=elapsed(day);let reduction=0;
+  for(const gap of gaps){
+   if(actual<=gap.start)break;
+   reduction+=Math.min(actual-gap.start,gap.duration)*(1-TREND_GAP_DISPLAY_DAYS/gap.duration);
+   if(actual<gap.end)break;
+  }
+  return actual-reduction;
+ };
+ const x=day=>!gaps.length?trendDateX(day,first,last,left,right):
+  left+offset(day)/span*(right-left);
+ // A tick in a compressed gap snaps to a real boundary, never a fictitious even date.
+ const dayAt=display=>{
+  let expansion=0;
+  for(const gap of gaps){
+   if(display<=gap.displayStart)break;
+   if(display<gap.displayEnd)
+    return display-gap.displayStart<=gap.displayEnd-display?gap.from:gap.to;
+   expansion+=gap.duration-TREND_GAP_DISPLAY_DAYS;
+  }
+  return plus(first,Math.round(display+expansion));
+ };
+ return {first,last,x,gaps,span,dayAt,
+  crossesFold:(from,to)=>gaps.some(g=>from<=g.from&&to>=g.to)};
+}
+function splitTrendSegments(items,date,axis){
+ const segments=[];
+ for(const item of items){
+  const previous=segments.at(-1);
+  if(!previous||axis.crossesFold(date(previous.at(-1)),date(item)))segments.push([item]);
+  else previous.push(item);
+ }
+ return segments;
+}
+function trendFoldSummary(axis){
+ return axis.gaps.length?" · 折叠 "+axis.gaps.length+" 段空白期（共 "+
+  axis.gaps.reduce((sum,g)=>sum+g.blankDays,0)+" 天，无图中记录）":"";
+}
+function drawTrendFolds(svg,el,axis,{top,bottom,fontSize}){
+ svg.setAttribute("data-fold-count",axis.gaps.length);
+ for(const gap of axis.gaps){
+  const left=axis.x(gap.from),right=axis.x(gap.to),mid=(left+right)/2;
+  const mark=el("g",{class:"trend-axis-fold","data-from":gap.from,"data-to":gap.to,
+   "data-days":gap.blankDays,"pointer-events":"none"});
+  const title=el("title");title.textContent=gap.from+" 至 "+gap.to+"：中间 "+gap.blankDays+" 天无图中记录，时间已压缩";
+  mark.append(title);
+  const width=Math.min(right-left,12*fontSize);
+  mark.append(el("rect",{x:mid-width/2,y:top,width,height:bottom-top,
+   fill:"#aecabb",opacity:".045"}));
+  for(const dx of [-.28,.28])mark.append(el("line",{x1:mid+dx*fontSize-fontSize*.21,
+   y1:bottom+fontSize*.35,x2:mid+dx*fontSize+fontSize*.21,y2:bottom-fontSize*.35,
+   stroke:"#d9be84","stroke-width":1.6}));
+  const caption=gap.blankDays+"天";
+  if(right-left>=fontSize*(caption.length*.7+1)){
+   const label=el("text",{x:mid,y:bottom-fontSize*.8,fill:"#d9be84",
+    "font-size":fontSize,"text-anchor":"middle"});
+   label.textContent=caption;mark.append(label);
+  }
+  svg.append(mark);
+ }
+}
+// Ticks, points, lines and event markers all share the same segmented calendar axis.
+function drawTrendDateTicks(svg,el,{first,last,x,axis,top,bottom,labelY,fontSize,fill}){
  const dateSpan=Math.round((trendMillis(last)-trendMillis(first))/86400000);
  const intervals=Math.min(4,dateSpan);
  const crossYear=first.slice(0,4)!==last.slice(0,4);
- for(let i=0;i<=intervals;i++){
-  const day=intervals?plus(first,Math.round(dateSpan*i/intervals)):first;
-  const px=x(day);
+ let ticks=Array.from({length:intervals+1},(_,i)=>intervals?plus(first,Math.round(dateSpan*i/intervals)):first);
+ if(axis?.gaps.length){
+  const minSpacing=fontSize*(crossYear?6.3:3.6);
+  const candidates=[...new Set([first,...Array.from({length:3},(_,i)=>axis.dayAt(axis.span*(i+1)/4)),last])].sort();
+  ticks=[first];
+  for(const day of candidates.slice(1,-1)){
+   if(x(day)-x(ticks.at(-1))>=minSpacing&&x(last)-x(day)>=minSpacing)ticks.push(day);
+  }
+  ticks.push(last);
+ }
+ for(let i=0;i<ticks.length;i++){
+  const day=ticks[i],px=x(day);
   svg.append(el("line",{class:"trend-date-grid","data-date":day,
    x1:px,y1:top,x2:px,y2:bottom,stroke:"#304d44",
    "stroke-width":1,"stroke-dasharray":"2 9","pointer-events":"none"}));
   const label=el("text",{class:"trend-date-tick","data-date":day,x:px,y:labelY,
-   "text-anchor":!intervals?"middle":i===0?"start":i===intervals?"end":"middle",
+   "text-anchor":ticks.length===1?"middle":i===0?"start":i===ticks.length-1?"end":"middle",
    fill,"font-size":fontSize});
   label.textContent=crossYear?day:day.slice(5);
   svg.append(label);
@@ -672,7 +757,9 @@ function renderRegionDashboard(){
   height:plotBottom-plotTop}));
  const defs=el("defs");defs.append(clip);svg.append(defs);
  // Only recorded dates set chart extents. No left-only blank 90-day viewport.
- const x=day=>trendDateX(day,recorded.first,recorded.last,73,775);
+ const axis=createTrendCalendarAxis(all.flatMap(s=>s.points.map(p=>p.date)),73,775);
+ const x=axis.x;
+ status.textContent+=trendFoldSummary(axis);
  const curveValues=all.map(group=>{
   const base=reference.get(group.key)??group.points[0].value;
   const goal=strengthGoalFor(group.id,group.basis);
@@ -708,7 +795,8 @@ function renderRegionDashboard(){
    stroke:"#b1c7bd","stroke-width":1.4,opacity:".68",
    "stroke-dasharray":"5 6"}));
  }
- drawTrendDateTicks(svg,el,{...recorded,x,top:plotTop,bottom:plotBottom,
+ drawTrendFolds(svg,el,axis,{top:plotTop,bottom:plotBottom,fontSize:17});
+ drawTrendDateTicks(svg,el,{...recorded,x,axis,top:plotTop,bottom:plotBottom,
   labelY:530,fontSize:17,fill:"#aecabb"});
  drawGymChanges(svg,el,{...recorded,x,top:plotTop,bottom:plotBottom,
   left:100,right:792,scale:2});
@@ -751,10 +839,11 @@ function renderRegionDashboard(){
   const {group,pts}=curve;
   const focused=trendFocusKey===group.key;
   const dimmed=!!trendFocusKey&&!focused;
+  for(const segment of splitTrendSegments(pts,p=>p.point.date,axis)){
   const line=el("polyline",{
    class:"combined-trend-line"+(focused?" selected":"")+(dimmed?" muted":""),
    "data-key":group.key,"data-region":group.region,
-   points:pts.map(p=>p.x+","+p.y).join(" "),
+   points:segment.map(p=>p.x+","+p.y).join(" "),
    fill:"none",stroke:group.color,
    "stroke-width":focused?5.2:3.1,
    "stroke-linejoin":"round","stroke-linecap":"round",
@@ -763,6 +852,7 @@ function renderRegionDashboard(){
   if(group.dash)line.setAttribute("stroke-dasharray",group.dash);
   line.setAttribute("pointer-events","none");
   svg.append(line);
+  }
   for(const pt of pts){
    const marker=svgMarker(group.marker,pt.x,pt.y,group.color,focused?8:6);
    if(pt===focusPoint){
@@ -797,7 +887,7 @@ function renderRegionDashboard(){
     const dx=p.x-px,dy=p.y-py;
     const pointDistance=dx*dx+dy*dy;
     if(pointDistance<best){best=pointDistance;chosen={curve,pt:p};}
-    if(i===0)continue;
+    if(i===0||axis.crossesFold(curve.pts[i-1].point.date,p.point.date))continue;
     const a=curve.pts[i-1],vx=p.x-a.x,vy=p.y-a.y;
     const t=Math.max(0,Math.min(1,
      ((px-a.x)*vx+(py-a.y)*vy)/Math.max(1e-8,vx*vx+vy*vy)));
@@ -886,7 +976,7 @@ function renderRegionDashboard(){
   "点选曲线会高亮并将对应单动作图表置顶；点击空白恢复最近训练排序，纵轴不变。"+
   "这些是自定训练目标，不是普通成年人的平均力量或人口百分位；"+
   "器械刻度受滑轮倍率和不同型号影响，不适宜跨机器比较。"+
-  "总图每天只连最佳组，动作详情显示每组。未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
+  "总图每天只连最佳组，动作详情显示每组。相邻记录日相隔超过21天时压缩为7天宽度，断开折线并标注空白天数；其他间隔仍按自然日比例。未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
  help.append(heading,note);legendHost.append(help);
  syncFocusedStrengthCard();
 }
@@ -1387,7 +1477,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   unit.textContent="−辅助量 (kg)";svg.append(unit);
  }
  const days=[...new Set(values.map(v=>v.session_date))].sort();
- const xVal=day=>trendDateX(day,days[0],days.at(-1),32,370);
+ const axis=createTrendCalendarAxis(days,32,370);
+ const xVal=axis.x;
  // Every set on the same calendar day has exactly the same x coordinate.
  // Overlapping sets are selectable via the selected-day buttons below.
  const yVal=num=>199-(num-lo)/(hi-lo)*160;
@@ -1402,7 +1493,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   const y=28+i*42;
   svg.append(el("line",{x1:31,y1:y,x2:378,y2:y,stroke:"#365249","stroke-width":.8}));
  }
- drawTrendDateTicks(svg,el,{first:days[0],last:days.at(-1),x:xVal,
+ drawTrendFolds(svg,el,axis,{top:28,bottom:199,fontSize:10});
+ drawTrendDateTicks(svg,el,{first:days[0],last:days.at(-1),x:xVal,axis,
   top:28,bottom:199,labelY:217,fontSize:10,fill:"#9eafa7"});
  drawGymChanges(svg,el,{first:days[0],last:days.at(-1),top:28,bottom:199,
   left:8,right:392,x:xVal});
@@ -1448,8 +1540,8 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
   const old=byDate.get(v.session_date);
   if(old===undefined||numeric>old)byDate.set(v.session_date,numeric);
  }
- if(byDate.size>1){
-  const lineDays=[...byDate.keys()].sort();
+ for(const lineDays of splitTrendSegments([...byDate.keys()].sort(),d=>d,axis)){
+  if(lineDays.length<2)continue;
   const poly=el("polyline",{
     points:lineDays.map(d=>xVal(d)+","+yVal(byDate.get(d))).join(" "),
     fill:"none",stroke:plotColor,"stroke-width":2,"stroke-opacity":0.7,
@@ -1569,6 +1661,7 @@ function renderStrengthPlot(group,chart,range,disclaimer,region,benchmark){
  disclaimer.textContent=isAssist?
   "纵轴按负辅助量绘制，辅助越少越靠上；点开仍显示器械标称辅助量。红点表示0次失败，不参与连线。":
   "部位色点按负重/简化Epley e1RM展示（仅1–15次）；红点按尝试重量定位，表示0次失败，不是测得的1RM、不参与连线。";
+ disclaimer.textContent+=trendFoldSummary(axis);
 }
 
 // Basic body diagram is a training-zone schematic, never inferred anatomy.

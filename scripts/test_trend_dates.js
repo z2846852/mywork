@@ -43,7 +43,7 @@ const plot=vm.runInNewContext([
  slice("function trendSetKey(", "function trendData("),
  slice("function drawGymChanges(", "function renderRegionDashboard("),
  slice("function renderStrengthPlot(", "// Basic body diagram"),
- "({renderStrengthPlot,trendDateX,validTrendDate,drawTrendDateTicks})"
+ "({renderStrengthPlot,trendDateX,validTrendDate,drawTrendDateTicks,createTrendCalendarAxis,splitTrendSegments})"
 ].join("\n"),ctx);
 const fixture=(session_date,index,reps=3)=>({id:"fixture-"+index,session_date,load_kg:7,reps});
 const rows=[fixture(first,0), ...Array.from({length:9},(_,i)=>fixture(before,i+1,i===8?0:3)),
@@ -55,20 +55,35 @@ function render(rows){
 function byClass(node,cls){return node.children.filter(n=>n.classList.contains(cls));}
 const svg=render(rows),dots=byClass(svg,"strength-visible-point"),hits=byClass(svg,"strength-point-hit");
 assert.equal(dots.length,rows.length);
-const expected=(day)=>32+338*(Date.parse(day)-Date.parse(first))/(Date.parse(last)-Date.parse(first));
+const expected=day=>{
+ const n=(Date.parse(day)-Date.parse(first))/86400000;
+ return 32+338*(n<=21?n:21+(n-21)*7/58)/28;
+};
+assert.equal(svg.getAttribute("data-fold-count"),"1");
+const fold=byClass(svg,"trend-axis-fold")[0];
+assert.equal(fold.getAttribute("data-from"),after);
+assert.equal(fold.getAttribute("data-to"),last);
+assert.equal(fold.getAttribute("data-days"),"57");
+assert.match(disclaimer.textContent,/折叠 1 段/);
+assert.equal(svg.children.filter(n=>n.tag==="polyline").length,1);
+assert.ok(!svg.children.find(n=>n.tag==="polyline").getAttribute("points").includes(expected(last)+","));
 for(let i=0;i<rows.length;i++){
  assert.equal(dots[i].getAttribute("data-date"),rows[i].session_date);
  assert.ok(Math.abs(Number(dots[i].getAttribute("cx"))-expected(rows[i].session_date))<1e-9);
  assert.equal(dots[i].getAttribute("cx"),hits[i].getAttribute("cx"));
 }
 const marker=byClass(svg,"gym-change-line")[0];
-assert.equal(Number(marker.getAttribute("x1")),expected(change));
+assert.ok(Math.abs(Number(marker.getAttribute("x1"))-expected(change))<1e-9);
 assert.ok(Number(dots[9].getAttribute("cx"))<Number(marker.getAttribute("x1")));
 assert.equal(dots[10].getAttribute("cx"),marker.getAttribute("x1"));
 assert.ok(Number(dots[11].getAttribute("cx"))>Number(marker.getAttribute("x1")));
-for(const tick of byClass(svg,"trend-date-tick"))
- assert.equal(Number(tick.getAttribute("x")),expected(tick.getAttribute("data-date")));
-assert.equal(byClass(svg,"trend-date-tick").length,5);
+for(const tick of byClass(svg,"trend-date-tick")){
+ const day=tick.getAttribute("data-date");
+ assert.ok(Math.abs(Number(tick.getAttribute("x"))-expected(day))<1e-9);
+ assert.ok(day<=after||day>=last,"no ticks inside folded gap");
+}
+assert.equal(byClass(svg,"trend-date-tick")[0].getAttribute("data-date"),first);
+assert.equal(byClass(svg,"trend-date-tick").at(-1).getAttribute("data-date"),last);
 // The day immediately before the change is not confused with a later overlapping hit.
 svg.listeners.click({clientX:Number(dots[1].getAttribute("cx")),clientY:Number(dots[1].getAttribute("cy")),stopPropagation(){}});
 assert.match(chart.children[1].textContent,new RegExp(before));
@@ -81,6 +96,20 @@ for(let i=0;i<daySets.children.length;i++){
  chart.children.at(-1).onclick();
  assert.equal(edited,"fixture-"+(i+1));
 }
+// Event markers in a folded interval use the same monotone mapping.
+ctx.state.gymChanges=[fixtureDay(50)];
+const inside=render(rows);
+assert.ok(Math.abs(Number(byClass(inside,"gym-change-line")[0].getAttribute("x1"))-expected(fixtureDay(50)))<1e-9);
+const short=plot.createTrendCalendarAxis([fixtureDay(0),fixtureDay(3),fixtureDay(24)],32,370);
+assert.equal(short.gaps.length,0);
+assert.equal(short.x(fixtureDay(3)),32+338*3/24);
+const multi=plot.createTrendCalendarAxis([0,80,81,84,160,161].map(fixtureDay),0,19);
+assert.equal(multi.gaps.length,2);
+for(const [day,x] of [[0,0],[80,7],[81,8],[84,11],[160,18],[161,19]])
+ assert.ok(Math.abs(multi.x(fixtureDay(day))-x)<1e-9);
+assert.equal(multi.crossesFold(fixtureDay(0),fixtureDay(80)),true);
+assert.equal(multi.crossesFold(fixtureDay(80),fixtureDay(84)),false);
+assert.equal(JSON.stringify(plot.splitTrendSegments([0,80,81,84,160,161],fixtureDay,multi)),JSON.stringify([[0],[80,81,84],[160,161]]));
 const single=render([fixture(first,0),fixture(first,1)]);
 assert.equal(byClass(single,"trend-date-tick").length,1);
 for(const point of byClass(single,"strength-visible-point"))
@@ -90,4 +119,4 @@ assert.deepEqual(byClass(across,"trend-date-tick").map(t=>t.textContent),["2040-
 assert.equal(plot.validTrendDate("2041-02-29"),false);
 assert.equal(plot.validTrendDate("2040-02-29"),true);
 assert.equal(plot.trendDateX(fixtureDay(1),first,last,73,775),73+702/79);
-console.log("Elapsed-calendar trend axis, event boundary, nearest hit, every same-day set and cross-year ticks passed.");
+console.log("Segmented calendar trend axis, gap markers, event ordering, nearest hit, every same-day set and cross-year ticks passed.");
