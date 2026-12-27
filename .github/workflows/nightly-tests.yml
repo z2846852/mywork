@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   # All application changes trigger independent regression; APK publication never depends on it.
   push:
-    branches: [main]
+    branches: [main, candidate-body-debt-20261227]
     paths:
       - ".github/workflows/nightly-tests.yml"
       - ".github/workflows/android.yml"
