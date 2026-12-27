@@ -1,0 +1,34 @@
+name: Trend interaction candidate (no release)
+on:
+  push:
+    branches: [qa/trend-detail-click-20261227]
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run trend and UI tests
+        run: |
+          node scripts/test_workout_date_heat.js
+          node scripts/test_trend_dates.js
+          node scripts/test_ui.js
+      - name: Install pinned Chromium test runtime
+        run: |
+          npm install --no-save --ignore-scripts --no-fund --no-audit playwright@1.56.1
+          npx --no-install playwright install chromium
+      - name: Exercise actual WebView pages in Chromium
+        run: node scripts/test_browser_smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-smoke-results
+          path: test-results/browser-smoke/
+          if-no-files-found: warn
