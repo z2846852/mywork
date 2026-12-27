@@ -159,22 +159,24 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    });
    window.bodyTraceReceive({type:"data",cached:false,days:window.__previewDays});
   });
-  // The preceding shoulder-point selection intentionally pins its card.
-  // Verify that refresh preserves that selection, then clear it before
-  // checking the independent default recent-first ordering.
-  const pinned=page.locator("#strengthList .strength-exercise-card").first();
-  if(await pinned.getAttribute("data-exercise-id")!=="shoulder_press"||
-     await pinned.getAttribute("data-trend-selected")!=="true")
-   throw Error("Refreshing data lost the focused exercise card");
+  // Detail points keep their location; a data refresh keeps the selected
+  // curve but uses the recent-first order. An explicit upper-legend click can pin.
+  const selectedShoulder=page.locator('#strengthList [data-exercise-id="shoulder_press"]');
+  if(await selectedShoulder.getAttribute("data-trend-selected")!=="true")
+   throw Error("Refreshing data lost the detail-linked upper selection");
+  const firstCard=page.locator("#strengthList .strength-exercise-card").first();
+  if(await firstCard.getAttribute("data-exercise-id")!=="smith_bench")
+   throw Error("A detail-point selection incorrectly displaced the newest workout card");
   const selectedLegend=page.locator("#trendLegendArea .combined-trend-legend-item[aria-pressed=true]");
-  if(await selectedLegend.count()!==1)throw Error("Missing selected curve before clearing focus");
+  if(await selectedLegend.count()!==1)throw Error("Missing selected curve before promotion");
+  await selectedLegend.evaluate(button=>button.click());
+  if(await firstCard.getAttribute("data-exercise-id")!=="shoulder_press")
+   throw Error("The main legend must promote the selected exercise card");
   await selectedLegend.evaluate(button=>button.click());
   if(await page.locator("#strengthList .strength-exercise-card[data-trend-selected=true]").count())
    throw Error("Clearing curve focus did not restore recent-first ordering");
-  const newest=await page.locator("#strengthList .strength-exercise-card").first()
-   .getAttribute("data-exercise-id");
-  if(newest!=="smith_bench")
-   throw Error("Newest GitHub same-day manual records were wrongly placed behind native record: "+newest);
+  if(await firstCard.getAttribute("data-exercise-id")!=="smith_bench")
+   throw Error("Newest GitHub same-day manual records were wrongly placed behind native record");
   const smith=page.locator('#strengthList [data-exercise-id="smith_bench"]');
   const smithMeta=await smith.locator(".strength-exercise-info small").innerText();
   if(!smithMeta.includes("2026-11-19")||!smithMeta.includes("30 kg × 5 次"))
@@ -183,11 +185,12 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   if(!initiallySelected.includes("30 kg × 5 次")||initiallySelected.includes("标注待核实"))
    throw Error("Trend should auto-select latest 30kg and hide technical metadata: "+initiallySelected);
   const positions=await smith.locator(".strength-visible-point").evaluateAll(
-   el=>el.map(x=>Number(x.getAttribute("cx"))));
-  if(positions.length!==2||positions[0]===positions[1])
-   throw Error("Two sets on same day overlay completely: "+JSON.stringify(positions));
-  const latestButtons=smith.locator(".strength-recent-set");
-  if(await latestButtons.count()!==2)
+   el=>el.map(x=>({x:Number(x.getAttribute("cx")),y:Number(x.getAttribute("cy"))})));
+  if(positions.length!==2||positions[0].x!==positions[1].x||positions[0].y===positions[1].y)
+   throw Error("Same-date sets must share the calendar x coordinate while retaining distinct values: "+JSON.stringify(positions));
+  const latestButtons=smith.locator(".strength-recent-sets:not(.strength-day-sets) .strength-recent-set");
+  const dayButtons=smith.locator(".strength-day-sets .strength-day-set");
+  if(await latestButtons.count()!==2||await dayButtons.count()!==2)
    throw Error("Same-day sets must each have a dedicated selectable button");
   await latestButtons.nth(1).click();
   const former=await smith.locator(".strength-point-detail").innerText();
