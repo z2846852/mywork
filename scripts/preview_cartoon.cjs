@@ -345,7 +345,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   const leftPoint=await markers.evaluateAll(nodes=>{
    const node=nodes.slice().sort((a,b)=>
      Number(a.getAttribute("cx"))-Number(b.getAttribute("cx")))[0];
-   return {cx:Number(node.getAttribute("cx")),cy:Number(node.getAttribute("cy"))};
+   return {cx:Number(node.getAttribute("cx")),cy:Number(node.getAttribute("cy")),date:node.getAttribute("data-date")};
   });
   const svgBounds=await page.locator("#regionTrendGrid .combined-trend-scroll > svg").evaluate(svg=>{
    const box=svg.getBoundingClientRect(),v=svg.viewBox.baseVal;
@@ -355,8 +355,11 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    x:leftPoint.cx*svgBounds.width/svgBounds.vw,
    y:leftPoint.cy*svgBounds.height/svgBounds.vh
   }});
-  if(!(await page.locator(".combined-trend-selection").innerText()).includes("表现估算"))
-   throw Error("Combined chart tap must show the focused exercise's observation");
+  const observation=await page.locator(".combined-trend-selection").innerText();
+  if(!observation.includes(leftPoint.date)||!observation.includes("指数")||
+    !(observation.includes("估算 1RM")||observation.includes("趋势值"))||
+    await page.locator(".combined-trend-selected-point").count()!==1)
+   throw Error("Combined chart tap must show the selected date, index, value and highlight: "+observation);
   await page.screenshot({path:"bodytrace-trends-preview.png",fullPage:true});
   await page.evaluate(()=>{
    navigate("home");
