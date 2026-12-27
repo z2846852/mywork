@@ -147,9 +147,9 @@ const context={
  toast:message=>{throw Error("Unexpected toast: "+message)}
 };
 linkageApi=vm.runInNewContext(
- "let trendFocusKey=null,trendFocusSet=null,trendSelectedPeriod='30',trendStart='',trendEnd='';\n"+
+ "let trendFocusKey=null,trendFocusSet=null,trendPinnedExerciseId=null,trendSelectedPeriod='30',trendStart='',trendEnd='';\n"+
  linkage+"\n({syncFocusedStrengthCard,focusTrendFromStrengthCard,"+
- "selected:()=>trendFocusKey,clear:()=>{trendFocusKey=null;syncFocusedStrengthCard();}})",
+ "selected:()=>trendFocusKey,clear:()=>{trendFocusKey=null;trendPinnedExerciseId=null;syncFocusedStrengthCard();}})",
  context);
 assert.deepEqual(chartOrder(),["row","assisted_pullup","chest_press"]);
 assert.equal(linkageApi.focusTrendFromStrengthCard("row","per_side"),true);
@@ -163,8 +163,8 @@ assert.equal(cards[0].classList.selected,false);
 assert.equal(cards[1].classList.selected,true);
 assert.equal(cards[0].dataset.trendSelected,"false");
 assert.equal(cards[1].dataset.trendSelected,"true");
-assert.deepEqual(chartOrder(),["assisted_pullup","row","chest_press"],
- "Selecting a curve must place that exercise's original chart first");
+assert.deepEqual(chartOrder(),["row","assisted_pullup","chest_press"],
+ "Detail-card selection must never promote that card");
 assert.deepEqual(selectedKeys,["row|per_side","assisted_pullup|assisted"]);
 const beforeRepeat=moves;
 linkageApi.syncFocusedStrengthCard();
@@ -174,13 +174,17 @@ assert.deepEqual(chartOrder(),["row","assisted_pullup","chest_press"],
  "Clearing curve selection must restore the original most-recent order");
 assert.equal(cards[0].dataset.trendSelected,"false");
 assert.equal(cards[1].dataset.trendSelected,"false");
-linkageApi.focusTrendFromStrengthCard("row","per_side");
-linkageApi.syncFocusedStrengthCard();
-assert.deepEqual(chartOrder(),["row","assisted_pullup","chest_press"]);
-linkageApi.focusTrendFromStrengthCard("assisted_pullup");
+linkageApi.focusTrendFromStrengthCard("assisted_pullup",null,null,true);
 linkageApi.syncFocusedStrengthCard();
 assert.deepEqual(chartOrder(),["assisted_pullup","row","chest_press"],
- "Re-selecting another curve should pin it first without re-rendering its chart");
+ "An explicit overview selection can pin the matching original card");
+const pinnedMoves=moves;
+linkageApi.focusTrendFromStrengthCard("row","per_side");
+linkageApi.syncFocusedStrengthCard();
+assert.equal(linkageApi.selected(),"row|per_side");
+assert.deepEqual(chartOrder(),["assisted_pullup","row","chest_press"],
+ "Clicking a different detail chart updates highlight but preserves the previous pin and all positions");
+assert.equal(moves,pinnedMoves);
 assert.ok(linkage.includes("list.insertBefore")&&!linkage.includes("replaceChildren("),
  "Reordering should move existing nodes, never reconstruct the chart");
 assert.ok(trends.includes('svg.setAttribute("data-axis-mode","all")'));

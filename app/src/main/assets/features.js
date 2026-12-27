@@ -327,6 +327,8 @@ const trendColorShades={
 };
 let trendSelectedPeriod="30",trendStart="",trendEnd="",trendAssistBase=null;
 let trendFocusKey=null,trendFocusSet=null;
+// Curve highlight and card order are separate: only an explicit main-plot selection promotes a card.
+let trendPinnedExerciseId=null;
 let trendLegendExpanded=false;
 try{trendLegendExpanded=localStorage.getItem("bodytrace.trendLegendExpanded")==="true";}catch(_){}
 // All exercises use the SAME y-axis in the SAME plot, without per-region lanes.
@@ -675,7 +677,7 @@ function renderRegionDashboard(){
   button.setAttribute("aria-pressed",String(button.dataset.period===trendSelectedPeriod));
  }
  const {from,end,valid}=trendRange();
- if(!valid){root.textContent="起始日期不能晚于结束日期";trendFocusKey=null;trendFocusSet=null;syncFocusedStrengthCard();return}
+ if(!valid){root.textContent="起始日期不能晚于结束日期";trendFocusKey=null;trendFocusSet=null;trendPinnedExerciseId=null;syncFocusedStrengthCard();return}
  const dataset=trendData(state.rows,from,end);
  const all=dataset.series;
  const focusedForCaption=all.find(group=>group.key===trendFocusKey);
@@ -698,6 +700,7 @@ function renderRegionDashboard(){
  if(trendFocusKey&&!all.some(group=>group.key===trendFocusKey)){
   trendFocusKey=null;trendFocusSet=null;
  }
+ if(trendPinnedExerciseId&&!all.some(group=>group.id===trendPinnedExerciseId))trendPinnedExerciseId=null;
  const ns="http://www.w3.org/2000/svg";
  const el=(tag,attrs={})=>{
   const node=document.createElementNS(ns,tag);
@@ -818,8 +821,10 @@ function renderRegionDashboard(){
    "（"+change+" "+round1(Math.abs(difference))+" kg）";
  };
  const setFocus=(key,pt)=>{
-  trendFocusKey=trendFocusKey===key&&!pt?null:key;
+  const alreadyPinned=key&&trendPinnedExerciseId===key.split("|")[0];
+  trendFocusKey=trendFocusKey===key&&!pt&&alreadyPinned?null:key;
   trendFocusSet=trendFocusKey&&pt?.setKey?{key:trendFocusKey,setKey:pt.setKey}:null;
+  trendPinnedExerciseId=trendFocusKey?trendFocusKey.split("|")[0]:null;
   renderRegionDashboard();
  };
  const selection=trendFocusKey?all.find(s=>s.key===trendFocusKey):null;
@@ -901,7 +906,7 @@ function renderRegionDashboard(){
   }
   if(chosen&&best<35*35)
    setFocus(chosen.curve.group.key,chosen.pt.point);
-  else if(trendFocusKey)
+  else if(trendFocusKey||trendPinnedExerciseId)
    setFocus(null,null); // Empty plot = show all curves again.
  });
  section.append(svg);
@@ -973,7 +978,7 @@ function renderRegionDashboard(){
  note.textContent="全部动作共用一个纵轴：已设个人目标的动作以目标为指数100，"+
   "使用非线性映射，让低重量起步阶段不过度放大，接近目标时仍能看见小幅进步。"+
   "没设目标的动作继续以首条有效记录为100。"+
-  "点选曲线会高亮并将对应单动作图表置顶；点击空白恢复最近训练排序，纵轴不变。"+
+  "总图点选曲线会高亮并将对应单动作图表置顶；详情选点只联动高亮、保持图表位置。总图点击空白恢复最近训练排序，纵轴不变。"+
   "这些是自定训练目标，不是普通成年人的平均力量或人口百分位；"+
   "器械刻度受滑轮倍率和不同型号影响，不适宜跨机器比较。"+
   "总图每天只连最佳组，动作详情显示每组。相邻记录日相隔超过21天时压缩为7天宽度，断开折线并标注空白天数；其他间隔仍按自然日比例。未训练日不补点；辅助引体和辅助双杠以负辅助量计算指数，辅助越少，指数越高，不依赖体重。";
@@ -1231,12 +1236,12 @@ function syncFocusedStrengthCard(){
   card.dataset.trendSelected=String(selected);
   if(selected&&trendFocusSet?.key===trendFocusKey)card.selectTrendSet?.(trendFocusSet.setKey);
  }
- // Put the chosen exercise in the first slot; the other cards retain their
- // original most-recent-workout order. Clearing selection restores that order.
+ // Only the main plot/legend pins an exercise to the first slot. Detail selection
+ // can highlight a different curve without moving any card. Main-plot clear restores recent order.
  // Move existing DOM nodes, not regenerated charts: no navigation or scroll.
  const ordered=cards.slice().sort((a,b)=>{
-  const aFocused=!!exerciseId&&a.dataset.exerciseId===exerciseId;
-  const bFocused=!!exerciseId&&b.dataset.exerciseId===exerciseId;
+  const aFocused=!!trendPinnedExerciseId&&a.dataset.exerciseId===trendPinnedExerciseId;
+  const bFocused=!!trendPinnedExerciseId&&b.dataset.exerciseId===trendPinnedExerciseId;
   if(aFocused!==bFocused)return aFocused?-1:1;
   return Number(a.dataset.recentRank)-Number(b.dataset.recentRank);
  });
@@ -1245,7 +1250,7 @@ function syncFocusedStrengthCard(){
    list.insertBefore(card,list.children[index]||null);
  });
 }
-function focusTrendFromStrengthCard(exerciseId,loadBasis=null,setKey=null){
+function focusTrendFromStrengthCard(exerciseId,loadBasis=null,setKey=null,promote=false){
  if(!exerciseId)return false;
  const basis=exerciseId==="assisted_pullup"||exerciseId==="assisted_dip"?
   "assisted":loadBasis==="per_side"?"per_side":
@@ -1271,7 +1276,18 @@ function focusTrendFromStrengthCard(exerciseId,loadBasis=null,setKey=null){
   a.points.at(-1)?.date||"")||b.points.length-a.points.length);
  trendFocusKey=matching[0].key;
  trendFocusSet=setKey&&matching[0].points.some(pt=>pt.setKey===setKey)?{key:trendFocusKey,setKey}:null;
+ // A tap on a detail card may change the upper plot's legend/period height.
+ // Preserve the chart's screen position rather than moving the selected card.
+ const card=promote?null:[...($("strengthList")?.querySelectorAll(".strength-exercise-card")||[])]
+  .find(item=>item.dataset.exerciseId===exerciseId);
+ const anchor=card?.querySelector?.(".feature-chart svg")||card;
+ const top=anchor?.getBoundingClientRect?.().top;
+ if(promote)trendPinnedExerciseId=exerciseId;
  renderRegionDashboard();
+ if(anchor&&Number.isFinite(top)){
+  const delta=anchor.getBoundingClientRect().top-top;
+  if(Math.abs(delta)>0.5)window.scrollBy(0,delta);
+ }
  return true;
 }
 function renderStrength(){
@@ -1863,7 +1879,7 @@ window.BodyTraceRenderFeatures=renderAllFeatures;
 // never silently focus a different exercise.
 window.BodyTraceFocusExerciseTrend=function(exerciseId){
  if(!exerciseId)return;
- if(focusTrendFromStrengthCard(exerciseId)){
+ if(focusTrendFromStrengthCard(exerciseId,null,null,true)){
   window.BodyTraceJumpTo?.("analytics",()=> $("regionTrendGrid"));
  }else{
   $("strengthDetailExpander").open=true;

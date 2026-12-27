@@ -167,6 +167,51 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.locator(".gym-change-line").count(),0);
    await load({days:[]});
   });
+  await run("trend-detail-selection-stays-in-place",async()=>{
+   await page.locator('.tabs button[data-page="analytics"]').click();
+   const [older,recent]=await page.evaluate(()=>[-8,0].map(n=>plus(today,n)));
+   const row=(id,day,kg,region)=>({id:id+"-"+day,exercise_id:id,session_date:day,reps:8,load_kg:kg,exercise_region:region});
+   const workouts=[
+    row("chest_press",older,8,"胸"),row("leg_press",older,12,"腿"),row("reverse_fly",older,6,"肩"),
+    row("reverse_fly",recent,8,"肩"),row("leg_press",recent,16,"腿"),row("chest_press",recent,12,"胸")];
+   await page.evaluate(workouts=>{
+    window.bodyTraceReceive({type:"data",cached:true,view_model:{view_schema_version:1,workouts}});
+    document.getElementById("strengthDetailExpander").open=true;
+   },workouts);
+   const cards=page.locator("#strengthList .strength-exercise-card");
+   const order=()=>cards.evaluateAll(items=>items.map(e=>e.dataset.exerciseId));
+   const card=id=>page.locator('#strengthList .strength-exercise-card[data-exercise-id="'+id+'"]');
+   // Clearing from the main plot restores recent order before we exercise the lower chart.
+   const main=page.locator("#regionTrendGrid svg");
+   await main.click({position:{x:2,y:2}});
+   const original=await order();
+   assert.equal(original.length,3);
+   const lower=card(original[2]),plot=lower.locator(".feature-chart svg");
+   await plot.scrollIntoViewIfNeeded();
+   const viewport=()=>plot.evaluate(e=>({top:e.getBoundingClientRect().top,scrollY:window.scrollY}));
+   const before=await viewport();
+   await lower.locator(".strength-point-hit").first().click();
+   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   assert.deepEqual(await order(),original,"A detailed point must not move its exercise card");
+   const after=await viewport();
+   assert.ok(Math.abs(after.top-before.top)<=3,"Detail chart left the viewport: "+JSON.stringify({before,after}));
+   assert.match(await lower.locator(".strength-point-detail").textContent(),new RegExp(older));
+   assert.equal(await main.locator(".combined-trend-selected-point").count(),1,"Detail point must still link to the main plot");
+   const oldButtons=lower.locator(".strength-recent-set");
+   await oldButtons.first().click();
+   assert.deepEqual(await order(),original,"Recent history buttons must not promote their exercise");
+   // Main graph activation, unlike a detail tap, promotes and selects the associated card.
+   const selectedCurve=main.locator('.combined-trend-point[aria-label^="反向蝴蝶机"]').first();
+   await selectedCurve.focus();await selectedCurve.press("Enter");
+   assert.equal((await order())[0],"reverse_fly","Main graph must promote the chosen action");
+   const pinned=await order(),other=card(pinned[2]);
+   await other.locator("svg").first().scrollIntoViewIfNeeded();
+   await other.locator(".strength-point-hit").first().click();
+   assert.deepEqual(await order(),pinned,"Choosing another detail must leave the explicit main pin intact");
+   await main.click({position:{x:2,y:2}});
+   assert.deepEqual(await order(),original,"Main empty area restores original recent order");
+   await page.evaluate(()=>window.bodyTraceReceive({type:"data",cached:true,days:[]}));
+  });
   await run("segmented-calendar-trend-axis",async()=>{
    await page.locator('.tabs button[data-page="analytics"]').click();
    const [first,before,change,after,last]=await page.evaluate(()=>[-180,-19,-18,-17,0].map(n=>plus(today,n)));

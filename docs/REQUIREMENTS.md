@@ -39,7 +39,7 @@
 | ID | 自然语言需求 | 可观察验收条件 | 验收测试 / 覆盖 |
 |---|---|---|---|
 | MW-AR-010 | 热力图按有效训练组统计，失败组不增加训练量。 | 肌群颜色强度分档正确，失败尝试与有效组分别统计。 | [test_workout_date_heat.js](../scripts/test_workout_date_heat.js) |
-| MW-AR-032 | 概况与趋势共享力量趋势总图。 | 概况日历下显示原总图；切换页面复用同一 DOM、筛选与图例，不影响独立动作趋势。概况总图可独立折叠，原生本地偏好跨重启恢复，趋势页不受折叠影响。 | [test_ui.js](../scripts/test_ui.js), 真机 |
+| MW-AR-032 | 概况与趋势共享力量趋势总图。 | 概况日历下显示原总图；切换页面复用同一 DOM、筛选与图例，不影响独立动作趋势。概况总图可独立折叠，原生本地偏好跨重启恢复，趋势页不受折叠影响。总图选中动作可以置顶该动作卡；详情选点、最近组、同日组仅联动高亮和记录，保留现有卡顺序与图表视口。 | [test_ui.js](../scripts/test_ui.js), [test_workout_date_heat.js](../scripts/test_workout_date_heat.js), [test_browser_smoke.cjs](../scripts/test_browser_smoke.cjs), 真机 |
 
 | MW-AR-033 | 身体页展示历史体成分，且骨骼肌与总肌肉量独立。 | 体重、体脂率、骨骼肌、估算身体年龄各有曲线；跨年轴显示年份，录入和同步不遗漏字段。 | [test_ui.js](../scripts/test_ui.js), 真机 |
 
