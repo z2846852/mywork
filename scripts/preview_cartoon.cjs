@@ -372,8 +372,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   });
   const dayTile=page.locator('#heat .cell[title^="2026-11-17"]');
   const lit=await dayTile.locator(".cell-quadrant.active").evaluateAll(
-    items=>items.map(el=>({region:el.dataset.region,color:getComputedStyle(el).backgroundColor})));
-  if(lit.length!==4||new Set(lit.map(x=>x.region)).size!==4||
+    items=>items.map(el=>({region:el.style.getPropertyValue("--region-color").trim(),color:getComputedStyle(el).backgroundColor})));
+  if(lit.length!==4||lit.some(x=>!x.region)||new Set(lit.map(x=>x.region)).size!==4||
      new Set(lit.map(x=>x.color)).size!==4)
    throw Error("The same calendar day must illuminate all four unique region colors: "+JSON.stringify(lit));
   const emptyDay=page.locator('#heat .cell[title^="2026-11-16"]');
