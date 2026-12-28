@@ -680,7 +680,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  const el={textContent:"",classList:{toggle(){}}};
  const state={nightFrame:{sample_count:0},nightWarning:"",recording:true,stopTimer:0,startMessage:"",$:()=>el};
  const app=vm.runInNewContext(src+"\n({applyCaptureNotice,renderRecorderStatus})",state);
- for(const [capture_state,expected] of [["starting",/等待音频/],["suppressed",/暂时静音/],["recovering",/无进度/],["recording",/^录音中$/]]){
+ for(const [capture_state,expected] of [["starting",/等待音频/],["suppressed",/暂时静音/],["recovering",/设备失效/],["waiting",/原会话等待恢复/],["silent",/静音采样/],["recording",/^录音中$/]]){
   app.applyCaptureNotice({recording:true,capture_state});app.renderRecorderStatus();assert.match(el.textContent,expected);
  }
  state.recording=false;

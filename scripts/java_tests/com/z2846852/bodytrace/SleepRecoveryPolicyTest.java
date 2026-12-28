@@ -21,18 +21,45 @@ public final class SleepRecoveryPolicyTest {
             must(SleepRecoveryPolicy.automaticExitAllowed(code),"recoverable "+code);
         for(int code:new int[]{1,4,5,6,7,8,10,11,12,15,16})
             must(!SleepRecoveryPolicy.automaticExitAllowed(code),"unsafe exit "+code);
-        // Simulate switching to another app whose playback changes the audio route.
-        must(SleepRecoveryPolicy.waitForMutedInput(true,1600,false),"valid silenced frames are not recorded");
-        must(!SleepRecoveryPolicy.waitForMutedInput(true,-6,true),"dead audio object must not be hidden by cached silence");
-        must(!SleepRecoveryPolicy.waitForMutedInput(true,0,true),"muted but no frames for timeout must be checked");
-        must(!SleepRecoveryPolicy.waitForMutedInput(false,1600,false),"normal input reaches writer");
-        must(SleepRecoveryPolicy.captureState(false,false,false,1000,1000).equals("starting"),"no phantom samples");
-        must(SleepRecoveryPolicy.captureState(false,false,true,1000,2000).equals("recording"),"real progress");
-        must(SleepRecoveryPolicy.captureState(true,false,true,1000,12000).equals("suppressed"),"known OS mute");
-        must(SleepRecoveryPolicy.captureState(true,true,true,1000,12000).equals("recovering"),"dead input takes precedence");
-        must(SleepRecoveryPolicy.captureState(false,false,true,1000,11000).equals("recovering"),"independent no-progress watchdog");
-        must(SleepRecoveryPolicy.captureState(false,false,true,12000,12000).equals("recording"),"return to normal after write");
-        must(SleepRecoveryPolicy.reconnectDelayMs(1)==1000&&SleepRecoveryPolicy.reconnectDelayMs(2)==3000&&SleepRecoveryPolicy.reconnectDelayMs(3)==7000,"bounded route-change backoff");
+        // Replay the app-switch sequence through the decision used by every
+        // production read. The writer and mic identities stay unchanged on WAIT.
+        int consumed=0,released=0,failed=0,skipped=0;
+        for(int tick=0;tick<36_002;tick++){
+            boolean available=tick==0||tick==36_001;
+            boolean muted=!available&&tick%2==0;
+            int count=available?1600:muted&&tick%4==0?1600:tick%9==0?-3:0;
+            SleepRecoveryPolicy.ReadAction action=SleepRecoveryPolicy.readAction(muted,count,true);
+            switch(action){
+                case CONSUME: consumed+=count;break;
+                case REPLACE_DEAD: released++;break;
+                case FAIL: failed++;break;
+                case WAIT: skipped++;break;
+            }
+        }
+        must(consumed==3200&&released==0&&failed==0&&skipped==36_000,
+            "record -> one hour of intermittent silence/no frames -> same live recorder writes again");
+        for(int soft:new int[]{0,-1,-3}){
+            must(SleepRecoveryPolicy.readAction(true,soft,false)==SleepRecoveryPolicy.ReadAction.WAIT,
+                "OS suppression does not kill capture: "+soft);
+            must(SleepRecoveryPolicy.readAction(false,soft,true)==SleepRecoveryPolicy.ReadAction.WAIT,
+                "live handle survives transient no-input result: "+soft);
+        }
+        for(boolean muted:new boolean[]{true,false}){
+            must(SleepRecoveryPolicy.readAction(muted,-6,false)==SleepRecoveryPolicy.ReadAction.REPLACE_DEAD,
+                "Android explicitly invalidated the object");
+            must(SleepRecoveryPolicy.readAction(muted,-2,true)==SleepRecoveryPolicy.ReadAction.FAIL,
+                "invalid buffer arguments are not a soft mute");
+        }
+        must(SleepRecoveryPolicy.readAction(false,-3,false)==SleepRecoveryPolicy.ReadAction.FAIL,
+            "broken uninitialized/stopped recorder is not live");
+        must(SleepRecoveryPolicy.captureState(false,false,false,false,false,1000,1000).equals("starting"),"no phantom samples");
+        must(SleepRecoveryPolicy.captureState(false,false,false,false,true,1000,2000).equals("recording"),"real progress");
+        must(SleepRecoveryPolicy.captureState(true,false,true,false,true,1000,12000).equals("suppressed"),"known OS mute");
+        must(SleepRecoveryPolicy.captureState(false,true,false,false,true,1000,12000).equals("recovering"),"dead input");
+        must(SleepRecoveryPolicy.captureState(false,false,false,false,true,1000,11000).equals("waiting"),"stalled read/encoder: status only");
+        must(SleepRecoveryPolicy.captureState(false,false,true,false,true,1000,2000).equals("waiting"),"live transient error");
+        must(SleepRecoveryPolicy.captureState(false,false,false,true,true,12000,12000).equals("silent"),"all-zero stream is still delivering frames");
+        must(SleepRecoveryPolicy.captureState(false,false,false,false,true,12000,12000).equals("recording"),"fresh write recovers");
         must(SleepRecoveryPolicy.reportInterrupted(true,false,false),"recording failure must outlive foreground notification");
         must(!SleepRecoveryPolicy.reportInterrupted(false,false,false),"monitor-only failure is not recording loss");
         must(!SleepRecoveryPolicy.reportInterrupted(true,true,false),"normal end is not interruption");

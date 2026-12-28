@@ -14,32 +14,25 @@ final class SleepRecordingDfx {
     // Monotonic clock for missing time, sample count for digital silence.
     // Never use the displayed dB floor to decide whether the mic is alive.
     static final class Heartbeat {
-        long last, retryAt, zeroSamples, maxIdle, longestZero, firstFault=-1;
-        int attempts, failures;
+        long last, zeroSamples, maxIdle, longestZero, firstFault=-1;
+        int attempts;
         boolean saver,powerKnown;
         int battery=-1;
         Heartbeat(long now){last=now;}
-        boolean stalled(long now,int count){
+        boolean noProgress(long now){
             maxIdle=Math.max(maxIdle,now-last);
-            return count<0 || (count==0 && now-last>=10_000);
+            return now-last>=10_000L;
         }
         boolean accept(long now,short[] pcm,int count,int rate){
             last=now;
-            failures=0;
             for(int i=0;i<count;i++){
                 if(pcm[i]!=0)zeroSamples=0;
                 else zeroSamples++;
                 longestZero=Math.max(longestZero,zeroSamples);
             }
-            return zeroSamples>=30L*rate && now>=retryAt;
+            return zeroSamples>=30L*rate;
         }
-        boolean retry(long now,boolean silent){
-            if(!silent && failures>=3)return false;
-            if(!silent)failures++;
-            attempts++;
-            retryAt=now+300_000;
-            return true;
-        }
+
     }
 
     static boolean manual(String source){return APP.equals(source)||NOTIFICATION.equals(source);}

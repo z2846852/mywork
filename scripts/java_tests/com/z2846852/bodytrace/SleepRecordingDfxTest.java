@@ -7,18 +7,14 @@ public final class SleepRecordingDfxTest {
     private static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
     public static void main(String[] args)throws Exception{
         SleepRecordingDfx.Heartbeat h=new SleepRecordingDfx.Heartbeat(100);
-        check(!h.stalled(10099,0)&&h.stalled(10100,0),"no frames timeout");
-        check(h.stalled(10101,-6),"dead recorder");
-        for(int i=0;i<3;i++)check(h.retry(10101+i,false),"retry");
-        check(!h.retry(10105,false),"bounded retries");
+        check(!h.noProgress(10099)&&h.noProgress(10100),"no frames timeout is diagnostic only");
         short[] quiet={0,1,0,-1};
         for(int i=0;i<60;i++)check(!h.accept(20000+i*1000,quiet,4,4),"quiet is valid");
-        check(h.failures==0,"progress resets failures");
         short[] zeros=new short[4];
         for(int i=0;i<29;i++)check(!h.accept(400000+i*1000,zeros,4,4),"short silence");
-        check(h.accept(429000,zeros,4,4)&&h.retry(429000,true),"sustained digital silence");
-        check(!h.accept(430000,zeros,4,4),"cooldown");
-        check(!h.accept(800000,quiet,4,4),"signal recovered");
+        for(int i=0;i<1800;i++)check(h.accept(429000+i*1000,zeros,4,4),"digital silence remains observable without reopen");
+        check(h.attempts==0&&h.longestZero==1829*4,"digital silence is telemetry, not a dead object");
+        check(!h.accept(2230000,quiet,4,4),"signal recovered on the same handle");
         for(String origin:new String[]{SleepRecordingDfx.APP,SleepRecordingDfx.NOTIFICATION}){
             check(SleepRecordingDfx.outcome(origin,false,false).equals("user_stop"),origin);
             JSONObject preserved=SleepRecordingDfx.end(origin,"audio_finalize_failed",4_770_000,false);

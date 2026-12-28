@@ -34,7 +34,12 @@ assert "sleepSetAutoRecovery(boolean enabled)" in main
 # Notification is not synonymous with PCM progress; failure notice survives
 # removal of the foreground-service notification and never starts the mic.
 assert 'serviceHeartbeats.post(captureWatchdog)' in rec
-assert 'SleepRecoveryPolicy.waitForMutedInput(audioSuppressed,count,stalled)' in rec
+capture = rec.split("private void capture()", 1)[1].split("}finally{", 1)[0]
+assert 'SleepRecoveryPolicy.readAction(audioSuppressed,count,liveHandle)' in capture
+wait = capture.split("if(action==SleepRecoveryPolicy.ReadAction.WAIT){",1)[1].split("if(waitingForInput&&id!=null)",1)[0]
+assert all(forbidden not in wait for forbidden in ("record.release", "openMic(", "throw ", "stopSelf", "writer.write"))
+assert 'record.release();record=null;' in capture.split('if(action==SleepRecoveryPolicy.ReadAction.REPLACE_DEAD){',1)[1].split('if(action==SleepRecoveryPolicy.ReadAction.FAIL)',1)[0]
+assert 'reopenSilent' not in capture and 'heartbeat.retry' not in capture
 assert rec.index('stopForeground(STOP_FOREGROUND_REMOVE);') < rec.index('SleepRecoveryPolicy.reportInterrupted(wantedRecording,saved,cancelledBeforeOpen)')
 assert 'notify(INTERRUPTION_ID,notice)' in rec and 'INTERRUPTION_ID = 4219' in rec
 assert 'cancel(INTERRUPTION_ID)' in rec

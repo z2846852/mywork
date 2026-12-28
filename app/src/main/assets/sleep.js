@@ -538,7 +538,9 @@
  let nativeCaptureWarning="";
  function captureNotice(state){
   return state==="suppressed"?"系统暂时静音麦克风 · 等待恢复":
-   state==="recovering"?"音频无进度 · 正在检查重连":
+   state==="waiting"?"暂未写入新音频 · 原会话等待恢复":
+   state==="silent"?"持续收到静音采样 · 录音会话保持中":
+   state==="recovering"?"麦克风设备失效 · 等待恢复":
    state==="starting"?"正在启动麦克风 · 等待音频":"";
  }
  function applyCaptureNotice(evt){

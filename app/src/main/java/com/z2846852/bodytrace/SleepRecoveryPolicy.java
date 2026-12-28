@@ -8,19 +8,25 @@ final class SleepRecoveryPolicy {
     static boolean missed(boolean serviceActive,boolean alreadyReported,long last,long now){
         return !serviceActive&&!alreadyReported&&last>0&&now>=last&&now-last>=330_000L;
     }
-    // System silence is not a valid audio frame. It must also never hide a
-    // dead AudioRecord or a timed-out read.
-    static boolean waitForMutedInput(boolean suppressed,int count,boolean stalled){
-        return suppressed&&count>=0&&!stalled;
+    // Stable return codes from Android AudioRecord.read(): DEAD_OBJECT -6,
+    // BAD_VALUE -2, INVALID_OPERATION -3, ERROR -1. A non-blocking 0
+    // only means that no frames are available now.
+    enum ReadAction { CONSUME, WAIT, REPLACE_DEAD, FAIL }
+    static ReadAction readAction(boolean silenced,int count,boolean liveHandle){
+        if(count==-6)return ReadAction.REPLACE_DEAD;
+        if(count==-2)return ReadAction.FAIL;
+        if(count==0)return ReadAction.WAIT;
+        if(count>0)return silenced?ReadAction.WAIT:ReadAction.CONSUME;
+        if((count==-1||count==-3)&&(silenced||liveHandle))return ReadAction.WAIT;
+        return ReadAction.FAIL;
     }
-    static String captureState(boolean suppressed,boolean fault,boolean hasFrames,long last,long now){
-        if(fault)return "recovering";
+    static String captureState(boolean suppressed,boolean dead,boolean waiting,boolean silent,
+                               boolean hasFrames,long last,long now){
+        if(dead)return "recovering";
         if(suppressed)return "suppressed";
-        if(now-last>=10_000L)return "recovering";
+        if(waiting||now-last>=10_000L)return "waiting";
+        if(silent)return "silent";
         return hasFrames?"recording":"starting";
-    }
-    static long reconnectDelayMs(int failures){
-        return failures<=1?1000L:failures==2?3000L:7000L;
     }
     static boolean reportInterrupted(boolean saveRequested,boolean saved,boolean cancelledBeforeOpen){
         return saveRequested&&!saved&&!cancelledBeforeOpen;

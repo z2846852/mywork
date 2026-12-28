@@ -299,7 +299,12 @@ public final class SleepRecorderService extends Service {
     private String resumeId="";
     private SleepAutoRecovery.Lease automaticLease;
     private volatile boolean audioSuppressed;
-    private volatile boolean audioFault;
+    private volatile boolean audioFault, waitingForInput, digitalSilence;
+    private boolean inputUnusable(){
+        return audioSuppressed||audioFault||waitingForInput||digitalSilence||
+            SystemClock.elapsedRealtime()-captureProgressElapsed>=10_000L;
+    }
+
     private static volatile String captureState="idle";
     private volatile long captureProgressElapsed;
     private volatile boolean captureHasFrames;
@@ -307,7 +312,7 @@ public final class SleepRecorderService extends Service {
     private final Runnable captureWatchdog=new Runnable(){
         @Override public void run(){
             if(!running)return;
-            String state=SleepRecoveryPolicy.captureState(audioSuppressed,audioFault,captureHasFrames,
+            String state=SleepRecoveryPolicy.captureState(audioSuppressed,audioFault,waitingForInput,digitalSilence,captureHasFrames,
                 captureProgressElapsed,SystemClock.elapsedRealtime());
             if(!state.equals(captureState)){
                 captureState=state;
@@ -330,9 +335,10 @@ public final class SleepRecorderService extends Service {
             long last=lastRecordedPcmElapsed;
             boolean samples=last>0&&SystemClock.elapsedRealtime()-last<10_000L;
             SleepAutoRecovery.pulse(SleepRecorderService.this,active);
-            boolean healthy=samples&&!audioFault&&!audioSuppressed;
+            boolean healthy=samples&&!inputUnusable();
             SleepAutoRecovery.log(SleepRecorderService.this,healthy?"ok":"fault",
                 audioSuppressed?"服务仍在运行；系统暂时静音了麦克风，例如语音通话。":
+                digitalSilence?"持续收到全零采样，保留录音会话。":
                 !healthy?"服务仍在运行；暂未采到可用音频。":"服务仍在运行；录音采集正常。");
             serviceHeartbeats.postDelayed(this,SleepAutoRecovery.INTERVAL_MS);
         }
@@ -501,7 +507,7 @@ public final class SleepRecorderService extends Service {
             id=null;resumeId=resume==null?"":resume;resumeMeta=null;prefixMs=0;
             restoredTrace=null;priorEvents=null;recordingBreaks=null;
             startElapsed=SystemClock.elapsedRealtime();
-            audioSuppressed=false;audioFault=false;
+            audioSuppressed=false;audioFault=false;waitingForInput=false;digitalSilence=false;
             recordRequested=saveAudio;
             renewCaptureWakeLock();
             synchronized(stopGuard){stopOrigin=SleepRecordingDfx.NONE;serviceDestroyed=false;captureEnding=false;}
@@ -744,12 +750,27 @@ public final class SleepRecorderService extends Service {
             // window across an outage or shift subsequent timestamps.
             int alignmentSamples=(int)((1000-prefixMs%1000)%1000)*SAMPLE_RATE/1000;
             SleepAudioAnalyzer.EnvelopeAccumulator recordEnvelope=null;
-            boolean reopenSilent=false;
+            long nextDeadOpen=0;
             long nextMicCheck=0;
             while(running&&SystemClock.elapsedRealtime()-startElapsed+prefixMs<MAX_DURATION_MS&&
                     (automaticLease==null||SystemClock.elapsedRealtime()<automaticLease.deadline)){
                 stage="mic_read";
                 long now=SystemClock.elapsedRealtime();
+                if(record==null){
+                    // Only reachable after Android explicitly invalidated the old handle.
+                    // Never reopen a live handle solely because another app is using audio.
+                    if(now<nextDeadOpen){SystemClock.sleep(100);continue;}
+                    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+                        throw new SecurityException("麦克风权限已撤回");
+                    heartbeat.attempts++;
+                    try{record=openMic(minimum);}
+                    catch(IllegalStateException notAvailable){
+                        nextDeadOpen=SystemClock.elapsedRealtime()+7000L;
+                        continue;
+                    }
+                    if(record==null)break; // stop requested during open
+                    nextMicCheck=0;
+                }
                 if(Build.VERSION.SDK_INT>=29&&now>=nextMicCheck){
                     nextMicCheck=now+1000L;
                     boolean wasSuppressed=audioSuppressed;
@@ -758,45 +779,44 @@ public final class SleepRecorderService extends Service {
                         SleepAutoRecovery.log(this,audioSuppressed?"fault":"resumed",audioSuppressed?
                             "系统将本应用的麦克风静音，服务继续运行。":"麦克风不再被系统静音，等待音频恢复。");
                 }
-                int count=reopenSilent||record==null?-1:record.read(pcm,0,pcm.length,AudioRecord.READ_NON_BLOCKING);
+                int count=record.read(pcm,0,pcm.length,AudioRecord.READ_NON_BLOCKING);
                 if(!running)break;
                 now=SystemClock.elapsedRealtime();
-                boolean stalled=heartbeat.stalled(now,count);
-                if(SleepRecoveryPolicy.waitForMutedInput(audioSuppressed,count,stalled)){
-                    if(count>0)heartbeat.last=now;
-                    heartbeat.zeroSamples=0;reopenSilent=false;
-                    windowPos=0;windowMuted=true;SystemClock.sleep(50);continue;
-                }
-                if(stalled){
+                boolean stalled=heartbeat.noProgress(now);
+                boolean liveHandle=audioSuppressed||count>=0||count==AudioRecord.ERROR_DEAD_OBJECT||
+                    (record.getState()==AudioRecord.STATE_INITIALIZED&&
+                     record.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING);
+                SleepRecoveryPolicy.ReadAction action=SleepRecoveryPolicy.readAction(audioSuppressed,count,liveHandle);
+                if(action==SleepRecoveryPolicy.ReadAction.REPLACE_DEAD){
                     noteFault(now);
-                    if(!audioFault&&id!=null)SleepAutoRecovery.log(this,"fault","采集暂未取得可用音频，服务正在尝试恢复麦克风。");
-                    audioFault=true;
-                    if(!heartbeat.retry(now,reopenSilent))
-                        throw new IllegalStateException("麦克风连续三次重连后仍无数据");
-                    reopenSilent=false;
-                    if(record!=null){
-                        microphone=null;
-                        try{record.stop();}catch(RuntimeException ignored){}
-                        record.release();record=null;
-                    }
-                    // Audio route and driver changes may take several seconds. Keep
-                    // the same writer/session during three bounded reconnect attempts.
-                    long retryDeadline=SystemClock.elapsedRealtime()+SleepRecoveryPolicy.reconnectDelayMs(heartbeat.failures);
-                    while(running&&SystemClock.elapsedRealtime()<retryDeadline)SystemClock.sleep(100);
-                    if(!running)break;
-                    try{record=openMic(minimum);}
-                    catch(RuntimeException e){
-                        if(e instanceof SecurityException)throw e;
-                        continue;
-                    }
-                    heartbeat.last=SystemClock.elapsedRealtime();
-                    nextMicCheck=0;
-                    windowMuted=true;
+                    if(!audioFault&&id!=null)SleepAutoRecovery.log(this,"fault","系统报告麦克风对象已失效；保留会话，等待设备可用。");
+                    audioFault=true;audioSuppressed=false;digitalSilence=false;windowMuted=true;
+                    microphone=null;
+                    try{record.stop();}catch(RuntimeException ignored){}
+                    record.release();record=null;
+                    nextDeadOpen=now+7000L;
                     continue;
                 }
-                if(count==0){SystemClock.sleep(50);continue;}
-                if(audioFault&&id!=null)SleepAutoRecovery.log(this,"resumed","麦克风恢复返回采样。");
-                audioFault=false;
+                if(action==SleepRecoveryPolicy.ReadAction.FAIL)
+                    throw new IllegalStateException("麦克风读取错误："+count);
+                // Getting any non-negative read from the replacement proves its handle is
+                // live again, not that real PCM was written. The watchdog reports the latter.
+                if(count>=0)audioFault=false;
+                if(action==SleepRecoveryPolicy.ReadAction.WAIT){
+                    if(count<0)windowMuted=true;
+                    if(audioSuppressed||stalled){
+                        if(!waitingForInput&&id!=null&&!audioSuppressed)
+                            SleepAutoRecovery.log(this,"fault","暂未收到可用音频；原录音会话等待输入恢复。");
+                        waitingForInput=true;digitalSilence=false;windowMuted=true;
+                        heartbeat.zeroSamples=0;
+                    }
+                    // 0 is normal between non-blocking reads. Do not reset a partial
+                    // inference window or touch the device on each ordinary poll.
+                    SystemClock.sleep(waitingForInput?100:50);
+                    continue;
+                }
+                if(waitingForInput&&id!=null)SleepAutoRecovery.log(this,"resumed","原录音会话恢复采样。");
+                waitingForInput=false;
                 if(writer==null&&recordRequested){
                     stage="encoder_open";
                     writer=beginRecording();
@@ -804,7 +824,7 @@ public final class SleepRecorderService extends Service {
                     heartbeat=new SleepRecordingDfx.Heartbeat(startElapsed);
                     now=startElapsed;
                 }
-                reopenSilent=heartbeat.accept(now,pcm,count,SAMPLE_RATE);
+                digitalSilence=heartbeat.accept(now,pcm,count,SAMPLE_RATE);
                 if(writer!=null){
                     long previousGap=segmentGapMs;
                     noteGap(now,writtenSamples*1000L/SAMPLE_RATE);
@@ -835,7 +855,7 @@ public final class SleepRecorderService extends Service {
                 stage="recording";
                 capturedSamples+=count;
                 // Same statistics as offline analysis, with indexed whole-second model windows.
-                boolean muted=SnoreFeedbackController.suppressMicrophone();
+                boolean muted=digitalSilence||SnoreFeedbackController.suppressMicrophone();
                 for(int i=0;i<count;i++){
                     envelope.add(pcm[i]);
                     if(alignmentSamples>0){
@@ -985,7 +1005,7 @@ public final class SleepRecorderService extends Service {
                 boolean outputBusy=SnoreFeedbackController.suppressMicrophone()||(autoCueThread!=null&&autoCueThread.isAlive());
                 long now=SystemClock.elapsedRealtime();
                 boolean repeatCooling=previousCue!=0&&now-previousCue<FeedbackPolicy.replayRepeat(settings.repeat)*1000L;
-                boolean triggerValid=!audioSuppressed&&!audioFault&&!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy&&(!armed||block.second*SAMPLE_RATE>=recordingBaseSamples);
+                boolean triggerValid=!inputUnusable()&&!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy&&(!armed||block.second*SAMPLE_RATE>=recordingBaseSamples);
                 double[] feature={Double.NaN,Double.NaN};
                 SleepAudioAnalyzer.EnvelopeAccumulator envelope=new SleepAudioAnalyzer.EnvelopeAccumulator(SAMPLE_RATE,1,(rms,peak,shortRms)->{feature[0]=rms;feature[1]=shortRms;});
                 for(short sample:block.pcm)envelope.add(sample);
@@ -1075,7 +1095,7 @@ public final class SleepRecorderService extends Service {
                     Thread cue=new Thread(()->{
                         boolean success=false;
                         try{
-                            if(!running||audioSuppressed||audioFault||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted())return;
+                            if(!running||inputUnusable()||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted())return;
                             if(!diagnosticSession.equals(currentId)||!originalSettings.equals(SnoreFeedbackController.Settings.load(this).json().toString())||!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
@@ -1307,10 +1327,14 @@ public final class SleepRecorderService extends Service {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(getString(R.string.app_name)+" · "+
                 ("suppressed".equals(captureState)?"麦克风暂被静音":
-                 "recovering".equals(captureState)?"音频无进度 · 重连检查中":
+                 "waiting".equals(captureState)?"暂未写入新音频":
+                 "silent".equals(captureState)?"收到持续静音采样":
+                 "recovering".equals(captureState)?"麦克风设备失效 · 等待恢复":
                  "starting".equals(captureState)?"正在启动麦克风":
                  isRecording()?"正在录音":"麦克风监听中"))
             .setContentText("suppressed".equals(captureState)?"没有可用录音；等待系统恢复":
+                "waiting".equals(captureState)?"保留当前录音，输入恢复后继续":
+                "silent".equals(captureState)?"录音会话保持中；没有检测到信号":
                 "recovering".equals(captureState)?"尚未写入新音频，保留已有内容":
                 "可录制、监听与鼾声提醒 · 点击停止")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
