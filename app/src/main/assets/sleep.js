@@ -1538,9 +1538,13 @@
      !Number.isInteger(evt.feedback_total)||req.events+marks.length>evt.feedback_total)return false;
   if(!nightData){
    nightData={id:evt.id,live:true,captured_in_app:true,analysis_source:"live_pcm",date_basis:"recorded_at",
-    started_ms:evt.started_ms,recording_breaks_v1:evt.recording_breaks_v1,feedback_journal_version:evt.feedback_journal_version,feedback_events:[]};
+    started_ms:evt.started_ms,feedback_journal_version:evt.feedback_journal_version,feedback_events:[]};
    for(const key of nightColumns)nightData[key]=[];
   }
+  // Break metadata is a full snapshot, not a one-time property of the first page.
+  // An ongoing gap is display-only; the real break is persisted on the next PCM.
+  nightData.recording_breaks_v1=Array.isArray(evt.recording_breaks_v1)?evt.recording_breaks_v1:[];
+  nightData.live_gap_ms=Number.isFinite(evt.pcm_idle_ms)&&evt.pcm_idle_ms>=5000?evt.pcm_idle_ms:0;
   for(const key of nightColumns){
    const target=nightData[key],values=evt[key];
    for(let i=0;i<values.length;i++)target[from+i]=values[i];
@@ -1563,7 +1567,9 @@
   }
   if(!Number.isInteger(evt.sample_count)||evt.sample_count<0||evt.sample_count>43200||
      evt.sample_count<(nightFrame?.sample_count||0))return;
+  const priorGap=JSON.stringify([nightData?.recording_breaks_v1,nightData?.live_gap_ms]);
   if(req.from>=0&&!mergeNightPage(evt,req))return;
+  const gapChanged=priorGap!==JSON.stringify([nightData?.recording_breaks_v1,nightData?.live_gap_ms]);
   nightAcceptedSeq=evt.request;
   nightLastResponseAt=now;
   nightFrame=evt;
@@ -1574,7 +1580,7 @@
    if(option?.value===active.id)option.textContent=liveLabel(evt.started_ms);
   }
   if(!nightVisible())return;
-  showNightFrame(evt.to_second>evt.from_second||evt.feedback_events?.length>0||evt.feedback_journal_incomplete);
+  showNightFrame(gapChanged||evt.to_second>evt.from_second||evt.feedback_events?.length>0||evt.feedback_journal_incomplete);
   // Catch up after a locked screen in bounded pages, painting once complete.
   if(viewingLive()&&nightLoading()&&(nightCursor!==req.from||evt.feedback_events?.length))
    setTimeout(()=>requestNight(),0);

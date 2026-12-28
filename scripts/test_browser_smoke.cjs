@@ -566,6 +566,8 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.match(await page.locator("#sleepTimeModeHint").textContent(),/02:00:00.*00:30:00/);
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7200,"broken-1")),"10:30:00");
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7199,"broken-1")),"09:59:59");
+    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().wallSpan),9060,"recovered recorder wall axis includes the half-hour gap");
+    await page.locator("#sleepWaveCanvas").screenshot({path:path.join(out,"sleep-wall-clock-gap.png")});
    assert.equal(await page.locator("#sleepPlayTop").isDisabled(),true);
    await page.evaluate(()=>{
     window.BodyTraceNative.sleepLiveTimeline=window.__oldTimeline;

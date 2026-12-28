@@ -13,7 +13,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  function fixture(){
   const nodes=new Map(),sent=[];
   let now=1000;
-  let painted=0;
+  let painted=0,lastPaint=null;
   const native={sleepLiveTimeline(id,from,revision,events,request){sent.push({id,from,revision,events,request,sentAt:now});}};
   const app=vm.runInNewContext(source+`;
     function changeSelection(id){selectedId=id;analysis=null;}
@@ -24,7 +24,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
     return nodes.get(id);
    },bridge:()=>native,document:{hidden:false},sleepView:"browser",duration:String,
    sessions:[],recording:false,selectedId:"",explicitSelection:"",stopTimer:0,pendingFinalizedId:"",
-   pendingReplay:null,analysis:null,window:{BodyTraceSleepVisual:{updateLive(a){painted=a.levels_dbfs.length;}}},
+   pendingReplay:null,analysis:null,window:{BodyTraceSleepVisual:{updateLive(a){painted=a.levels_dbfs.length;lastPaint={gap:a.live_gap_ms,breaks:a.recording_breaks_v1};}}},
    current(){return null;},initAnalysis(){},renderEvents(){},applyLiveFilters(){},estimateNoiseFloor(){return null;},
    finishStart(){},renderRecorderStatus(){},renderQuickSnore(){},
    Date:{now:()=>now}
@@ -41,7 +41,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
      ai_snore_scores:data,ai_speech_scores:data,live_loudness_limit_dbfs:data,...extra});
    },
    label(){return painted?"已录 "+painted:"";},
-   health:app.health
+   health:app.health,lastPaint:()=>lastPaint
   };
  }
  {
@@ -56,6 +56,16 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
    }
   }
   assert.ok(applied>=8,"7s replies still advance the live graph despite 5s retries");
+ }
+ {
+  const f=fixture();f.start();
+  f.response(f.sent[0],60,{pcm_idle_ms:0,recording_breaks_v1:[]});
+  f.step(2000);f.response(f.sent.at(-1),60,{pcm_idle_ms:120000});
+  assert.equal(f.lastPaint().gap,120000,"a metadata-only page must repaint a growing gap without fake samples");
+  f.step(2000);f.response(f.sent.at(-1),120,{pcm_idle_ms:0,recording_breaks_v1:[{offset_ms:60000,gap_ms:120000}]});
+  assert.equal(f.lastPaint().gap,0,"resume clears the transient gap");
+  assert.equal(f.lastPaint().breaks[0].gap_ms,120000,"resume receives the new permanent break, not just first-page breaks");
+  assert.equal(f.label(),"已录 120");
  }
  {
   const f=fixture();
@@ -335,7 +345,35 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  doc.getElementById("sleepPlayTop").onclick();
  assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[dragged,7200]]);
 
- window.BodyTraceSleepVisual.setRecording(true);
+  // Two real minutes separated by a 20-minute period without PCM. The right
+  // edge remains real wall time and clicks still seek the compact media file.
+  const t=Date.parse("2000-01-01T01:00:00+08:00"),data=Array(120).fill(-42);
+  const frame={type:"sleep_analysis",id:"missing-wall-time",date_basis:"recorded_at",started_ms:t,
+   captured_in_app:true,background_dbfs:-42,detection_mode:"level",threshold_dbfs:-35,
+   levels_dbfs:data,peak_levels_dbfs:data,short_levels_dbfs:data,events:[],
+   recording_breaks_v1:[{offset_ms:60000,gap_ms:1200000}]};
+  window.bodyTraceReceive(frame);render();
+  assert.equal(window.BodyTraceSleepVisual.state().wallSpan,1320);
+  assert.equal(window.BodyTraceSleepVisual.state().seconds,120,"missing wall time never inflates media seconds");
+  const band=bars.find(b=>b.color==="#22343c");assert.ok(band&&Math.abs(band.w-266*1200/1320)<1,"wall gap has its proportional canvas width");
+  assert.ok(labels.some(l=>l.label==="01:22:00"),"rightmost tick is real clock time");
+  const beforeGapTap=calls.length;tapWave(175);render();
+  assert.equal(window.BodyTraceSleepVisual.state().gapSelected,true);
+  assert.match(doc.getElementById("sleepWaveSelection").textContent,/未录到音频/);
+  assert.equal(doc.getElementById("sleepPlayTop").disabled,true);
+  assert.equal(calls.length,beforeGapTap,"never seek or play from missing audio");
+  tapWave(302);render();
+  assert.equal(window.BodyTraceSleepVisual.state().gapSelected,false);
+  const chosen=window.BodyTraceSleepVisual.state().cursor;assert.ok(chosen>60&&chosen<120);
+  doc.getElementById("sleepPlayTop").onclick();assert.deepEqual(JSON.parse(calls.at(-1)[2]),[[chosen,120]]);
+  window.BodyTraceSleepVisual.setTimeMode("relative");render();
+  assert.equal(window.BodyTraceSleepVisual.state().wallSpan,120,"relative audio mode keeps compact media time");
+  window.BodyTraceSleepVisual.updateLive({...frame,id:"ongoing-gap",live:true,recording_breaks_v1:[],live_gap_ms:120000});render();
+  assert.equal(window.BodyTraceSleepVisual.state().wallSpan,240,"ongoing missing tail advances without another PCM sample");
+  window.BodyTraceSleepVisual.updateLive({...frame,id:"ongoing-gap",live:true,recording_breaks_v1:[{offset_ms:60000,gap_ms:120000}],live_gap_ms:0});render();
+  assert.equal(window.BodyTraceSleepVisual.state().wallSpan,240,"closed gap replaces pending gap without double-counting");
+  assert.equal(data.length,120);
+  window.BodyTraceSleepVisual.setRecording(true);
  assert.equal(doc.getElementById("sleepPlayTop").disabled,true);
  assert.equal(doc.getElementById("sleepPlaySelection").disabled,true);
 

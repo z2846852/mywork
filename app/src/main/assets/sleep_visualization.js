@@ -15,7 +15,7 @@
   const t=Math.max(0,Math.floor(sec));
   return pad(Math.floor(t/3600))+":"+pad(Math.floor(t%3600/60))+":"+pad(t%60);
  };
- let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false;
+ let result=null,windowStart=0,windowSpan=0,cursor=-1,paintPending=false,selectedGap=null;
  let replayPreview=null;
  // "all" expands from start, a positive span follows the right edge. A
  // manual gesture or navigation holds the reviewed interval in place.
@@ -78,17 +78,17 @@
   const action=playbackMode==="paused"?"继续":playbackMode==="idle"?"播放":"暂停";
   for(const id of ["sleepPlayTop","sleepPlaySelection"]){
    const btn=$(id);if(!btn)continue;
-   btn.disabled=!result||!total()||captureActive||!audioAvailable;
+   btn.disabled=!result||!total()||captureActive||!audioAvailable||!!selectedGap;
    const label=selectionPending&&cursor>=0?"从 "+stamp(cursor)+" 播放":action;
    btn.textContent=captureActive?"录音中 · 不可回听":(action==="暂停"&&!selectionPending?"Ⅱ":"▶")+" "+label;
    btn.setAttribute("aria-label",captureActive?"录音中不可回听":label+"录音回听");
   }
  }
  function resetTransport(){
-  selectionPending=false;playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
+  selectionPending=false;selectedGap=null;playbackMode="idle";playheadSeconds=-1;playheadActive=false;renderTransport();schedule();
  }
  function togglePlayback(){
-  if(!result||captureActive||!audioAvailable)return;
+  if(!result||captureActive||!audioAvailable||selectedGap)return;
   if(selectionPending||playbackMode==="idle"){playFromCursor();return;}
   const native=window.BodyTraceNative;
   if(native?.sleepTogglePlaybackPause)native.sleepTogglePlaybackPause(result.id);
@@ -153,19 +153,45 @@
   return !!result&&result.date_basis!=="imported_at"&&
    Number.isFinite(Number(result.started_ms))&&Number(result.started_ms)>0;
  }
- function recordingWall(sec){
-  const offset=sec*1000;
-  let wall=Number(result.started_ms)+offset;
-  for(const gap of result.recording_breaks_v1||[]){
-   if(gap.offset_ms<=offset)wall+=gap.gap_ms;
-  }
+ function breakMap(frame,includePending=false){
+  const n=frame?.levels_dbfs?.length||0;
+  const items=(frame?.recording_breaks_v1||[]).filter(g=>Number.isFinite(g?.offset_ms)&&g.offset_ms>=0&&Number.isFinite(g.gap_ms)&&g.gap_ms>0)
+   .map(g=>({at:g.offset_ms/1000,duration:g.gap_ms/1000,pending:false}));
+  if(includePending&&frame?.live&&Number.isFinite(frame.live_gap_ms)&&frame.live_gap_ms>=5000)
+   items.push({at:n,duration:frame.live_gap_ms/1000,pending:true});
+  items.sort((a,b)=>a.at-b.at);
+  let added=0;
+  return items.map(g=>{const a=g.at+added;added+=g.duration;return {...g,start:a,end:a+g.duration};});
+ }
+ function wallOffset(sec,items,includeEqual=true){
+  let wall=sec;
+  for(const g of items)if(g.at<sec||(includeEqual&&g.at===sec))wall+=g.duration;
   return wall;
+ }
+ function mediaAt(wall,items){
+  let removed=0;
+  for(const g of items){
+   if(wall<g.start)break;
+   if(wall<g.end)return {sec:g.at,gap:g};
+   removed+=g.duration;
+  }
+  return {sec:wall-removed,gap:null};
+ }
+ function recordingWall(sec){
+  return Number(result.started_ms)+wallOffset(sec,breakMap(result))*1000;
+ }
+ function clockStamp(wall){
+  return new Date(wall).toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
+ }
+ // Clock mode shows continuous wall time; recordings and playback remain compact media time.
+ function timelineGeometry(){
+  const items=timeAxisMode==="clock"&&hasRecordingStart()?breakMap(result,true):[];
+  const start=wallOffset(windowStart,items,false),end=wallOffset(windowStart+windowSpan,items,true);
+  return {items,start,end,span:Math.max(.001,end-start)};
  }
  function stamp(sec){
   if(timeAxisMode!=="clock"||!hasRecordingStart())return "+"+relative(sec);
-  return new Date(recordingWall(sec)).toLocaleTimeString(
-   "zh-CN",{timeZone:"Asia/Shanghai",hour12:false,
-    hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  return clockStamp(recordingWall(sec));
  }
  function updateTimeModeLabel(){
   $("sleepTimeMode").value=timeAxisMode;
@@ -179,6 +205,7 @@
    "";
   const breaks=(result?.recording_breaks_v1||[]).map(g=>
    "断点 +"+relative(g.offset_ms/1000)+" · "+(g.clock_changed?"系统时间有变化":"中断约 "+relative(g.gap_ms/1000)));
+  if(result?.live&&result.live_gap_ms>=5000)breaks.push("麦克风暂未录到音频 · 缺测 "+relative(result.live_gap_ms/1000));
   const hint=[warning,...breaks].filter(Boolean).join("；");
   $("sleepTimeModeHint").textContent=hint;
   $("sleepTimeModeHint").hidden=!hint;
@@ -187,6 +214,7 @@
   if(mode==="clock"&&!hasRecordingStart()){
    timeAxisMode="relative";
   }else timeAxisMode=mode==="relative"?"relative":"clock";
+  if(selectedGap){selectedGap=null;selectionPending=false;$("sleepWaveSelection").textContent="";renderTransport();}
   if(result)timeModeById.set(result.id,timeAxisMode);
   updateTimeModeLabel();
   refreshFilters();
@@ -198,9 +226,25 @@
   return {width,left:42,right:width-12,top:15+extra,bottom:174+extra,
    plotWidth:width-54};
  }
- function secAt(x){
-  const {left,plotWidth}=plotSize();
-  return clamp(windowStart+(x-left)/plotWidth*windowSpan,0,total());
+ function pointAt(x){
+  const {left,plotWidth}=plotSize(),g=timelineGeometry();
+  const wall=g.start+clamp((x-left)/plotWidth,0,1)*g.span;
+  const p=mediaAt(wall,g.items);
+  return {sec:clamp(p.sec,0,total()),gap:p.gap,wall};
+ }
+ function secAt(x){return pointAt(x).sec;}
+ function selectGap(p){
+  selectedGap=p;selectedCue=null;cursor=-1;renderCueDetails();selectionPending=false;
+  $("sleepWaveSelection").textContent=clockStamp(Number(result.started_ms)+p.wall*1000)+" · 未录到音频（不可回听）";
+  $("sleepFocusSelection").disabled=true;renderTransport();schedule();
+ }
+ function finishGapSelection(){
+  if(captureActive||!audioAvailable)return;
+  selectionPending=true;
+  const wasPlaying=playbackMode!=="idle";
+  playbackMode="idle";playheadActive=false;playheadSeconds=-1;
+  if(wasPlaying)window.BodyTraceNative?.sleepStopPlayback?.();
+  renderTransport();schedule();
  }
  function schedule(){
   if(paintPending)return;
@@ -210,13 +254,13 @@
  // Keep first/last and both extrema of each visible bucket in time order.
  // Missing data breaks the line even inside a bucket. At full resolution every
  // original sample is drawn, and no stored sample or threshold is modified.
- function drawTrend(ctx,{value,yAt,left,plotWidth,start,span,length,color,width=1}){
+ function drawTrend(ctx,{value,yAt,left,plotWidth,start,span,length,color,width=1,mapX=null,breakAt=null}){
   const from=Math.max(0,Math.floor(start)),to=Math.min(length,Math.ceil(start+span));
   const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/4))));
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.lineCap="round";
   ctx.beginPath();let connected=false;
   const emit=({i,v})=>{
-   const x=left+clamp((i+.5-start)/span,0,1)*plotWidth,y=yAt(v);
+   const x=mapX?mapX(i+.5):left+clamp((i+.5-start)/span,0,1)*plotWidth,y=yAt(v);
    if(connected)ctx.lineTo(x,y);else ctx.moveTo(x,y);connected=true;
   };
   for(let a=from;a<to;a+=stride){
@@ -231,6 +275,7 @@
     first=last=low=high=null;
    };
    for(let i=a;i<Math.min(to,a+stride);i++){
+    if(breakAt?.(i)){flush();connected=false;}
     const raw=value(i),v=Number(raw);
     if(raw==null||!Number.isFinite(v)){flush();connected=false;continue;}
     const point={i,v};
@@ -313,14 +358,14 @@
   ctx.restore();
  }
  // One measured short RMS (the maximum of each displayed bucket) per column.
- function drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start,span,shortLevels,gaps}){
+ function drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start,span,shortLevels,gaps,mapX=null,mapEnd=null,breakAt=null}){
   const from=Math.max(0,Math.floor(start)),to=Math.min(shortLevels.length,Math.ceil(start+span));
   const stride=Math.max(1,Math.ceil((to-from)/Math.max(1,Math.floor(plotWidth/3))));
-  const xAt=i=>left+clamp((i-start)/span,0,1)*plotWidth;
+  const xAt=mapX||(i=>left+clamp((i-start)/span,0,1)*plotWidth);
   let peak=-Infinity,first=from,last=from;
   const emit=()=>{
    if(!Number.isFinite(peak))return;
-   const lo=xAt(first),hi=xAt(last+1),y=Math.min(bottom-1,yAt(peak));
+   const lo=xAt(first),hi=(mapEnd||xAt)(last+1),y=Math.min(bottom-1,yAt(peak));
    if(hi>lo){
     const margin=Math.min(.6,(hi-lo)*.14);
     ctx.fillRect(lo+margin,y,hi-lo-2*margin,bottom-y);
@@ -331,6 +376,7 @@
   ctx.fillStyle="#4d7b73";
   for(let a=from;a<to;a+=stride){
    for(let i=a;i<Math.min(to,a+stride);i++){
+    if(breakAt?.(i))emit();
     const v=shortLevels[i];
     if(gaps?.mask[i]||!Number.isFinite(v)){emit();continue;}
     if(!Number.isFinite(peak))first=i;
@@ -479,7 +525,8 @@
   const panel=$("sleepReview"),r=review;
   panel.hidden=!layer("review");
   if(panel.hidden)return;
-  const key=[r.request,r.status,r.index,windowStart,windowSpan,timeAxisMode].join(":");
+  const reviewGeometry=timelineGeometry();
+  const key=[r.request,r.status,r.index,windowStart,windowSpan,timeAxisMode,JSON.stringify(reviewGeometry.items)].join(":");
   if(key===reviewPaint)return;
   reviewPaint=key;
   $("sleepReviewRefresh").disabled=r.status==="loading";
@@ -504,7 +551,7 @@
    const [name,color]=reviewKinds.get(r.rows[i].kind);
    const b=document.createElement("button");b.type="button";
    b.setAttribute("aria-label",stamp(sec)+" "+(turn?"翻身":name));
-   b.style.left=(100*(sec-windowStart)/windowSpan)+"%";
+   b.style.left=(100*(wallOffset(sec,reviewGeometry.items)-reviewGeometry.start)/reviewGeometry.span)+"%";
    b.style.setProperty("--dot",turn?"#fff":color);
    if(turn)b.className="sr-turn";
    else b.setAttribute("aria-pressed",String(i===r.index));
@@ -573,7 +620,12 @@
   ctx.fillStyle=COLORS.background;ctx.fillRect(0,0,width,height);
   const yAt=db=>clamp(top+
    (axisMax-(Number(db)-backgroundDb))/(axisMax-axisMin)*plotHeight,top,bottom);
-  const xAt=sec=>left+(sec-windowStart)/windowSpan*plotWidth;
+  const geom=timelineGeometry();
+  const wallX=wall=>left+(wall-geom.start)/geom.span*plotWidth;
+  const xAt=sec=>clamp(wallX(wallOffset(sec,geom.items)),left,right);
+  const xBefore=sec=>clamp(wallX(wallOffset(sec,geom.items,false)),left,right);
+  const pixelMedia=px=>mediaAt(geom.start+px/plotWidth*geom.span,geom.items);
+  const splitSeconds=new Set(geom.items.map(g=>Math.ceil(g.at)));
   ctx.font="10px system-ui,sans-serif";
   ctx.textAlign="left";ctx.textBaseline="middle";
   overviewCues=[];actualLaneBounds=null;
@@ -655,7 +707,7 @@
     if(replay){ctx.fillStyle="#efb36d";ctx.textAlign="right";ctx.fillText("+"+Math.round(score*dbMax),right-2,y-5);ctx.textAlign="left";}
    }
    function line(value,yAt,color,width){
-    drawTrend(ctx,{value,yAt,color,width,left,plotWidth,start:windowStart,span:windowSpan,length:scores.length});
+    drawTrend(ctx,{value,yAt,color,width,left,plotWidth,start:windowStart,span:windowSpan,length:scores.length,mapX:xAt,breakAt:i=>splitSeconds.has(i)});
    }
    ctx.beginPath();ctx.rect(left,aiTop,plotWidth,aiBottom-aiTop);ctx.clip();
    line(i=>scores[i],ay,"#72b9ff",1.2);
@@ -686,10 +738,10 @@
   }
   const threshold=Number(result.threshold_dbfs);
   const gapLegend=$("sleepGapLegend");if(gapLegend){
-   gapLegend.hidden=!gaps.ranges.length;
+   gapLegend.hidden=!gaps.ranges.length&&!geom.items.length;
    gapLegend.textContent="▧ 无有效录音";
   }
-  if(layer("level"))drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,shortLevels,gaps});
+  if(layer("level"))drawLoudnessColumns(ctx,{left,bottom,plotWidth,yAt,start:windowStart,span:windowSpan,shortLevels,gaps,mapX:xAt,mapEnd:xBefore,breakAt:i=>splitSeconds.has(i)});
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt,reference:false});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
@@ -733,8 +785,10 @@
    if(!recordingThreshold.actual)ctx.setLineDash([5,3]);
    ctx.beginPath();let prev=false,painted=false,outside=false;
    for(let px=0;px<plotWidth;px++){
-    const from=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
-    const to=Math.min(values.length,Math.max(from+1,Math.floor(windowStart+(px+1)/plotWidth*windowSpan)));
+    const a=pixelMedia(px),b=pixelMedia(px+1);
+    if(a.gap||b.gap){prev=false;continue;}
+    const from=Math.max(0,Math.floor(a.sec));
+    const to=Math.min(values.length,Math.max(from+1,Math.floor(b.sec)));
     let v=Infinity;
     for(let i=from;i<to;i++){
      if(gaps.mask[i]||!Number.isFinite(shortLevels[i])||!Number.isFinite(values[i]))continue;
@@ -753,25 +807,34 @@
    ctx.save();ctx.strokeStyle="#efb36d";ctx.lineWidth=1.25;ctx.setLineDash([4,3]);ctx.beginPath();
    let started=false;
    for(let px=0;px<plotWidth;px++){
-    const i=Math.max(0,Math.floor(windowStart+px/plotWidth*windowSpan));
+    const p=pixelMedia(px);if(p.gap){started=false;continue;}
+    const i=Math.max(0,Math.floor(p.sec));
     const v=replay.limits[i];if(gaps.mask[i]||!Number.isFinite(shortLevels[i])||!Number.isFinite(v)||v<backgroundDb+axisMin||v>backgroundDb+axisMax){started=false;continue;}
     const x=left+px+.5,y=yAt(v);
     if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
    }
    ctx.stroke();ctx.restore();
   }
+  // Reserve physical wall-time width for missing audio. No measured levels, AI
+  // scores or simulated thresholds are drawn in these intervals.
+  for(const g of geom.items){
+   const a=clamp(wallX(g.start),left,right),b=clamp(wallX(g.end),left,right);
+   if(b<=a)continue;
+   ctx.fillStyle="#22343c";ctx.fillRect(a,2,b-a,bottom-2);
+   if(b-a>=44){ctx.fillStyle=COLORS.text;ctx.textAlign="center";ctx.textBaseline="top";ctx.fillText("未录音",(a+b)/2,top+5);}
+  }
   // Vertical grid / axes. Reduce labels on narrow phones to avoid collisions.
   const ticks=width<400?2:3;
   ctx.textBaseline="alphabetic";ctx.font="10px system-ui,sans-serif";
   for(let i=0;i<=ticks;i++){
-   const time=windowStart+windowSpan*i/ticks,x=xAt(time);
+   const wall=geom.start+geom.span*i/ticks,x=wallX(wall);
    ctx.strokeStyle=COLORS.grid;ctx.lineWidth=.7;
    ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
    ctx.fillStyle=COLORS.text;
    ctx.textAlign=i===0?"left":i===ticks?"right":"center";
    // Whole-night view does not need seconds in every tick label.
-   const label=stamp(time);
-   ctx.fillText(windowSpan>=1800?label.slice(0,-3):label,x,196+extra);
+   const label=timeAxisMode==="clock"&&hasRecordingStart()?clockStamp(Number(result.started_ms)+wall*1000):stamp(wall);
+   ctx.fillText(geom.span>=1800?label.slice(0,-3):label,x,196+extra);
   }
   ctx.textAlign="left";
   // Persistent output markers independent of current AI threshold/filter.
@@ -799,7 +862,7 @@
    ctx.globalAlpha=1;
   }
   // The player has no silence inserted. Mark the exact media boundary.
-  for(const gap of result.recording_breaks_v1||[]){
+  for(const gap of timeAxisMode==="clock"?[]:result.recording_breaks_v1||[]){
    const sec=gap.offset_ms/1000;
    if(sec<windowStart||sec>windowStart+windowSpan)continue;
    const x=xAt(sec);
@@ -868,7 +931,7 @@
   if(!keepCue)liveFollow=null;
   if(!keepCue){selectedCue=null;renderCueDetails();}
   if(!result)return;
-  cursor=clamp(Math.floor(sec),0,total()-1);
+  selectedGap=null;cursor=clamp(Math.floor(sec),0,total()-1);
   if(selectionPending)renderTransport();
   if(!keepWindow&&(cursor<windowStart||cursor>windowStart+windowSpan)){
    windowStart=clamp(cursor-windowSpan*.5,0,Math.max(0,total()-windowSpan));
@@ -985,7 +1048,7 @@
  function refreshFilters(){
   if(!result)return;
   metrics();plotHourBars();refreshLayers();
-  if(cursor>=0)showCursor(cursor,true,true);
+  if(cursor>=0&&!selectedGap)showCursor(cursor,true,true);
   $("sleepPreviousEvent").disabled=!events().length;
   $("sleepNextEvent").disabled=!events().length;
  }
@@ -1035,7 +1098,7 @@
   refreshFilters();
  }
  function playFromCursor(){
-  if(!result||captureActive||!audioAvailable)return false;
+  if(!result||captureActive||!audioAvailable||selectedGap)return false;
   const now=cursor>=0?cursor:0;
   const skip=$("sleepSkipQuiet").checked;
   let ranges;
@@ -1142,15 +1205,16 @@
  function scrub(x){
   if(!scrubOrigin)scrubOrigin={cursor,selectedCue};
   const {left,right}=plotSize();
-  const next=clamp(Math.floor(secAt(clamp(x,left,right))),0,total()-1);
-  if(next!==cursor||selectedCue)showCursor(next);
+  const p=pointAt(clamp(x,left,right));if(p.gap){selectGap(p);return;}
+  const next=clamp(Math.floor(p.sec),0,total()-1);
+  if(next!==cursor||selectedCue||selectedGap)showCursor(next);
  }
  function restoreScrub(){
   if(!scrubOrigin)return;
-  const previous=scrubOrigin;scrubOrigin=null;selectedCue=previous.selectedCue;
+  const previous=scrubOrigin;scrubOrigin=null;selectedCue=previous.selectedCue;selectedGap=null;
   renderCueDetails();
   if(previous.cursor>=0)showCursor(previous.cursor,true);
-  else{cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;schedule();}
+  else{cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;renderTransport();schedule();}
  }
  function clearGesture(discard){
   stopHold();
@@ -1248,14 +1312,15 @@
   if(scrubbed){
    if(cancelled)restoreScrub();
    else{
-    scrub(localX(evt));scrubOrigin=null;selectPlaybackPoint(cursor);
+    scrub(localX(evt));scrubOrigin=null;if(selectedGap)finishGapSelection();else selectPlaybackPoint(cursor);
    }
    lastTap.at=0;
   }else if(tapped){
-   const sec=secAt(localX(evt)),now=Date.now(),x=localX(evt);
+   const p=pointAt(localX(evt)),sec=p.sec,now=Date.now(),x=localX(evt);
    const y=evt.clientY-canvas.getBoundingClientRect().top,{top,left,right}=plotSize();
    const onPlot=x>=left&&x<=right;
-   if(onPlot&&actualLaneBounds&&y>=actualLaneBounds[0]&&y<=actualLaneBounds[1]){
+   if(onPlot&&p.gap){selectGap(p);finishGapSelection();lastTap.at=0;}
+   else if(onPlot&&actualLaneBounds&&y>=actualLaneBounds[0]&&y<=actualLaneBounds[1]){
     const near=overviewCues.reduce((best,p)=>!best||Math.abs(x-p.x)<Math.abs(x-best.x)?p:best,null);
     if(near&&Math.abs(x-near.x)<=12)focusActualCue(near.e);
     else selectPlaybackPoint(sec);
@@ -1369,7 +1434,7 @@
   setTimeMode,
   formatTime:(seconds,id)=>result&&result.id===id?stamp(seconds):null,
   state:()=>({id:result?.id||"",seconds:total(),start:windowStart,
-   span:windowSpan,cursor,events:events().length,timeAxisMode,
+   span:windowSpan,wallSpan:timelineGeometry().span,gapSelected:!!selectedGap,cursor,events:events().length,timeAxisMode,
    axisMin,axisMax,backgroundDb,playheadSeconds,playheadActive,followPlayback,selectionPending})
  };
  const priorReceive=window.bodyTraceReceive;
