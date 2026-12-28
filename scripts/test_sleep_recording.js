@@ -672,3 +672,18 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.match($("sleepAutoRecoveryState").textContent,/新版 APK/);
  console.log("Auto-recovery UI tests passed: native state, offline fallback, dated heartbeat and audio status.");
 }
+
+
+// Native recording progress states must not render a false healthy indicator.
+{
+ const src=sleepJS.slice(sleepJS.indexOf(' let nativeCaptureWarning='),sleepJS.indexOf(' function renderQuickSnore('));
+ const el={textContent:"",classList:{toggle(){}}};
+ const state={nightFrame:{sample_count:0},nightWarning:"",recording:true,stopTimer:0,startMessage:"",$:()=>el};
+ const app=vm.runInNewContext(src+"\n({applyCaptureNotice,renderRecorderStatus})",state);
+ for(const [capture_state,expected] of [["starting",/等待音频/],["suppressed",/暂时静音/],["recovering",/无进度/],["recording",/^录音中$/]]){
+  app.applyCaptureNotice({recording:true,capture_state});app.renderRecorderStatus();assert.match(el.textContent,expected);
+ }
+ state.recording=false;
+ app.applyCaptureNotice({recording:false,capture_state:"recovering"});app.renderRecorderStatus();assert.equal(el.textContent,"未录音");
+ console.log("Recorder status: startup, system silencing, missing frames, recovery and idle differ.");
+}

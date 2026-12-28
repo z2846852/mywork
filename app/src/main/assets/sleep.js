@@ -535,9 +535,18 @@
  function finishStop(){
   clearTimeout(stopTimer);stopTimer=0;
  }
+ let nativeCaptureWarning="";
+ function captureNotice(state){
+  return state==="suppressed"?"系统暂时静音麦克风 · 等待恢复":
+   state==="recovering"?"音频无进度 · 正在检查重连":
+   state==="starting"?"正在启动麦克风 · 等待音频":"";
+ }
+ function applyCaptureNotice(evt){
+  nativeCaptureWarning=evt.recording?captureNotice(evt.capture_state):"";
+ }
  function renderRecorderStatus(){
   const elapsed=nightFrame?.sample_count;
-  const warning=nightWarning;
+  const warning=nativeCaptureWarning||nightWarning;
   $("sleepStatus").textContent=stopTimer?"正在停止并保存…":recording?
    (warning||"录音中")+(elapsed?" · "+duration(elapsed):""):startMessage||"未录音";
   $("sleepStatus").classList.toggle("sleep-live",recording);
@@ -1656,6 +1665,7 @@
    render();return;
   }
   if(evt.type==="sleep_status"){
+   applyCaptureNotice(evt);
    refreshAutoRecovery();
    comparisonThreshold=nightNumber(evt.comparison_threshold);
    const previous=current();
@@ -2408,6 +2418,8 @@
   window.bodyTraceReceiveFeedback=function(evt){
    if(!evt?.type)return;
    if(evt.type==="sleep_feedback_status"){
+    applyCaptureNotice(evt);
+    renderRecorderStatus();
     // Recorder broadcasts arrive directly, ahead of any queued history or sync work.
     if(typeof evt.active_id==="string"&&(!!evt.recording!==recording||evt.active_id!==activeNightId)){
      applyNightStatus(evt);

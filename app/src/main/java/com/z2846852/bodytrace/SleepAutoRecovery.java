@@ -42,6 +42,7 @@ final class SleepAutoRecovery {
         SharedPreferences p=prefs(c);
         if(id.isEmpty()||id.equals(p.getString("id","")))p.edit().remove("id").remove("pulse").commit();
     }
+    static synchronized boolean hasPending(Context c){return !prefs(c).getString("id","").isEmpty();}
     static final class Lease{
         final String id;
         final boolean feedback;

@@ -693,7 +693,8 @@ public final class MainActivity extends Activity {
                     "sleep_feedback_status".equals(object.optString("type"))){
                 String active=SleepRecorderService.currentSessionId();
                 try{object.put("recording",!active.isEmpty()).put("active_id",active)
-                    .put("active_started_ms",SleepRecorderService.currentSessionStart(active));}
+                    .put("active_started_ms",SleepRecorderService.currentSessionStart(active))
+                    .put("capture_state",SleepRecorderService.captureState());}
                 catch(org.json.JSONException invalid){return;}
             }
             if("voice_lab".equals(object.optString("type"))&&"pitch".equals(object.optString("mode"))){

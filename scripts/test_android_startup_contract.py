@@ -28,7 +28,15 @@ rec = (java / "SleepRecorderService.java").read_text(encoding="utf-8")
 assert "if(intent==null)" in rec and "SleepAutoRecovery.take(this)" in rec
 assert "START_STICKY:START_NOT_STICKY" in rec
 assert "SleepAutoRecovery.clear(this,currentId)" in rec
-assert 'SleepAutoRecovery.log(SleepRecorderService.this,"ok"' in rec
+assert 'SleepAutoRecovery.log(SleepRecorderService.this,healthy?"ok":"fault"' in rec
 assert "serviceHeartbeats.postDelayed" in rec and "clientSilenced(record)" in rec
 assert "sleepSetAutoRecovery(boolean enabled)" in main
-print("Android startup source contract passed; device execution not implied")
+# Notification is not synonymous with PCM progress; failure notice survives
+# removal of the foreground-service notification and never starts the mic.
+assert 'serviceHeartbeats.post(captureWatchdog)' in rec
+assert 'SleepRecoveryPolicy.waitForMutedInput(audioSuppressed,count,stalled)' in rec
+assert rec.index('stopForeground(STOP_FOREGROUND_REMOVE);') < rec.index('SleepRecoveryPolicy.reportInterrupted(wantedRecording,saved,cancelledBeforeOpen)')
+assert 'notify(INTERRUPTION_ID,notice)' in rec and 'INTERRUPTION_ID = 4219' in rec
+assert 'cancel(INTERRUPTION_ID)' in rec
+assert '.put("capture_state",SleepRecorderService.captureState())' in main
+print("Android startup and recorder notification source contract passed; device execution not implied")

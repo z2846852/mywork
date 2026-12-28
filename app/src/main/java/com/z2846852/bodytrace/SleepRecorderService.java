@@ -48,6 +48,9 @@ public final class SleepRecorderService extends Service {
     static final String ACTION_REJECT_LAST = "com.z2846852.bodytrace.SLEEP_REJECT_LAST";
     private static final String CHANNEL = "bodytrace_sleep_mic";
     private static final int NOTIFICATION_ID = 4215;
+    // A terminal notice is independent of the foreground service notification.
+    private static final String INTERRUPTION_CHANNEL = "bodytrace_sleep_interruption";
+    private static final int INTERRUPTION_ID = 4219;
     private static final int SAMPLE_RATE = 16000;
     private static final long MAX_DURATION_MS = 12L*60*60*1000;
     private static volatile String currentId = "";
@@ -297,7 +300,29 @@ public final class SleepRecorderService extends Service {
     private SleepAutoRecovery.Lease automaticLease;
     private volatile boolean audioSuppressed;
     private volatile boolean audioFault;
+    private static volatile String captureState="idle";
+    private volatile long captureProgressElapsed;
+    private volatile boolean captureHasFrames;
     private final Handler serviceHeartbeats=new Handler(android.os.Looper.getMainLooper());
+    private final Runnable captureWatchdog=new Runnable(){
+        @Override public void run(){
+            if(!running)return;
+            String state=SleepRecoveryPolicy.captureState(audioSuppressed,audioFault,captureHasFrames,
+                captureProgressElapsed,SystemClock.elapsedRealtime());
+            if(!state.equals(captureState)){
+                captureState=state;
+                // No liveness claim based solely on the service still being alive.
+                // An independent thread can show a stalled read/encoder even if the capture loop hangs.
+                if(running){
+                    try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID,notification());}
+                    catch(RuntimeException denied){android.util.Log.w("SleepRecorder","Cannot update recording notification",denied);}
+                    sendFeedbackStatus();
+                }
+            }
+            if(running)serviceHeartbeats.postDelayed(this,2000L);
+        }
+    };
+    static String captureState(){return captureState;}
     private final Runnable servicePulse=new Runnable(){
         @Override public void run(){
             String active=currentId;
@@ -305,9 +330,10 @@ public final class SleepRecorderService extends Service {
             long last=lastRecordedPcmElapsed;
             boolean samples=last>0&&SystemClock.elapsedRealtime()-last<10_000L;
             SleepAutoRecovery.pulse(SleepRecorderService.this,active);
-            SleepAutoRecovery.log(SleepRecorderService.this,"ok",
+            boolean healthy=samples&&!audioFault&&!audioSuppressed;
+            SleepAutoRecovery.log(SleepRecorderService.this,healthy?"ok":"fault",
                 audioSuppressed?"服务仍在运行；系统暂时静音了麦克风，例如语音通话。":
-                !samples||audioFault?"服务仍在运行；暂未采到可用音频。":"服务仍在运行；录音采集正常。");
+                !healthy?"服务仍在运行；暂未采到可用音频。":"服务仍在运行；录音采集正常。");
             serviceHeartbeats.postDelayed(this,SleepAutoRecovery.INTERVAL_MS);
         }
     };
@@ -364,7 +390,7 @@ public final class SleepRecorderService extends Service {
             .put("active",feedbackEnabled&&microphoneActive)
             .put("microphone_active",microphoneActive)
             .put("monitor_only",microphoneActive&&!isRecording())
-            .put("recording",isRecording()).put("media_volume",SnoreFeedbackController.mediaVolumeStatus(c))
+            .put("recording",isRecording()).put("capture_state",captureState).put("media_volume",SnoreFeedbackController.mediaVolumeStatus(c))
             .put("settings",SnoreFeedbackController.Settings.load(c).json()).put("experiment",FeedbackExperiment.summary(c)).put("clips",CueLibrary.list(c)).put("vibration_clips",VibrationLibrary.list(c)).put("vibration_hardware",SnoreFeedbackController.vibrationHardware(c))
             .put("inference_state",inferenceState).put("inference_error",inferenceError)
             .put("inferred_windows",inferredWindows).put("dropped_windows",droppedWindows)
@@ -382,8 +408,12 @@ public final class SleepRecorderService extends Service {
     @Override public synchronized int onStartCommand(Intent intent,int flags,int startId) {
         if(intent==null){
             if(running)return restartMode();
+            boolean pending=SleepAutoRecovery.hasPending(this);
             automaticLease=SleepAutoRecovery.take(this);
-            if(automaticLease==null){stopSelf(startId);return START_NOT_STICKY;}
+            if(automaticLease==null){
+                if(pending)postInterruption("录音未自动恢复；请打开应用查看断点和诊断。");
+                stopSelf(startId);return START_NOT_STICKY;
+            }
             startCapture(true,automaticLease.id);
             return restartMode();
         }
@@ -455,10 +485,15 @@ public final class SleepRecorderService extends Service {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             if(automaticLease!=null)failedAutomatic("麦克风未授权；请在应用里手动续录。");
             feedbackEnabled=false;
-            sendError("麦克风未授权");stopSelf();return;
+            sendError("麦克风未授权");
+            if(saveAudio)postInterruption("麦克风未授权，录音未开始。");
+            stopSelf();return;
         }
         try{
             createChannel();
+            captureState="starting";
+            captureHasFrames=false;
+            captureProgressElapsed=SystemClock.elapsedRealtime();
             if(Build.VERSION.SDK_INT>=29)
                 startForeground(NOTIFICATION_ID,notification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -479,11 +514,15 @@ public final class SleepRecorderService extends Service {
             inferenceQueue.clear();captureDone=false;liveTrace=null;activeUiTrace=null;
             captureThread=new Thread(this::capture,"sleep-pcm-shared");
             captureThread.start();
+            serviceHeartbeats.removeCallbacks(captureWatchdog);
+            serviceHeartbeats.post(captureWatchdog);
             sendFeedbackStatus();
         }catch(Exception e){
-            running=false;microphoneActive=false;feedbackEnabled=false;
+            running=false;microphoneActive=false;feedbackEnabled=false;captureState="idle";
+            serviceHeartbeats.removeCallbacks(captureWatchdog);
             if(automaticLease!=null)failedAutomatic("系统未允许在后台恢复麦克风；请打开应用手动续录。");
             sendError("麦克风启动失败："+e.getClass().getSimpleName());
+            if(saveAudio)postInterruption("麦克风启动失败，请打开应用检查。");
             releaseWakeLock();
             stopSelf();
         }
@@ -722,11 +761,13 @@ public final class SleepRecorderService extends Service {
                 int count=reopenSilent||record==null?-1:record.read(pcm,0,pcm.length,AudioRecord.READ_NON_BLOCKING);
                 if(!running)break;
                 now=SystemClock.elapsedRealtime();
-                if(audioSuppressed){
-                    heartbeat.last=now;heartbeat.zeroSamples=0;reopenSilent=false;
+                boolean stalled=heartbeat.stalled(now,count);
+                if(SleepRecoveryPolicy.waitForMutedInput(audioSuppressed,count,stalled)){
+                    if(count>0)heartbeat.last=now;
+                    heartbeat.zeroSamples=0;reopenSilent=false;
                     windowPos=0;windowMuted=true;SystemClock.sleep(50);continue;
                 }
-                if(heartbeat.stalled(now,count)){
+                if(stalled){
                     noteFault(now);
                     if(!audioFault&&id!=null)SleepAutoRecovery.log(this,"fault","采集暂未取得可用音频，服务正在尝试恢复麦克风。");
                     audioFault=true;
@@ -738,7 +779,10 @@ public final class SleepRecorderService extends Service {
                         try{record.stop();}catch(RuntimeException ignored){}
                         record.release();record=null;
                     }
-                    SystemClock.sleep(250L*heartbeat.failures);
+                    // Audio route and driver changes may take several seconds. Keep
+                    // the same writer/session during three bounded reconnect attempts.
+                    long retryDeadline=SystemClock.elapsedRealtime()+SleepRecoveryPolicy.reconnectDelayMs(heartbeat.failures);
+                    while(running&&SystemClock.elapsedRealtime()<retryDeadline)SystemClock.sleep(100);
                     if(!running)break;
                     try{record=openMic(minimum);}
                     catch(RuntimeException e){
@@ -746,6 +790,7 @@ public final class SleepRecorderService extends Service {
                         continue;
                     }
                     heartbeat.last=SystemClock.elapsedRealtime();
+                    nextMicCheck=0;
                     windowMuted=true;
                     continue;
                 }
@@ -781,6 +826,12 @@ public final class SleepRecorderService extends Service {
                     lastRecordedPcmElapsed=SystemClock.elapsedRealtime();
                     writtenSamples+=count;
                 }
+                if(writer!=null&&writtenSamples==count){
+                    try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).cancel(INTERRUPTION_ID);}
+                    catch(RuntimeException ignored){}
+                }
+                captureProgressElapsed=SystemClock.elapsedRealtime();
+                captureHasFrames=true;
                 stage="recording";
                 capturedSamples+=count;
                 // Same statistics as offline analysis, with indexed whole-second model windows.
@@ -826,7 +877,10 @@ public final class SleepRecorderService extends Service {
         }finally{
             if(writer!=null||valid)noteGap(captureEndElapsed,writtenSamples*1000L/SAMPLE_RATE);
             if(feedbackEnabled)recordingEvent(this,"feedback_off",Double.NaN,null,-1,0);
-            running=false;microphoneActive=false;feedbackEnabled=false;
+            boolean wantedRecording=recordRequested||id!=null||!resumeId.isEmpty();
+            boolean cancelledBeforeOpen=id==null&&SleepRecordingDfx.manual(stopOrigin);
+            running=false;microphoneActive=false;feedbackEnabled=false;captureState="idle";
+            serviceHeartbeats.removeCallbacks(captureWatchdog);
             stopPhoneFlipMonitor();
             inferenceState="idle";
             recordRequested=false;stopAutoCue();
@@ -845,6 +899,7 @@ public final class SleepRecorderService extends Service {
             }
             inferenceQueue.clear();
             priorEvents=null;
+            boolean saved=false;
             if(!resumeId.isEmpty()&&id==null){
                 lifecycleId="";
                 if(automaticLease!=null)failedAutomatic("自动续录未成功；已保留原录音断点，可在应用里续录或保存。");
@@ -856,7 +911,7 @@ public final class SleepRecorderService extends Service {
                         "stopped":"interrupted",SleepRecordingDfx.NORMAL.equals(reason)?
                         "主动停止录音。":"duration_limit".equals(reason)?"达到本次录音时限。":"录音已中断；保留已写入的内容。");
                 }
-                finalizeSession(valid,problem,reason,prefixMs+writtenSamples*1000L/SAMPLE_RATE,mediaMs);
+                saved=finalizeSession(valid,problem,reason,prefixMs+writtenSamples*1000L/SAMPLE_RATE,mediaMs);
             }
             serviceHeartbeats.removeCallbacks(servicePulse);
             if(!resumeId.isEmpty()&&resumeMeta!=null)SleepRecovery.release(resumeId);
@@ -865,6 +920,8 @@ public final class SleepRecorderService extends Service {
             releaseWakeLock();
             sendFeedbackStatus();
             stopForeground(STOP_FOREGROUND_REMOVE);
+            if(SleepRecoveryPolicy.reportInterrupted(wantedRecording,saved,cancelledBeforeOpen))
+                postInterruption("录音未正常结束。请打开应用查看诊断和已保留的断点。");
             stopSelf();
         }
     }
@@ -928,7 +985,7 @@ public final class SleepRecorderService extends Service {
                 boolean outputBusy=SnoreFeedbackController.suppressMicrophone()||(autoCueThread!=null&&autoCueThread.isAlive());
                 long now=SystemClock.elapsedRealtime();
                 boolean repeatCooling=previousCue!=0&&now-previousCue<FeedbackPolicy.replayRepeat(settings.repeat)*1000L;
-                boolean triggerValid=!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy&&(!armed||block.second*SAMPLE_RATE>=recordingBaseSamples);
+                boolean triggerValid=!audioSuppressed&&!audioFault&&!uncertain&&!stale&&Double.isFinite(score)&&!outputBusy&&(!armed||block.second*SAMPLE_RATE>=recordingBaseSamples);
                 double[] feature={Double.NaN,Double.NaN};
                 SleepAudioAnalyzer.EnvelopeAccumulator envelope=new SleepAudioAnalyzer.EnvelopeAccumulator(SAMPLE_RATE,1,(rms,peak,shortRms)->{feature[0]=rms;feature[1]=shortRms;});
                 for(short sample:block.pcm)envelope.add(sample);
@@ -1018,7 +1075,7 @@ public final class SleepRecorderService extends Service {
                     Thread cue=new Thread(()->{
                         boolean success=false;
                         try{
-                            if(!running||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted())return;
+                            if(!running||audioSuppressed||audioFault||!feedbackEnabled||feedbackStartedMs!=arm||Thread.currentThread().isInterrupted())return;
                             if(!diagnosticSession.equals(currentId)||!originalSettings.equals(SnoreFeedbackController.Settings.load(this).json().toString())||!experiment.enforceLimits(selected)||!plannedSettings.equals(selected.json().toString()))return;
                             if(SnoreFeedbackController.playCue(this,selected,(samples,rate,duration,vibration)->
                                     {
@@ -1082,10 +1139,10 @@ public final class SleepRecorderService extends Service {
             if(running&&!captureEnding){
                 serviceDestroyed=destroyed;
                 String active=currentId;
-                if(SleepRecordingDfx.manual(origin)&&!active.isEmpty()){
+                if(SleepRecordingDfx.manual(origin)){
                     stopOrigin=origin;
                     // Commit the tap before stopping the mic. It is distinct from a successful M4A close.
-                    if(!SleepSessions.persistStopIntent(this,active,origin))
+                    if(!active.isEmpty()&&!SleepSessions.persistStopIntent(this,active,origin))
                         android.util.Log.w("SleepRecorder","Unable to persist stop intent");
                 }
             }
@@ -1113,8 +1170,8 @@ public final class SleepRecorderService extends Service {
         }
     }
 
-    private void finalizeSession(boolean valid,String problem,String reason,long pcmMs,long mediaMs){
-        if(id==null||id.isEmpty()){currentId="";lifecycleId="";return;}
+    private boolean finalizeSession(boolean valid,String problem,String reason,long pcmMs,long mediaMs){
+        if(id==null||id.isEmpty()){currentId="";lifecycleId="";return false;}
         lifecycleId=id;
         boolean hadStarted=started;
         started=false;
@@ -1190,6 +1247,7 @@ public final class SleepRecorderService extends Service {
                 .put("id",id).put("saved",saved)
                 .put("bytes",bytes).put("duration_ms",elapsed).put("message",failure));
         }catch(Exception ignored){}
+        return saved;
     }
 
     private void broadcast(JSONObject event){
@@ -1211,6 +1269,28 @@ public final class SleepRecorderService extends Service {
             "睡眠录音和麦克风测试",NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("麦克风状态及可选鼾声提示，通知可停止");
         manager.createNotificationChannel(channel);
+        NotificationChannel interrupted=new NotificationChannel(INTERRUPTION_CHANNEL,
+            "录音中断提醒",NotificationManager.IMPORTANCE_LOW);
+        interrupted.setDescription("录音无法继续时保留通知，点击查看断点");
+        interrupted.setSound(null,null);
+        interrupted.enableVibration(false);
+        manager.createNotificationChannel(interrupted);
+    }
+
+    private void postInterruption(String detail){
+        try{
+            createChannel();
+            PendingIntent open=PendingIntent.getActivity(this,4215,new Intent(this,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification notice=new Notification.Builder(this,INTERRUPTION_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle(getString(R.string.app_name)+" · 录音中断")
+                .setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail))
+                .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).build();
+            ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(INTERRUPTION_ID,notice);
+        }catch(RuntimeException denied){android.util.Log.w("SleepRecorder","Cannot show interruption notification",denied);}
     }
 
     private Notification notification(){
@@ -1225,9 +1305,15 @@ public final class SleepRecorderService extends Service {
         PendingIntent reject=PendingIntent.getService(this,4218,new Intent(this,SleepRecorderService.class).setAction(ACTION_REJECT_LAST),immutable);
         return new Notification.Builder(this,CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.app_name)+" · 麦克风活动中")
-            .setContentText("可录制、监听与鼾声提醒 · 点击停止")
-            .setContentIntent(open).setOngoing(true)
+            .setContentTitle(getString(R.string.app_name)+" · "+
+                ("suppressed".equals(captureState)?"麦克风暂被静音":
+                 "recovering".equals(captureState)?"音频无进度 · 重连检查中":
+                 "starting".equals(captureState)?"正在启动麦克风":
+                 isRecording()?"正在录音":"麦克风监听中"))
+            .setContentText("suppressed".equals(captureState)?"没有可用录音；等待系统恢复":
+                "recovering".equals(captureState)?"尚未写入新音频，保留已有内容":
+                "可录制、监听与鼾声提醒 · 点击停止")
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .addAction(android.R.drawable.ic_delete,"刚才干扰睡眠",reject)
             .addAction(android.R.drawable.ic_media_pause,"停止反馈",quiet)
