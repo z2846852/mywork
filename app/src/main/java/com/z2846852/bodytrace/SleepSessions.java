@@ -553,6 +553,7 @@ final class SleepSessions {
             .put("feedback_journal_version",meta.optInt("feedback_journal_version",0));
         JSONObject diagnostics=SleepRecordingDfx.publicSummary(meta);
         if(diagnostics!=null)data.put(SleepRecordingDfx.KEY,diagnostics);
+        SleepArchiveRevision.attachTimeline(data,meta);
         JSONObject original=offlineSnoreMetrics(context,id);
         data.put("snore_metrics",original==null?JSONObject.NULL:original);
         for(String key:new String[]{"snore_windows_v1","snore_settings_v1","sleep_quality","sleep_quality_at_ms","wearable_review_v1","trigger_diagnostics_v1","feedback_report_v1"})
@@ -571,11 +572,13 @@ final class SleepSessions {
     // become pending once so all existing analyzed nights are backfilled.
     static synchronized String experimentRevision(Context context,String id)throws Exception{
         return SleepArchiveRevision.current(stamp(json(context,id)),stamp(envelopeFile(context,id)),
-            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold);
+            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold,
+            SleepArchiveRevision.timelineBreaks(loadMetadata(context,id)).length()>0);
     }
     static synchronized boolean experimentRevisionMatches(Context context,String id,String receipt)throws Exception{
         return SleepArchiveRevision.matches(receipt,stamp(json(context,id)),stamp(envelopeFile(context,id)),
-            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold);
+            stamp(feedbackFile(context,id)),stamp(liveCheckpointFile(context,id)),SnoreFeedbackController.Settings.load(context).threshold,
+            SleepArchiveRevision.timelineBreaks(loadMetadata(context,id)).length()>0);
     }
     static synchronized java.util.List<JSONObject> archiveParts(Context context,String id,JSONObject snapshot)throws Exception{
         java.util.List<JSONObject> parts=new java.util.ArrayList<>();

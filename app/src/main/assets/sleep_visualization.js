@@ -156,7 +156,7 @@
  function breakMap(frame,includePending=false){
   const n=frame?.levels_dbfs?.length||0;
   const items=(frame?.recording_breaks_v1||[]).filter(g=>Number.isFinite(g?.offset_ms)&&g.offset_ms>=0&&Number.isFinite(g.gap_ms)&&g.gap_ms>0)
-   .map(g=>({at:g.offset_ms/1000,duration:g.gap_ms/1000,pending:false}));
+   .map(g=>({at:g.offset_ms/1000,duration:g.gap_ms/1000,pending:false,clockChanged:g.clock_changed===true}));
   if(includePending&&frame?.live&&Number.isFinite(frame.live_gap_ms)&&frame.live_gap_ms>=5000)
    items.push({at:n,duration:frame.live_gap_ms/1000,pending:true});
   items.sort((a,b)=>a.at-b.at);
@@ -203,9 +203,11 @@
    timeAxisMode==="clock"&&basis==="filename_inferred"?
     "开始时间由文件名推断":
    "";
-  const breaks=(result?.recording_breaks_v1||[]).map(g=>
-   "断点 +"+relative(g.offset_ms/1000)+" · "+(g.clock_changed?"系统时间有变化":"中断约 "+relative(g.gap_ms/1000)));
-  if(result?.live&&result.live_gap_ms>=5000)breaks.push("麦克风暂未录到音频 · 缺测 "+relative(result.live_gap_ms/1000));
+  const breaks=breakMap(result,true).map(g=>{
+   const period=hasRecordingStart()&&!g.clockChanged?clockStamp(Number(result.started_ms)+g.start*1000)+"–"+clockStamp(Number(result.started_ms)+g.end*1000):"+"+relative(g.at);
+   return (g.pending?"正在中断 ":"录音中断 ")+period+" · "+relative(g.duration);
+  });
+  if((result?.recording_breaks_v1||[]).some(g=>g.clock_changed))breaks.push("系统时间有变化，绝对时刻可能不准确");
   const hint=[warning,...breaks].filter(Boolean).join("；");
   $("sleepTimeModeHint").textContent=hint;
   $("sleepTimeModeHint").hidden=!hint;
@@ -235,7 +237,7 @@
  function secAt(x){return pointAt(x).sec;}
  function selectGap(p){
   selectedGap=p;selectedCue=null;cursor=-1;renderCueDetails();selectionPending=false;
-  $("sleepWaveSelection").textContent=clockStamp(Number(result.started_ms)+p.wall*1000)+" · 未录到音频（不可回听）";
+  $("sleepWaveSelection").textContent=clockStamp(Number(result.started_ms)+p.wall*1000)+" · 未录到音频（不可回听） · 中断 "+relative(p.gap.duration);
   $("sleepFocusSelection").disabled=true;renderTransport();schedule();
  }
  function finishGapSelection(){
@@ -821,7 +823,9 @@
    const a=clamp(wallX(g.start),left,right),b=clamp(wallX(g.end),left,right);
    if(b<=a)continue;
    ctx.fillStyle="#22343c";ctx.fillRect(a,2,b-a,bottom-2);
-   if(b-a>=44){ctx.fillStyle=COLORS.text;ctx.textAlign="center";ctx.textBaseline="top";ctx.fillText("未录音",(a+b)/2,top+5);}
+   if(b-a>=44){ctx.fillStyle=COLORS.text;ctx.textAlign="center";ctx.textBaseline="top";ctx.fillText("未录音",(a+b)/2,top+5);
+    if(b-a>=64)ctx.fillText(relative(g.duration),(a+b)/2,top+17);
+   }
   }
   // Vertical grid / axes. Reduce labels on narrow phones to avoid collisions.
   const ticks=width<400?2:3;

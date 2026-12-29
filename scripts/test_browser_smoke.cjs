@@ -563,7 +563,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().span===7260);
    assert.equal(await button.isVisible(),false);
    assert.equal(await page.locator("#sleepSessionSelect option").count(),1);
-   assert.match(await page.locator("#sleepTimeModeHint").textContent(),/02:00:00.*00:30:00/);
+   assert.match(await page.locator("#sleepTimeModeHint").textContent(),/10:00:00.*10:30:00.*00:30:00/);
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7200,"broken-1")),"10:30:00");
    assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.formatTime(7199,"broken-1")),"09:59:59");
     assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().wallSpan),9060,"recovered recorder wall axis includes the half-hour gap");

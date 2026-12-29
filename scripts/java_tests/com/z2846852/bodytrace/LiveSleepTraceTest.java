@@ -13,6 +13,20 @@ public final class LiveSleepTraceTest {
   check(!SleepArchiveRevision.matches(old,"11:101","22:200","33:300","0:0",.6),"changed metadata requires upload");
   check(!SleepArchiveRevision.matches(old,"11:100","22:200","33:301","0:0",.6),"new feedback requires upload");
   check(!SleepArchiveRevision.matches("","11:100","22:200","33:300","0:0",.6),"missing receipt requires upload");
+  String newReceipt=SleepArchiveRevision.current("11:100","22:200","33:300","0:0",.6,true);
+  check(!SleepArchiveRevision.matches(old,"11:100","22:200","33:300","0:0",.6,true),"historical gap snapshot is reuploaded once");
+  check(SleepArchiveRevision.matches(newReceipt,"11:100","22:200","33:300","0:0",.6,true),"updated receipt is stable");
+  check(SleepArchiveRevision.matches(old,"11:100","22:200","33:300","0:0",.6,false),"no-gap history remains synced");
+  JSONObject gapMeta=new JSONObject().put("ended_ms",5_000_000L).put("recording_breaks_v1",new JSONArray()
+    .put(new JSONObject().put("offset_ms",60_000).put("gap_ms",1_200_000).put("resume_ms",4_000_000L).put("source","pcm_heartbeat").put("private_debug","discard"))
+    .put(new JSONObject().put("offset_ms",120_000).put("gap_ms",30_000)).put(new JSONObject().put("gap_ms",99)));
+  JSONObject snapshot=new JSONObject().put("duration_ms",240_000);
+  SleepArchiveRevision.attachTimeline(snapshot,gapMeta);
+  JSONArray breaks=snapshot.getJSONArray("recording_breaks_v1");
+  check(breaks.length()==2&&breaks.getJSONObject(0).getLong("gap_ms")==1_200_000&&breaks.getJSONObject(1).getLong("offset_ms")==120_000,"all genuine media/wall gaps preserved");
+  check(!breaks.getJSONObject(0).has("private_debug")&&snapshot.getLong("duration_ms")==240_000&&snapshot.getLong("ended_ms")==5_000_000,"timing metadata only; audio duration untouched");
+  JSONObject noGap=new JSONObject();SleepArchiveRevision.attachTimeline(noGap,new JSONObject());
+  check(!noGap.has("recording_breaks_v1"),"never synthesize missing history");
   LiveSleepTrace t=new LiveSleepTrace("night-test");
   t.addEnvelope(-40,-20,-30);t.score(0,.82,.04,false);t.decisionLimit(0,-47.2);
   t.addEnvelope(-42,-18,-29);t.maskFeedback(1);t.score(1,.90,.05,true);
