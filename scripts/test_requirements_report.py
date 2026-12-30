@@ -28,6 +28,13 @@ class ReportEvidenceTest(unittest.TestCase):
             evidence.add((job,step))
             self.assertEqual(len(re.findall(r"^        id:\s*"+re.escape(step)+r"\s*$", job_body, flags=re.M)), 1, name)
 
+    def test_live_repository_registry(self):
+        # Check the actual AR/TC matrix, not just a synthetic balanced fixture.
+        # This catches wrong suite names or coverage links before uploading CI reports.
+        entries, tests = registry()
+        self.assertTrue(entries)
+        self.assertTrue(tests)
+
     def test_independent_mixed_suite_outcomes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
