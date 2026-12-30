@@ -463,7 +463,12 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="433px");
    await zoom(3600);assert.equal((await state()).start,25200);
    await zoom(600);assert.equal((await state()).start,28200);
+   await expectVisibleText("#sleepDensityLegend",/\u9f3e\u58f0\u5bc6\u5ea6/);
    await zoom(60);assert.equal((await state()).start,28740);
+   await expectVisibleText("#sleepDensityLegend",/\u9f3e\u58f0\u5bc6\u5ea6/);
+   assert.equal(await chart.evaluate(n=>n.style.height),"433px","Zoom keeps density layer and chart geometry");
+   const densityPixels=()=>chart.evaluate(n=>{const row=n.getContext("2d").getImageData(0,n.height-223,n.width,1).data;
+    let hits=0;for(let i=0;i<row.length;i+=4)if(row[i]>150&&row[i+1]<160&&row[i+2]>120)hits++;return hits;});
    await page.evaluate(()=>{window.__liveSeconds+=2;});
    await page.waitForFunction(()=>window.BodyTraceSleepVisual.state().seconds===28802);
    assert.equal((await state()).start,28742,"tail follows the recording on the real two-second poll");
@@ -471,6 +476,8 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.evaluate(()=>window.__replays.length),1,"no replay on a normal page append");
    await page.evaluate(()=>window.BodyTraceSleepVisual.setCursor(28799));
    await expectVisibleText("#sleepWaveSelection",/AI 0.960/);
+   assert.ok(await densityPixels()>0,"The actual Canvas renders the newly arrived snore hit in minute detail");
+   await chart.screenshot({path:path.join(out,"sleep-density-minute.png")});
    await zoom("all");
    await expectVisibleText("#sleepReplaySummary",/实际 1次 \/ 2遍/);
    await page.locator("#sleepInterventionTimes summary").click();
@@ -959,6 +966,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    const box=await chart.boundingBox(),px=box.x+120,py=box.y+133;
    const beforeDrag=await page.evaluate(()=>window.__transportCalls.length);
    await page.mouse.move(px,py);await page.mouse.down();
+   await page.waitForTimeout(450); // Only an intentional hold activates scrubbing.
    await page.mouse.move(px+40,py,{steps:4});
    const first=await page.evaluate(()=>({cursor:window.BodyTraceSleepVisual.state().cursor,
     label:document.querySelector("#sleepWaveSelection").textContent}));
@@ -1095,12 +1103,32 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:cx-65,y:cy,id:1},{x:cx+65,y:cy,id:2}]});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().span<v,after.span,{timeout:3000});
-    const pre=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+    const afterPinch=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
     const c=await canvas.boundingBox(),sx=Math.round(c.x+c.width*.32),sy=Math.round(c.y+c.height*.6);
+    // Ordinary quick tap leaves the selected time and view untouched.
     await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:sx,y:sy,id:3}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    assert.equal((await page.evaluate(()=>window.BodyTraceSleepVisual.state())).cursor,afterPinch.cursor);
+    assert.equal((await page.evaluate(()=>window.BodyTraceSleepVisual.state())).start,afterPinch.start);
+    // Immediate horizontal drag pans; keeping still later in the same
+    // gesture cannot re-arm the hold timer.
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:sx+70,y:sy,id:4}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx,y:sy,id:4}]});
+    await page.waitForTimeout(450);
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    const pre=await page.evaluate(()=>window.BodyTraceSleepVisual.state());
+    assert.ok(pre.start>afterPinch.start,"Quick horizontal swipe must advance the time window");
+    assert.equal(pre.span,afterPinch.span);
+    assert.equal(pre.cursor,afterPinch.cursor,"Quick pan never activates the cursor");
+    assert.equal(pre.axisMin,afterPinch.axisMin);
+    assert.equal(pre.axisMax,afterPinch.axisMax);
+    // Long press then drag scrubs without moving the time axis.
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:sx,y:sy,id:5}]});
+    await page.waitForTimeout(150);
+    assert.equal((await page.evaluate(()=>window.BodyTraceSleepVisual.state())).cursor,pre.cursor,"Cursor must not appear before the hold delay");
     await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().cursor!==v,pre.cursor);
     const held=await page.evaluate(()=>window.BodyTraceSleepVisual.state().cursor);
-    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx+70,y:sy,id:3}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx+70,y:sy,id:5}]});
     await page.waitForFunction(v=>window.BodyTraceSleepVisual.state().cursor>v,held);
     assert.equal(await page.evaluate(()=>window.BodyTraceSleepVisual.state().start),pre.start);
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});

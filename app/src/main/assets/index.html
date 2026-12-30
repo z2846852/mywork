@@ -764,7 +764,7 @@ body.overview-muscle-open{overflow:hidden}
       <div class="sleep-layer-options" role="group" aria-label="声音图层">
        <label><input id="sleepLayerLoudness" type="checkbox" checked>实测响度</label>
        <label><input id="sleepLayerThreshold" type="checkbox" checked>分贝门槛</label>
-       <label><input id="sleepLayerSnore" type="checkbox" checked>候选标记</label>
+       <label><input id="sleepLayerSnore" type="checkbox" checked>候选 / 鼾声密度</label>
        <label><input id="sleepShowFeedbackMarkers" type="checkbox" checked>实际提醒</label>
        <label><input id="sleepShowReplayMarkers" type="checkbox" checked>模拟对照</label>
        <label><input id="sleepLayerAi" type="checkbox" checked>AI 得分</label>
@@ -794,7 +794,7 @@ body.overview-muscle-open{overflow:hidden}
    </section>
    <div class="sleep-wave-frame">
     <canvas id="sleepWaveCanvas" height="208" role="img"
-     aria-label="声音时间轴。左右滑动游标定位，点实际提醒查看触发。"></canvas>
+     aria-label="声音时间轴。左右滑动时间轴，长按后拖动游标定位，点实际提醒查看触发值。"></canvas>
    </div>
    <div class="sleep-selection-row"><p id="sleepWaveSelection" class="sub"></p><button type="button" class="secondary mini" id="sleepFocusSelection" disabled>放大游标</button></div>
    <p id="sleepEmptyLayers" class="sub" hidden>未选图层。点「总览」恢复。</p>
@@ -812,7 +812,7 @@ body.overview-muscle-open{overflow:hidden}
     </div>
     <details class="sleep-chart-legend-details">
      <summary>图例说明</summary>
-     <p>响度柱取该段峰值；一分钟视图每秒一柱。灰色是缺测。「?」表示实播遍数未确认。模拟不是实际播放。</p>
+     <p>响度柱取该段峰值；一分钟视图每秒一柱。灰色是缺测。「?」表示实播遍数未确认。模拟不是实际播放。鼾声密度随缩放细化，粉色是 AI 有效得分中的命中占比，灰色为缺测。</p>
      <div class="sleep-feedback-timeline-legend">
       <span class="switch">○ 反馈开关</span>
       <span class="manual">● 手动标记</span><span>│ 选中 / 播放位置</span>

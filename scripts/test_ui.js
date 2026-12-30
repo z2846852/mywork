@@ -1349,7 +1349,7 @@ assert.ok(sleepVisualization.includes('window.BodyTraceSleepVisual={'));
 assert.ok(sleepVisualization.includes('pointerdown')&&sleepVisualization.includes('pointermove'));
 assert.ok(fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
     .includes('#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:pan-y'));
-assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"scrub":"page"'));
+assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"pan":"page"'));
 assert.ok(sleepVisualization.includes('COLORS.threshold')&&sleepVisualization.includes('"#ff536d"'));
 assert.ok(sleepVisualization.includes('axisById=new Map()'));
 assert.ok(sleepVisualization.includes('gesture.mode==="vertical-pan"'));
@@ -2043,7 +2043,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
     "Skipping should visibly jump to the actual next candidate timestamp");
   assert.ok(candidateMarks.length>countBeforeZoom,
     "Candidate highlights should be redrawn with live playback updates");
-  // Tap selects a time; drag previews that time before committing.
+  // Desktop click selects a time, ordinary drag pans without changing selection.
   function pointer(kind,id,x,y=100){
     eventsByName[kind]({pointerId:id,clientX:x,clientY:y});
   }
@@ -2059,10 +2059,10 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().axisMax,beforeHorizontal.axisMax);
   pointer("pointerup",2,115);pointer("pointerup",3,280);
   assert.ok(candidateMarks.some(m=>m.w>=4),"Pinch zoom must preserve region markers");
-  const beforeScrub=fakeWindow.BodyTraceSleepVisual.state();
+  const beforePan=fakeWindow.BodyTraceSleepVisual.state();
   pointer("pointerdown",4,160);pointer("pointermove",4,90);
-  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().cursor,beforeScrub.cursor);
-  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforeScrub.start);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().cursor,beforePan.cursor);
+  assert.ok(fakeWindow.BodyTraceSleepVisual.state().start>beforePan.start,"Mouse drag pans the timeline");
   pointer("pointerup",4,90);
   const beforePageScroll=fakeWindow.BodyTraceSleepVisual.state();
   let prevented=0;
@@ -2080,8 +2080,13 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   touch("touchmove",[[11,110,132]]);
   touch("touchend",[[11,110,132]]);
   assert.ok(prevented>0,"Horizontal drag is owned by chart");
-  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforePageScroll.start);
-  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().cursor,beforePageScroll.cursor);
+  assert.ok(fakeWindow.BodyTraceSleepVisual.state().start>beforePageScroll.start,"Immediate horizontal touch pans time");
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().cursor,beforePageScroll.cursor,"Panning never moves a committed cursor");
+  const beforeTap=fakeWindow.BodyTraceSleepVisual.state();
+  touch("touchstart",[[14,160,130]]);
+  touch("touchend",[[14,160,130]]);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().cursor,beforeTap.cursor,"A quick ordinary touch cannot activate the cursor");
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().start,beforeTap.start);
   const beforeTouchPinch=fakeWindow.BodyTraceSleepVisual.state();
   touch("touchstart",[[12,115,130],[13,205,130]]);
   touch("touchmove",[[12,85,130],[13,235,130]]);

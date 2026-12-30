@@ -28,7 +28,9 @@
  if($("sleepLayerReview"))layers.review="sleepLayerReview";
  const layer=name=>$(layers[name])?.checked!==false;
  const activeReplay=()=>layer("simulation")&&sessionReplay()?.status==="ready"?sessionReplay():null;
- const densityVisible=()=>layer("snore")&&result?.detection_mode==="ai"&&aiMode()&&(windowSpan>=3600||windowStart===0&&windowSpan===total());
+ // Density and detailed event markers share the user-controlled snore layer.
+ const densityVisible=()=>layer("snore")&&result?.detection_mode==="ai"&&aiMode();
+ const candidatesVisible=()=>layer("snore")&&(!densityVisible()||windowSpan<3600);
  const aiVisible=()=>layer("ai")&&aiMode();
  let selectedCue=null,overviewCues=[],actualLaneBounds=null;
  const actualCues=()=>(result?.feedback_events||[]).filter(e=>e?.kind==="cue"&&
@@ -446,24 +448,43 @@
  // Density is derived from recorded AI scores and the recognition filter,
  // not from the feedback simulator. A dim cell with no hits is valid silence
  // for this filter; a grey strip means some seconds have no usable score.
- function drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt}){
-  const from=Math.max(0,Math.floor(windowStart)),end=Math.min(total(),Math.ceil(windowStart+windowSpan));
-  const step=60*Math.max(1,Math.ceil(windowSpan/60/Math.max(1,Math.floor(plotWidth/1.7))));
-  const threshold=Number(result.ai_score_threshold),scores=aiScores(),y=top-39;
+ function drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt,xBefore,geom,wallX}){
+  const from=Math.max(0,windowStart),end=Math.min(total(),windowStart+windowSpan);
+  const target=Math.max(1,Math.floor(plotWidth/1.7));
+  // Preserve the whole-night minute aggregation, but resolve to smaller
+  // intervals (one second at minute scale) when the user zooms in.
+  const step=windowSpan>=3600?60*Math.max(1,Math.ceil(windowSpan/60/target)):
+   Math.max(1,Math.ceil(windowSpan/target));
+  const threshold=Number.isFinite(result.ai_score_threshold)?result.ai_score_threshold:NaN,scores=aiScores(),y=top-39;
   ctx.fillStyle=COLORS.text;ctx.font="10px system-ui,sans-serif";
   ctx.fillText("鼾声密度",left,y-6);
-  for(let t=Math.floor(from/step)*step;t<end;t+=step){
-   const start=Math.max(from,t),stop=Math.min(end,t+step);
+  function paint(start,stop){
    let hits=0,seen=0;
-   for(let i=start;i<stop;i++){
-    if(gaps.mask[i]||!Number.isFinite(scores[i]))continue;
-    seen++;if(scores[i]>=threshold)hits++;
+   for(let i=Math.floor(start);i<Math.ceil(stop);i++){
+    if(gaps.mask[i]||!Number.isFinite(scores[i])||!Number.isFinite(threshold))continue;
+    const seconds=Math.min(stop,i+1)-Math.max(start,i);
+    seen+=seconds;if(scores[i]>=threshold)hits+=seconds;
    }
-   const x=Math.max(left,xAt(start)),w=Math.min(right,xAt(stop))-x;
-   if(w<=0)continue;
+   const x=Math.max(left,xAt(start)),w=Math.min(right,xBefore(stop))-x;
+   if(w<=0)return;
    ctx.fillStyle=!seen?"#56636c":hits?"rgba(247,130,157,"+(.36+.64*Math.sqrt(hits/seen))+")":"#1b3039";
-   ctx.fillRect(x,y,Math.max(1,w-.5),18);
-   if(seen&&seen<stop-start){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,Math.max(1,w-.5),3);}
+   const width=Math.min(w,Math.max(1,w-.5));
+   ctx.fillRect(x,y,width,18);
+   if(seen&&seen<stop-start-1e-6){ctx.fillStyle="#82909a";ctx.fillRect(x,y+15,width,3);}
+  }
+  for(let t=Math.floor(from/step)*step;t<end;t+=step){
+   let start=Math.max(from,t);const stop=Math.min(end,t+step);
+   // Compact media bins do not span missing wall intervals. Leave gaps
+   // explicitly grey, including a pending interruption at the right edge.
+   for(const gap of geom.items){
+    if(gap.at>start&&gap.at<stop){paint(start,gap.at);start=gap.at;}
+   }
+   paint(start,stop);
+  }
+  ctx.fillStyle="#56636c";
+  for(const gap of geom.items){
+   const x=Math.max(left,wallX(gap.start)),w=Math.min(right,wallX(gap.end))-x;
+   if(w>0)ctx.fillRect(x,y,w,18);
   }
  }
  // Review annotations stay separate from detector output and reminder history.
@@ -609,7 +630,7 @@
   if($("sleepReplayCombinedLegend"))$("sleepReplayCombinedLegend").hidden=!replay;
   if($("sleepSimThresholdLegend"))$("sleepSimThresholdLegend").hidden=!replay||!layer("gate");
   if($("sleepDensityLegend"))$("sleepDensityLegend").hidden=!density;
-  if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=!layer("snore")||density||!events().length;
+  if($("sleepCandidateLegend"))$("sleepCandidateLegend").hidden=!candidatesVisible()||!events().length;
   const height=208+extra,dpr=Math.min(3,window.devicePixelRatio||1);
   const deviceW=Math.round(width*dpr),deviceH=Math.round(height*dpr);
   if(canvas.width!==deviceW||canvas.height!==deviceH){
@@ -723,7 +744,7 @@
    }
    ctx.restore();
   }
-  if(density)drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt});
+  if(density)drawSnoreDensity(ctx,gaps,{top,left,right,plotWidth,xAt,xBefore,geom,wallX});
   ctx.font="9px system-ui,sans-serif";ctx.fillStyle=COLORS.text;
   ctx.fillText(recordingThreshold?"实测短时响度 · dBFS":Number.isFinite(result.background_dbfs)?"相对背景 dB":"原始 dBFS · 背景未知",left,top-7);
   ctx.font="10px system-ui,sans-serif";
@@ -747,7 +768,7 @@
   drawGapGuide(ctx,gaps,{top,bottom,left,right,windowEnd:windowStart+windowSpan,xAt,yAt,reference:false});
   // Events are point markers, not filled columns; group only screen collisions.
   const candidates=new Map();
-  for(const event of !layer("snore")||density?[]:events()){
+  for(const event of candidatesVisible()?events():[]){
    const a=Math.max(windowStart,Number(event.start_sec)),b=Math.min(windowStart+windowSpan,Number(event.end_sec));
    if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)continue;
    const x=xAt((a+b)/2),key=Math.round(x/5);
@@ -1131,8 +1152,8 @@
  }
  // A completed gesture picks a target. Never seek or autoplay from the
  // chart; stop the previous queue once, after the selection is committed.
- function selectPlaybackPoint(sec){
-  showCursor(sec);
+ function selectPlaybackPoint(sec,keepWindow=false){
+  showCursor(sec,false,keepWindow);
   if(captureActive||!audioAvailable)return;
   selectionPending=true;
   const shouldStop=playbackMode!=="idle";
@@ -1201,33 +1222,38 @@
    "已启用跳过安静段：只连播满足阈值、持续时间、空隙规则的片段":
    "普通播放：从游标位置连续播放原录音";
  });
- // Single vertical touch belongs to native page scrolling. Use non-passive
- // Touch Events only for horizontal chart drags and explicit two-finger gestures;
+ // Single vertical touch belongs to native page scrolling. Horizontal dragging
+ // pans the time axis; holding still enters scrub mode for that gesture only.
+ // Use non-passive Touch Events for chart drags and explicit two-finger gestures;
  // mouse/pen retain Pointer Events. Never cancel the first touchstart.
  function localX(evt){return evt.clientX-canvas.getBoundingClientRect().left;}
  function stopHold(){if(holdTimer!==null){clearTimeout(holdTimer);holdTimer=null;}}
  function scrub(x){
-  if(!scrubOrigin)scrubOrigin={cursor,selectedCue};
+  if(!scrubOrigin)scrubOrigin={cursor,selectedCue,selectedGap,selectionPending,liveFollow,followPlayback};
   const {left,right}=plotSize();
   const p=pointAt(clamp(x,left,right));if(p.gap){selectGap(p);return;}
   const next=clamp(Math.floor(p.sec),0,total()-1);
-  if(next!==cursor||selectedCue||selectedGap)showCursor(next);
+  if(next!==cursor||selectedCue||selectedGap)showCursor(next,false,true);
  }
  function restoreScrub(){
   if(!scrubOrigin)return;
   const previous=scrubOrigin;scrubOrigin=null;selectedCue=previous.selectedCue;selectedGap=null;
-  renderCueDetails();
-  if(previous.cursor>=0)showCursor(previous.cursor,true);
-  else{cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;renderTransport();schedule();}
+  // Interrupted holds must not change the committed position or playback state.
+  if(previous.selectedGap)selectGap(previous.selectedGap);
+  else if(previous.cursor>=0){renderCueDetails();showCursor(previous.cursor,true,true);}
+  else{cursor=-1;$("sleepWaveSelection").textContent="";$("sleepFocusSelection").disabled=true;renderCueDetails();}
+  selectionPending=previous.selectionPending;liveFollow=previous.liveFollow;followPlayback=previous.followPlayback;
+  renderTransport();schedule();
  }
  function clearGesture(discard){
   stopHold();
   if(discard)scrubOrigin=null;else restoreScrub();
-  pointers.clear();gesture=null;gestureHadMultiple=false;
+  pointers.clear();gesture=null;gestureHadMultiple=false;lastTap.at=0;
  }
  function resetGesture(){
   const pts=[...pointers.values()];
-  if(pts.length===1)gesture={kind:"single",x:pts[0].x,y:pts[0].y,mode:null,moved:false};
+  if(pts.length===1)gesture={kind:"single",x:pts[0].x,y:pts[0].y,mode:null,moved:false,
+   start:windowStart,span:windowSpan,plotWidth:plotSize().plotWidth};
   else if(pts.length>=2){
    const distanceX=Math.max(1,Math.abs(pts[0].x-pts[1].x));
    const distanceY=Math.max(1,Math.abs(pts[0].y-pts[1].y));
@@ -1241,14 +1267,14 @@
   if(!result)return;
   pointers.set(evt.pointerId,{x:localX(evt),y:evt.clientY});
   stopHold();
-  if(pointers.size>=2){gestureHadMultiple=true;restoreScrub();}
+  if(pointers.size>=2){gestureHadMultiple=true;lastTap.at=0;restoreScrub();}
   resetGesture();
   if(pointers.size===1&&!gestureHadMultiple&&typeof setTimeout==="function"){
    holdTimer=setTimeout(()=>{
     holdTimer=null;
     if(gesture?.kind!=="single"||gesture.mode||pointers.size!==1)return;
-    gesture.mode="scrub";gesture.moved=true;lastTap.at=0;scrub(gesture.x);
-   },240);
+    gesture.mode="scrub";gesture.moved=true;lastTap.at=0;scrub([...pointers.values()][0].x);
+   },400);
   }
  }
  function movePointer(evt){
@@ -1289,6 +1315,7 @@
     adjustAxis(center-range/2,center+range/2);
    }else if(gesture.mode==="horizontal"){
     liveFollow=null;
+    if(playheadActive)followPlayback=false;
     const {left,plotWidth}=plotSize();
     windowSpan=clamp(gesture.span*gesture.distanceX/distanceX,5,total());
     windowStart=clamp(gesture.anchor-
@@ -1299,10 +1326,16 @@
    const dx=p.x-gesture.x,dy=p.y-gesture.y;
    if(!gesture.mode&&Math.max(Math.abs(dx),Math.abs(dy))>=7){
     stopHold();
-    gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"scrub":"page";
-    gesture.moved=true;
+    gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"pan":"page";
+    gesture.moved=true;lastTap.at=0;
    }
    if(gesture.mode==="scrub")scrub(p.x);
+   else if(gesture.mode==="pan"){
+    liveFollow=null;
+    if(playheadActive)followPlayback=false;
+    windowStart=clamp(gesture.start-dx/gesture.plotWidth*gesture.span,0,Math.max(0,total()-windowSpan));
+    schedule();
+   }
   }
  }
  function pointerFinish(evt,cancelled){
@@ -1316,7 +1349,7 @@
   if(scrubbed){
    if(cancelled)restoreScrub();
    else{
-    scrub(localX(evt));scrubOrigin=null;if(selectedGap)finishGapSelection();else selectPlaybackPoint(cursor);
+    scrub(localX(evt));scrubOrigin=null;if(selectedGap)finishGapSelection();else selectPlaybackPoint(cursor,true);
    }
    lastTap.at=0;
   }else if(tapped){
@@ -1327,15 +1360,20 @@
    else if(onPlot&&actualLaneBounds&&y>=actualLaneBounds[0]&&y<=actualLaneBounds[1]){
     const near=overviewCues.reduce((best,p)=>!best||Math.abs(x-p.x)<Math.abs(x-best.x)?p:best,null);
     if(near&&Math.abs(x-near.x)<=12)focusActualCue(near.e);
-    else selectPlaybackPoint(sec);
+    else if(evt.pointerType!=="touch")selectPlaybackPoint(sec);
     lastTap.at=0;
-   }else if(onPlot&&densityVisible()&&y>=top-45&&y<=top-18){
+   }else if(onPlot&&densityVisible()&&windowSpan>600&&y>=top-45&&y<=top-18){
     if(playheadActive)followPlayback=false;
     setSpan(Math.min(600,total()),sec);showCursor(sec);lastTap.at=0;
-   }else if(now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
-    setSpan(Math.max(30,windowSpan/2),sec);
+   }else if(onPlot&&now-lastTap.at<320&&Math.abs(x-lastTap.x)<32){
+    setSpan(Math.min(windowSpan,Math.max(30,windowSpan/2)),sec);
     lastTap.at=0;
-   }else{selectPlaybackPoint(sec);lastTap={at:now,x};}
+   }else if(onPlot){
+    // Touching briefly is not a seek. Keep desktop click-to-select and
+    // explicit cue/gap navigation, plus double-tap zoom, as before.
+    if(evt.pointerType!=="touch")selectPlaybackPoint(sec);
+    lastTap={at:now,x};
+   }
   }
   resetGesture();
   if(!pointers.size)gestureHadMultiple=false;
@@ -1351,7 +1389,7 @@
  canvas.addEventListener("lostpointercapture",evt=>{
   if(evt.pointerType!=="touch"&&pointers.has(evt.pointerId))pointerFinish(evt,true);
  });
- const touchPoint=t=>({pointerId:"touch:"+t.identifier,clientX:t.clientX,clientY:t.clientY});
+ const touchPoint=t=>({pointerId:"touch:"+t.identifier,pointerType:"touch",clientX:t.clientX,clientY:t.clientY});
  const cancelNative=evt=>{if(evt.cancelable)evt.preventDefault();};
  canvas.addEventListener("touchstart",evt=>{
   if(!result)return;
@@ -1364,10 +1402,10 @@
   if(!result||!pointers.size)return;
   // Lock direction at the first deliberate move; vertical wins ambiguous drags.
   for(const t of evt.changedTouches)movePointer(touchPoint(t));
-  if(gestureHadMultiple||gesture?.mode==="scrub")cancelNative(evt);
+  if(gestureHadMultiple||gesture?.mode==="scrub"||gesture?.mode==="pan")cancelNative(evt);
  },{passive:false});
  function finishTouch(evt,cancelled){
-  const wasChart=gestureHadMultiple||gesture?.mode==="scrub";
+  const wasChart=gestureHadMultiple||gesture?.mode==="scrub"||gesture?.mode==="pan";
   for(const t of evt.changedTouches)pointerFinish(touchPoint(t),cancelled);
   if(wasChart)cancelNative(evt);
  }
