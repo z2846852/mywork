@@ -61,6 +61,16 @@
       "source": "mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java",
       "sha": "24bb2c5ce4771a4c3085ba3bce434608d86dc17f",
       "commit": "be9fd4f570c2e8230b4497282571388259ee3eed"
+    },
+    "scripts/apk_delta.py": {
+      "source": "compat/mywork/scripts/apk_delta.py",
+      "sha": "232d33c95d77795b7bfb382e26ec50dcb04a11e9",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
+    },
+    "scripts/test_apk_delta.py": {
+      "source": "compat/mywork/scripts/test_apk_delta.py",
+      "sha": "8e7c1547fb98449a8a4a8b7ee5f1b0a294f8d56a",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
     }
   }
 }

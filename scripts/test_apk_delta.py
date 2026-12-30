@@ -49,7 +49,7 @@ for index,(old,new) in enumerate(cases):
 def reject(old, data, reason):
     try:
         apply_patch(old, data)
-    except (AssertionError, zlib.error, struct.error):
+    except (ValueError, zlib.error):
         return
     raise AssertionError(f"Malformed patch accepted: {reason}")
 
