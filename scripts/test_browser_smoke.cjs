@@ -426,8 +426,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     };
     native.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:.6,rise:6,repeat:60});
     native.sleepReplayPreview=()=>{throw Error("live must not call the synchronous historical simulator");};
-    native.sleepLiveReplay=(id,params,n,request)=>{
-     window.__replays.push([id,params,n,request]);
+    window.__completeReplay=(id,params,n,request)=>{
      for(let from=0;from<n;from+=1024){
       const end=Math.min(n,from+1024);
       window.bodyTraceReceive({type:"sleep_live_replay",id,request,through_second:n,from_second:from,to_second:end,
@@ -435,6 +434,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
        markers:from===0?[{second:26,planned_sound_copies:1}]:[]});
      }
     };
+    native.sleepLiveReplay=(...args)=>{window.__replays.push(args);if(!window.__deferReplay)window.__completeReplay(...args);};
     window.bodyTraceReceive({type:"sleep_status",recording:true,active_id:"ongoing-smoke",sessions:[]});
    });
    const state=()=>page.evaluate(()=>window.BodyTraceSleepVisual.state());
@@ -455,12 +455,13 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal(await page.evaluate(()=>window.__replays.length),1);
    assert.equal(await page.evaluate(()=>window.__timelineReads[0][1]),0);
    assert.equal(await page.locator("#sleepPlayTop").isDisabled(),true);
+   const completeHeight=await chart.evaluate(n=>n.getBoundingClientRect().height);
    await page.locator("#sleepChartLayers summary").click();
    await page.locator("#sleepLayerAi").uncheck();
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="332px");
+   await page.waitForFunction(h=>document.getElementById("sleepWaveCanvas").getBoundingClientRect().height<h,completeHeight);
    await page.locator("#sleepAllLayers").click();
    await page.locator("#sleepChartLayers summary").click();
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="433px");
+   await page.waitForFunction(h=>Math.abs(document.getElementById("sleepWaveCanvas").getBoundingClientRect().height-h)<.5,completeHeight);
    await zoom(3600);assert.equal((await state()).start,25200);
    await zoom(600);assert.equal((await state()).start,28200);
    await expectVisibleText("#sleepDensityLegend",/\u9f3e\u58f0\u5bc6\u5ea6/);
@@ -490,8 +491,35 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    assert.equal((await state()).cursor,held.cursor);
    await zoom("all");
    assert.equal((await state()).span,28804);
-   await page.locator("#sleepReplayLoad").click();
+   const replayRows=page.locator("#sleepReplayList .sleep-recorded-feedback-row");
+   const liveActual=replayRows.filter({hasText:/实际/});
+   const liveSimulated=replayRows.filter({hasText:/模拟/});
+   assert.equal(await liveActual.count(),1);assert.equal(await liveSimulated.count(),1);
+   await page.evaluate(()=>{window.__deferReplay=true;});
+   if(!await page.locator("#sleepReplayControls").evaluate(n=>n.open))await page.locator("#sleepReplayControls summary").click();
+   await page.locator("#sleepReplayAI").fill("0.68");
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("计算中"));
+   await expectVisibleText("#sleepReplaySummary",/模拟 计算中.*实际 1次 \/ 2遍/);
    assert.equal(await page.evaluate(()=>window.__replays.length),2);
+   assert.equal(await liveActual.count(),1,"actual intervention stays in the list during live recompute");
+   assert.equal(await liveSimulated.count(),0,"old simulated row is dropped while the new parameters are pending");
+   assert.ok(await liveActual.getByRole("button",{name:"回听"}).isDisabled(),"live history remains read-only");
+   await page.evaluate(()=>window.__completeReplay(...window.__replays[0]));
+   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   await expectVisibleText("#sleepReplaySummary",/计算中/);
+   assert.equal(await liveSimulated.count(),0,"late result for the old request cannot repopulate history");
+   await page.evaluate(()=>{const [id,,n,request]=window.__replays.at(-1);
+    window.bodyTraceReceive({type:"sleep_live_replay",id,request,through_second:n,error:"fixture failure"});});
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("重算失败"));
+   await expectVisibleText("#sleepReplaySummary",/重算失败.*实际 1次 \/ 2遍/);
+   assert.equal(await liveActual.count(),1);assert.equal(await liveSimulated.count(),0);
+   await page.evaluate(()=>{window.__deferReplay=false;});
+   await page.locator("#sleepReplayLoad").click();
+   assert.equal(await page.evaluate(()=>window.__replays.length),3);
+   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("模拟 1次"));
+   await expectVisibleText("#sleepReplaySummary",/模拟 1次 .* 实际 1次 \/ 2遍/);
+   assert.equal(await liveActual.count(),1);assert.equal(await liveSimulated.count(),1);
+   assert.equal(await page.evaluate(()=>window.__recordingMutations),0);
    await page.evaluate(()=>{window.__pcmIdle=15000;});await poll();
    await expectVisibleText("#sleepStatus",/未写入新音频/);
    await page.evaluate(()=>{
@@ -1018,7 +1046,8 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     document.getElementById("sleepRecordingPanel")?.setAttribute("open","");
    });
    const canvas=page.locator("#sleepWaveCanvas");
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="394px");
+   await canvas.waitFor({state:"visible"});
+   await expectVisibleText("#sleepReplaySummary",/实际 1次/);
    assert.equal(await page.locator("#sleepAllLayers").getAttribute("aria-pressed"),"true");
    assert.equal(await page.locator("#sleepFeedbackTimelineLegend").isVisible(),true);
    const {width}=await canvas.boundingBox();
@@ -1044,34 +1073,135 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.evaluate(()=>{
     const native=window.BodyTraceNative;
     native.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:.60,rise:6,repeat:60});
-    native.sleepReplayPreview=raw=>JSON.stringify(JSON.parse(raw).ai>.70?{error:"fixture failure"}:
-      {markers:[],hits:[],limits:[],floors:[]});
+    window.__replayHistoryMutations=[];
+    for(const name of ["sleepStart","sleepStop","sleepAnalyze","sleepPlay","sleepPlaySequence","sleepFeedbackSave","sleepFeedbackStart","sleepFeedbackStop","sleepFeedbackPreview"])
+     native[name]=()=>window.__replayHistoryMutations.push(name);
+    window.__historicalZeroReplay=false;window.__historicalRequests=[];
+    native.sleepReplayPreview=raw=>{const p=JSON.parse(raw);window.__historicalRequests.push(p.ai);
+     if(p.ai>.70)return JSON.stringify({error:"fixture failure"});
+     if(p.ai>.65)return JSON.stringify({markers:[],hits:null});
+     return JSON.stringify({markers:window.__historicalZeroReplay?[]:[{second:3590,planned_sound_copies:2}],
+      hits:window.__historicalZeroReplay?[]:[3560],limits:p.scores.map(()=>-50),floors:p.scores.map(()=>-56)});
+    };
     const n=7200,levels=Array(n).fill(-45),scores=Array(n).fill(.02);
     scores.fill(.83,3560,3580);
     window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[{id:"replay-fixture",status:"completed"}]});
     window.bodyTraceReceive({type:"sleep_analysis",id:"replay-fixture",date_basis:"imported_at",
      levels_dbfs:levels,peak_levels_dbfs:levels,short_levels_dbfs:levels,ai_snore_scores:scores,
-     feedback_events:[{kind:"cue",offset_ms:3560000,parameters:{trial_id:"replay-test"}},
+     feedback_events:[{kind:"cue",offset_ms:3560000,sound_enabled:true,parameters:{trial_id:"replay-test"}},
       {kind:"execution_completed",parameters:{trial_id:"replay-test",completed_sound_copies:2}}]});
    });
    assert.equal(await page.locator("#sleepReplaySummary").count(),1);
    await page.locator("#sleepAllLayers").click();
    const summary=page.locator("#sleepReplaySummary"),canvas=page.locator("#sleepWaveCanvas");
    await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("实际 1次 / 2遍"));
-   await page.waitForFunction(()=>document.getElementById("sleepWaveCanvas").style.height==="433px");
+   await canvas.waitFor({state:"visible"});
    const height=await canvas.evaluate(n=>n.style.height);
-   await page.locator("#sleepReplayControls summary").click();
+   const rows=page.locator("#sleepReplayList .sleep-recorded-feedback-row");
+   const actual=rows.filter({hasText:/实际/}),simulated=rows.filter({hasText:/模拟/});
+   const recorded=page.locator("#sleepRecordedFeedbackList .sleep-recorded-feedback-row");
+   const actualInterventions=page.locator("#sleepInterventionList .sleep-recorded-feedback-row");
+   const actualPixels=()=>canvas.evaluate(n=>{const row=n.getContext("2d").getImageData(0,40,n.width,39).data;
+    let count=0;for(let i=0;i<row.length;i+=4)if(row[i]===249&&row[i+1]===199&&row[i+2]===104)count++;return count;});
+   await expectVisibleText("#sleepReplaySummary",/模拟 1次 \/ 2遍/);
+   assert.equal(await actual.count(),1);assert.equal(await simulated.count(),1);
+   assert.equal(await actual.locator("small").count(),1);
+   const actualGold=await actualPixels();assert.ok(actualGold>0,"real output marker on Canvas");
+   assert.equal(await recorded.count(),2);assert.equal(await actualInterventions.count(),1);
+   if(!await page.locator("#sleepReplayControls").evaluate(n=>n.open))await page.locator("#sleepReplayControls summary").click();
    const input=page.locator("#sleepReplayAI");
-   await input.fill("");
-   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("参数超出范围"));
-   assert.match(await summary.innerText(),/实际 1次 \/ 2遍/);
-   assert.equal(await page.locator("#sleepAllLayers").isVisible(),true);
-   assert.equal(await canvas.evaluate(n=>n.style.height),height);
-   await input.fill("0.77");
-   await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("重算失败"));
+   async function assertUnavailable(value,message){
+    const callsBefore=await page.evaluate(()=>window.__historicalRequests.length);
+    await input.fill(value);
+    if(value)await page.waitForFunction(({callsBefore,value})=>window.__historicalRequests.length>callsBefore&&window.__historicalRequests.at(-1)===Number(value),{callsBefore,value});
+    await page.waitForFunction(text=>document.getElementById("sleepReplaySummary").textContent.includes(text),message);
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    if(!value)assert.equal(await page.evaluate(()=>window.__historicalRequests.length),callsBefore,"empty params never invoke simulator");
+    assert.match(await summary.innerText(),/实际 1次 \/ 2遍/);
+    assert.equal(await page.locator("#sleepReplayPanel").isVisible(),true);
+    assert.equal(await actual.count(),1,"actual cue survives all simulator errors");
+    assert.equal(await simulated.count(),0,"no stale simulated entries");
+    assert.equal(await actual.locator("small").count(),0,"no stale comparison metrics");
+    assert.equal(await actual.getByRole("button",{name:"定位"}).isEnabled(),true);
+    assert.equal(await actual.getByRole("button",{name:"回听"}).isEnabled(),true);
+    assert.equal(await page.locator("#sleepAllLayers").isVisible(),true);
+    assert.equal(await canvas.evaluate(n=>n.style.height),height);
+    assert.equal(await actualPixels(),actualGold,"real Canvas lane is unaffected by simulator failure");
+    assert.equal(await recorded.count(),2);assert.equal(await actualInterventions.count(),1);
+   }
+   await assertUnavailable("","参数超出范围");
+   await assertUnavailable("0.67","重算失败");
+   await assertUnavailable("0.77","重算失败");
+   await page.evaluate(()=>{window.__historicalZeroReplay=true;});
    await page.locator("#sleepReplayLoad").click();
    await page.waitForFunction(()=>document.getElementById("sleepReplaySummary").textContent.includes("模拟 0次 / 0遍"));
+   await expectVisibleText("#sleepReplaySummary",/模拟 0次 \/ 0遍 .* 实际 1次 \/ 2遍/);
+   assert.equal(await actual.count(),1);assert.equal(await simulated.count(),0,"valid zero trigger result not an error");
+   assert.equal(await actual.locator("small").count(),1);
+   assert.equal(await page.locator("#sleepReplayPanel").isVisible(),true);
    assert.equal(await canvas.evaluate(n=>n.style.height),height);
+   assert.deepEqual(await page.evaluate(()=>window.__replayHistoryMutations),[]);
+  });
+  await run("sleep-historical-evidence-and-independent-gates",async()=>{
+   await page.locator('.tabs button[data-page="sleep"]').click();
+   await page.evaluate(()=>{
+    const native=window.BodyTraceNative,n=7200;
+    const levels=Array.from({length:n},(_,i)=>-44+Math.sin(i/10)*4);
+    const scores=Array.from({length:n},(_,i)=>i%20===0?.82:.04);
+    native.sleepReplaySettingsForPreview=()=>JSON.stringify({window:20,count:4,ai:.6,rise:5,repeat:60});
+    native.sleepReplayPreview=()=>JSON.stringify({markers:[],hits:[],limits:Array(n).fill(-39),floors:Array(n).fill(-44)});
+    const frame={type:"sleep_analysis",id:"historical-evidence-fixture",date_basis:"imported_at",
+     detection_mode:"ai",ai_score_threshold:.6,threshold_dbfs:-37,background_dbfs:-44,
+     levels_dbfs:levels,peak_levels_dbfs:levels,short_levels_dbfs:levels,ai_snore_scores:scores,events:[]};
+    window.__historicalEvidenceFixture=frame;
+    window.bodyTraceReceive({type:"sleep_status",recording:false,sessions:[{id:frame.id,status:"completed"}]});
+    window.bodyTraceReceive(frame);
+    const proto=CanvasRenderingContext2D.prototype,original=proto.stroke;
+    window.__sleepGateStrokes=[];
+    proto.stroke=function(...args){
+     if(this.canvas.id==="sleepWaveCanvas")window.__sleepGateStrokes.push({color:this.strokeStyle,dash:this.getLineDash()});
+     return original.apply(this,args);
+    };
+    window.__restoreGateStroke=()=>{proto.stroke=original;};
+    BodyTraceSleepVisual.setReplayPreview(frame.id,{ai:.6,rise:5,limits:Array(n).fill(-39),floors:Array(n).fill(-44),markers:[]});
+   });
+   const summary=page.locator("#sleepReplaySummary"),recordedGate=page.locator("#sleepRecordedLoudnessLegend"),
+    simGate=page.locator("#sleepSimThresholdLegend");
+   const nextPaint=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   const clearStrokes=()=>page.evaluate(()=>{window.__sleepGateStrokes=[];});
+   const strokes=()=>page.evaluate(()=>window.__sleepGateStrokes);
+   const orangeDashed=paths=>paths.filter(p=>p.color==="#efb36d"&&p.dash.length);
+   const orangeSolid=paths=>paths.filter(p=>p.color==="#efb36d"&&!p.dash.length);
+   try{
+    await page.locator("#sleepAllLayers").click();await nextPaint();
+    await expectVisibleText("#sleepReplaySummary",/实际 无日志，无法判断/);
+    await expectVisibleText("#sleepRecordedLoudnessLegend",/当晚门槛未保存，无法回算/);
+    assert.ok(orangeDashed(await strokes()).length>0&&orangeSolid(await strokes()).length>0);
+    await page.evaluate(()=>{document.getElementById("sleepChartLayers").open=true;});
+    const beforeGate=await page.evaluate(()=>BodyTraceSleepVisual.state());
+    await clearStrokes();await page.locator("#sleepLayerThreshold").uncheck();await nextPaint();
+    await recordedGate.waitFor({state:"hidden"});await simGate.waitFor({state:"hidden"});
+    assert.equal(orangeDashed(await strokes()).length,0,"Actual browser gate OFF removes orange simulated dB threshold");
+    assert.ok(orangeSolid(await strokes()).length>0,"Actual browser gate OFF retains the measured dB line");
+    const afterGate=await page.evaluate(()=>BodyTraceSleepVisual.state());
+    assert.equal(afterGate.span,beforeGate.span);assert.equal(afterGate.start,beforeGate.start);
+    await clearStrokes();await page.locator("#sleepLayerThreshold").check();await nextPaint();
+    await recordedGate.waitFor({state:"visible"});
+    assert.ok(orangeDashed(await strokes()).length>0,"Re-enabling the gate really redraws its threshold");
+    await page.locator("#sleepShowFeedbackMarkers").uncheck();await nextPaint();
+    assert.doesNotMatch(await summary.innerText(),/实际/,"Opting out of actual-feedback layer hides the missing-history caption");
+    await page.locator("#sleepShowFeedbackMarkers").check();await nextPaint();
+    await expectVisibleText("#sleepReplaySummary",/无日志/);
+    await page.evaluate(()=>window.bodyTraceReceive({...window.__historicalEvidenceFixture,feedback_journal_version:1,feedback_events:[]}));
+    await expectVisibleText("#sleepReplaySummary",new RegExp("实际 0次 / 0遍"));
+    await page.evaluate(()=>window.bodyTraceReceive({...window.__historicalEvidenceFixture,feedback_journal_error:true,
+     feedback_events:[],feedback_journal_version:undefined}));
+    await expectVisibleText("#sleepReplaySummary",/实际 日志读取失败/);
+    assert.doesNotMatch(await summary.innerText(),/实际 0次/);
+    await page.evaluate(()=>{document.getElementById("sleepChartLayers").open=false;});
+   }finally{
+    await page.evaluate(()=>{window.__restoreGateStroke?.();});
+   }
   });
   await run("sleep-chart-scroll",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
@@ -1230,6 +1360,7 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    await page.locator('#closeFeatureUsage').click();
    assert.equal(await page.locator('#page-settings').isVisible(),true);
   });
+  await run("sleep-startup-user-contracts",()=>require("./sleep_startup_behavior.cjs")(browser,html));
  }catch(err){results.push({page:"runner",status:"fail",message:String(err)});}
  finally{
   if(browser)await browser.close();

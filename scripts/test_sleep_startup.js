@@ -3,11 +3,28 @@ const fs=require("node:fs");
 const vm=require("node:vm");
 const assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(p,"utf8");
+// Static native integration contracts are deliberately distinguished from runtime
+// tests. Never accept indexOf(-1) as proof that a required operation precedes another.
+function requireRegion(source,start,end){
+ const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
+ assert.ok(a>=0&&b>a,"Native integration region missing: "+start);
+ return source.slice(a,b);
+}
+function requireOrder(source,...markers){
+ let last=-1;
+ for(const marker of markers){
+  const found=source.indexOf(marker,last+1);
+  assert.ok(found>last,"Missing or misordered native operation: "+marker);
+  last=found;
+ }
+}
+// A missing first marker used to satisfy the comparison -1 < a valid index.
+assert.throws(()=>requireOrder("last","first","last"),/Missing or misordered/);
+assert.throws(()=>requireOrder("last first","first","last"),/Missing or misordered/);
 
 const html=read("app/src/main/assets/index.html");
 const sleep=read("app/src/main/assets/sleep.js");
 const history=read("app/src/main/java/com/z2846852/bodytrace/PhoneSleepHistory.java");
-const infer=read("app/src/main/java/com/z2846852/bodytrace/PhoneSleepInference.java");
 const main=read("app/src/main/java/com/z2846852/bodytrace/MainActivity.java");
 const app=read("app/src/main/java/com/z2846852/bodytrace/BodyTraceApp.java");
 const manifest=read("app/src/main/AndroidManifest.xml");
@@ -16,11 +33,9 @@ assert.ok(script, "Main HTML must include its startup script");
 new vm.Script(script,{filename:"index inline script"});
 new vm.Script(sleep,{filename:"sleep.js"});
 
-assert.ok(sleep.includes('auto_sleep:"睡眠（自动）"'),"Normal records should not appear as suspected");
-assert.ok(sleep.includes('confirmed_sleep:"睡眠（已确认）"'),"Manual confirmation must remain distinct");
-assert.ok(sleep.includes('unknown:"未知"'),"Unknown must remain available");
-assert.ok(!html.includes('id="phoneSleepPrompt"'),"No per-day confirmation dialog");
-assert.ok(!sleep.includes("activePhonePrompt"),"No daily popup logic left in JS");
+// Visible phone report labels, no-popup behavior and manual review are exercised
+// in sleep_startup_behavior.cjs through the real WebView. Native inference time
+// boundaries are exercised by PhoneSleepInferenceTest.java.
 assert.ok(history.includes('PhoneSleepInference.automaticStatus(from,to)'),
  "Old unreviewed records must be reclassified without re-querying expired events");
 assert.ok(history.includes('if(!report.optBoolean("reviewed",false))'),
@@ -29,8 +44,6 @@ assert.ok(history.includes('if(record.optBoolean("reviewed",false))'),
  "User-reviewed intervals must not be overwritten by rescan");
 assert.ok(history.includes('.put("prompt_id","")'),
  "Scanning must not initiate popups");
-assert.ok(infer.includes('hour>=21 || hour<9'),
- "Late 05:00 sleep must count without accepting daytime spans");
 assert.ok(app.includes("Thread.setDefaultUncaughtExceptionHandler"),
  "Local native exception capture is required");
 assert.ok(main.includes("super.onCreate(null)"),
@@ -41,14 +54,8 @@ assert.ok(manifest.includes('android:name=".BodyTraceApp"'),
  "Local crash recorder must be activated at process creation");
 assert.ok(manifest.includes('android:launchMode="singleTask"'),
  "Launcher and package installer should not fork multiple tasks");
-assert.ok(html.includes('id="startupDiagnostic"')&&
- html.includes('case "startup_diagnostic"'),"Crash details should be locally viewable");
 const recorder=read("app/src/main/java/com/z2846852/bodytrace/SleepRecorderService.java");
 const tones=read("app/src/main/java/com/z2846852/bodytrace/SnoreFeedbackController.java");
-assert.ok(html.includes('id="sleepMicCanvas"')&&html.includes('id="sleepSpeakerCanvas"'),
- "Feedback UI must have independent input and output waveforms");
-assert.ok(html.includes('id="sleepMicStart"')&&html.includes('id="sleepFeedbackEnabled"'),
- "Mic testing and automatic output feedback need independent controls");
 assert.ok(sleep.includes('sleep_feedback_mic')&&sleep.includes('sleep_feedback_output'),
  "Live input and output streams must be separately handled");
 assert.ok(recorder.includes('ACTION_MONITOR_ON')&&recorder.includes('ACTION_MONITOR_OFF'),
@@ -64,7 +71,7 @@ assert.ok(tones.includes('interface CueListener')&&
  "Speaker waveform must come from synthesized cue samples in native code");
 assert.ok(main.includes('sleepMicMonitorStart')&&main.includes('sleepMicMonitorStop'),
  "WebView needs native mic-only controls");
-assert.ok(tones.indexOf('track.write(samples,0,samples.length)')<tones.indexOf('track.getState()!=AudioTrack.STATE_INITIALIZED'),"Static track becomes initialized only after writing");
+requireOrder(tones,'track.write(samples,0,samples.length)','track.getState()!=AudioTrack.STATE_INITIALIZED');
 assert.ok(sleep.includes('sleep_feedback_score')&&sleep.includes('BodyTraceLiveEnvelope'),"Live model score and shared envelope renderer must be wired");
 assert.ok(main.includes('window.bodyTraceReceiveFeedback'),"Native live events have dedicated dispatch");
 const visual=read("app/src/main/assets/sleep_visualization.js");
@@ -87,28 +94,26 @@ assert.ok(tones.includes('if(s.soundEnabled) try {')&&tones.includes('if(s.vibra
 assert.ok(tones.includes('soundFramesComplete(s.playedFrames,samples.length)')&&tones.includes('requestedOutputComplete(s.soundEnabled,s.vibrate,s.soundCompleted,s.vibrationDispatched)'),"Partial output cannot become a successful mixed response");
 assert.ok(recorder.includes('settings.actualVibrationMs>0)recordingVibrationCount++')&&recorder.includes('settings.actualSoundMs>0)recordingSoundCount++'),"Live counts track started channels rather than requested settings");
 assert.ok(main.includes('answer.put("feedback_events"')&&visual.includes('result.feedback_events')&&sleep.includes('renderRecordedFeedback'),"Persistent feedback reaches analysis timeline and list");
-console.log("SleepFeedbackTest passed: decoupled mic/recording and input/output graph contracts");
+console.log("Sleep feedback native integration source contracts passed (not an Android hardware verdict)");
 for(const id of ["sleepMetricsTab","sleepAnalysisArea","sleepFeedbackVibratePreview","sleepFeedbackMixedPreview","sleepVibrationTrack"]){
  assert.ok(html.includes('id="'+id+'"')&&sleep.includes('$("'+id+'")'),"Sleep layout control wired: "+id);
 }
-assert.ok(sleep.includes('preview("vibration")')&&sleep.includes('preview("sound")')&&sleep.includes('preview("mixed")'),"Independent preview entrypoints");
-assert.ok(sleep.includes('soundEnabled:a,vibrate:v')&&sleep.includes('mode!=="sound"')&&sleep.includes('mode==="sound"||mode==="mixed"'),"Preview channels independent of automatic switches");
+// Preview channel independence is a real click/bridge-payload test in the browser suite.
 // Safety contract: only local microphone M4A, and commit evidence before removal.
-const cleanup=main.slice(main.indexOf("private void cleanOldSleepAudio()"),main.indexOf("private String syncSleepExperiment("));
-assert.ok(cleanup.indexOf("saveCleanupAnalysis")<cleanup.indexOf("experimentSnapshot"));
-assert.ok(cleanup.indexOf("verifyCleanupJournal")<cleanup.indexOf("experimentSnapshot"));
-assert.ok(cleanup.indexOf("ensureVerifiedSleepSnapshot(token,part)")<cleanup.indexOf("ensureVerifiedSleepSnapshot(token,snapshot)"));
-assert.ok(cleanup.indexOf("ensureVerifiedSleepSnapshot(token,snapshot)")<cleanup.indexOf("removeVerifiedOldAudio"));
-const safe=sessions.slice(sessions.indexOf("private static File cleanupAudio"),sessions.indexOf("static boolean hasCleanupAnalysis"));
+const cleanup=requireRegion(main,"private void cleanOldSleepAudio()","private String syncSleepExperiment(");
+requireOrder(cleanup,"saveCleanupAnalysis","experimentSnapshot");
+requireOrder(cleanup,"verifyCleanupJournal","experimentSnapshot");
+requireOrder(cleanup,"ensureVerifiedSleepSnapshot(token,part)","ensureVerifiedSleepSnapshot(token,snapshot)","removeVerifiedOldAudio");
+const safe=requireRegion(sessions,"private static File cleanupAudio","static boolean hasCleanupAnalysis");
 assert.match(safe,/local-microphone/);
 assert.match(safe,/isExternal/);
 assert.match(safe,/end>=cutoff/);
 assert.match(safe,/source.getCanonicalFile/);
 const git=read("app/src/main/java/com/z2846852/bodytrace/GitHubApi.java");
-const verify=git.slice(git.indexOf("String ensureVerifiedSleepSnapshot("),git.indexOf("String uploadPhoneUsage("));
+const verify=requireRegion(git,"String ensureVerifiedSleepSnapshot(","String uploadPhoneUsage(");
 assert.match(verify,/if\(missing.status!=404\)throw missing/);
 assert.match(verify,/Arrays.equals\(expected,Base64.decode/);
-console.log("SleepStartupTest passed: old records, no popup, local crash diagnostics");
+console.log("Sleep startup, cleanup and privacy source contracts passed (visible behavior separately tested)");
 
 // Custom material management must cover both types, keep privacy checks, and prune stale selectors.
 const githubApi=read("app/src/main/java/com/z2846852/bodytrace/GitHubApi.java");
@@ -138,8 +143,6 @@ assert.ok(main.includes(".setAction(SleepRecorderService.ACTION_STOP)")&&
  recorder.includes(".setAction(ACTION_STOP_NOTIFICATION)")&&
  recorder.includes("requestStop(SleepRecordingDfx.NONE,true)"),
  "UI, notification and service destruction must not share a stop origin");
-assert.ok(recorder.includes("persistStopIntent(this,active,origin)")&&
- recorder.indexOf("persistStopIntent(this,active,origin)")<recorder.indexOf("running=false;",recorder.indexOf("persistStopIntent(this,active,origin)")),
- "Persist the explicit stop before stopping the capture");
+requireOrder(recorder,"persistStopIntent(this,active,origin)","running=false;");
 assert.ok(recorder.includes("finishContainer(started,muxer::stop,this::releaseResources)"),
  "Muxer stop is a required part of successful finalization, not a best-effort cleanup");

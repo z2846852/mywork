@@ -26,5 +26,5 @@ with zipfile.ZipFile(OUTPUT) as z:
         assert z.read(name) == source, f"Packed UI source mismatch: {name}"
         assert digest(source) == manifest["files"][name], f"Hash mismatch: {name}"
         assert len(source) < 1024*1024
-print("UI incremental bundle verified: SHA256, native compatibility and 8 assets; "
+print(f"UI incremental bundle verified: SHA256, native compatibility and {len(UI_FILES)} assets; "
       f"ZIP {OUTPUT.stat().st_size} bytes")

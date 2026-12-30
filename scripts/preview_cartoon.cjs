@@ -9,9 +9,12 @@ let html=read("index.html");
 html=html.replace("</head>","<style>"+read("features.css")+"</style><script>"+read("contribution-calendar.js")+"</script></head>");
 html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")+"\n"+read("exercise_catalog.js")+"\n"+read("git_log.js")+"\n"+read("sleep.js")+"\n"+read("sleep_visualization.js")+"\n"+read("voice_lab.js")+"</script></body>");
 (async()=>{
- const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
  try{
   const page=await browser.newPage({viewport:{width:390,height:900},deviceScaleFactor:2});
+  // The data below is a dated synthetic fixture; freeze Date without freezing
+  // browser timers so its 30/365-day ranges and calendar never age out of CI.
+  await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
   const errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
@@ -71,6 +74,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   if(JSON.stringify(ordered)!==JSON.stringify(wanted))
    throw Error("Trend cards not recent-first: "+JSON.stringify(ordered));
   if(await page.locator("#analyticsExercise").count())throw Error("Trend dropdown still visible");
+  if(!(await page.locator('.trend-period[data-period="30"]').getAttribute("class")).includes("active"))
+   throw Error("Default chart period must be recent 30 days, before any point selection");
   const plots=await page.locator("#strengthList .feature-chart svg").count();
   if(plots!==4)throw Error("Expected every recorded exercise to have a chart: "+plots);
   if(!(await page.locator("#strengthList").isVisible()))
@@ -135,7 +140,12 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    throw Error("Failed attempt + later success milestone missing: "+failDetail);
   const warn=await shoulderCard.locator(".strength-point-detail").evaluate(e=>e.classList.contains("failed"));
   if(!warn)throw Error("Failed point detail missing warning styling");
+  const orderedCards=()=>page.locator("#strengthList .strength-exercise-card").evaluateAll(
+   cards=>cards.map(card=>card.dataset.exerciseId));
+  const beforePain=await orderedCards();
   await shoulderCard.locator(".strength-point-hit").nth(1).click();
+  if(JSON.stringify(await orderedCards())!==JSON.stringify(beforePain))
+   throw Error("Detail point selection must not promote an exercise card");
   const painDetail=await shoulderCard.locator(".strength-point-detail").innerText();
   if(!painDetail.includes("5 kg")||!painDetail.includes("8 次")||!painDetail.includes("手腕酸痛"))
    throw Error("Pain note on completed set missing: "+painDetail);
@@ -159,18 +169,24 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    });
    window.bodyTraceReceive({type:"data",cached:false,days:window.__previewDays});
   });
-  // The preceding shoulder-point selection intentionally pins its card.
-  // Verify that refresh preserves that selection, then clear it before
-  // checking the independent default recent-first ordering.
-  const pinned=page.locator("#strengthList .strength-exercise-card").first();
-  if(await pinned.getAttribute("data-exercise-id")!=="shoulder_press"||
-     await pinned.getAttribute("data-trend-selected")!=="true")
-   throw Error("Refreshing data lost the focused exercise card");
+  // Refresh must preserve the selected detail without pinning it above new
+  // records. Only main-chart activation pins; blank space clears that pin.
+  if(await shoulderCard.getAttribute("data-trend-selected")!=="true"||
+     !(await shoulderCard.locator(".strength-point-detail").innerText()).includes("手腕酸痛"))
+   throw Error("Refreshing data lost the selected detail point");
+  if((await orderedCards())[0]!=="smith_bench")
+   throw Error("Detail selection must not pin ahead of new data");
   const selectedLegend=page.locator("#trendLegendArea .combined-trend-legend-item[aria-pressed=true]");
-  if(await selectedLegend.count()!==1)throw Error("Missing selected curve before clearing focus");
+  if(await selectedLegend.count()!==1)throw Error("Missing selected curve before pinning");
   await selectedLegend.evaluate(button=>button.click());
+  if((await orderedCards())[0]!=="shoulder_press")
+   throw Error("Main legend selection must promote the corresponding exercise");
+  await page.evaluate(()=>window.bodyTraceReceive({type:"data",cached:false,days:window.__previewDays}));
+  if((await orderedCards())[0]!=="shoulder_press")
+   throw Error("Refreshing data must preserve explicit main-plot pin");
+  await page.locator("#regionTrendGrid svg").click({position:{x:2,y:2}});
   if(await page.locator("#strengthList .strength-exercise-card[data-trend-selected=true]").count())
-   throw Error("Clearing curve focus did not restore recent-first ordering");
+   throw Error("Clearing explicit main focus did not restore recent-first ordering");
   const newest=await page.locator("#strengthList .strength-exercise-card").first()
    .getAttribute("data-exercise-id");
   if(newest!=="smith_bench")
@@ -184,16 +200,16 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    throw Error("Trend should auto-select latest 30kg and hide technical metadata: "+initiallySelected);
   const positions=await smith.locator(".strength-visible-point").evaluateAll(
    el=>el.map(x=>Number(x.getAttribute("cx"))));
-  if(positions.length!==2||positions[0]===positions[1])
-   throw Error("Two sets on same day overlay completely: "+JSON.stringify(positions));
-  const latestButtons=smith.locator(".strength-recent-set");
-  if(await latestButtons.count()!==2)
+  if(positions.length!==2||positions[0]!==positions[1])
+   throw Error("Same-day sets must share the date's natural x coordinate: "+JSON.stringify(positions));
+  const dayButtons=smith.locator(".strength-day-sets .strength-day-set");
+  if(await dayButtons.count()!==2)
    throw Error("Same-day sets must each have a dedicated selectable button");
-  await latestButtons.nth(1).click();
+  await dayButtons.filter({hasText:"25 kg × 10 次"}).click();
   const former=await smith.locator(".strength-point-detail").innerText();
   if(!former.includes("25 kg × 10 次"))
    throw Error("Older same-day set cannot be selected independently: "+former);
-  await latestButtons.nth(0).click();
+  await dayButtons.filter({hasText:"30 kg × 5 次"}).click();
   if(!(await smith.locator(".strength-point-detail").innerText()).includes("30 kg × 5 次"))
    throw Error("Latest set chip did not reselect newest entry");
   await page.screenshot({path:"bodytrace-same-day-github-trends-preview.png",fullPage:true});
@@ -204,8 +220,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
     !day.workouts?.some(w=>String(w.id).startsWith("demo-shoulder-")||String(w.id).startsWith("demo-same-day-")));
    window.bodyTraceReceive({type:"data",cached:true,days:window.__previewDays});
   });
-  if(!(await page.locator('.trend-period[data-period="30"]').getAttribute("class")).includes("active"))
-   throw Error("Default chart period must be recent 30 days");
+  // Previous interactions may select a broader time range. Explicitly choose
+  // a new range; the initial 30-day default was checked on first navigation.
   await page.locator('.trend-period[data-period="365"]').click();
   const multi=page.locator("#regionTrendGrid .combined-trend-scroll svg");
   if(await multi.count()!==1)throw Error("Expected one shared multi-exercise chart");
@@ -350,8 +366,10 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    x:leftPoint.cx*svgBounds.width/svgBounds.vw,
    y:leftPoint.cy*svgBounds.height/svgBounds.vh
   }});
-  if(!(await page.locator(".combined-trend-selection").innerText()).includes("表现估算"))
-   throw Error("Combined chart tap must show the focused exercise's observation");
+  const selectedObservation=await page.locator(".combined-trend-selection").innerText();
+  if(!selectedObservation.includes("2026-04-15")||!selectedObservation.includes("27.5")||
+    !selectedObservation.includes("8次")||!selectedObservation.includes("指数"))
+   throw Error("Combined chart tap must show the selected raw observation and index: "+selectedObservation);
   await page.screenshot({path:"bodytrace-trends-preview.png",fullPage:true});
   await page.evaluate(()=>{
    navigate("home");
@@ -364,10 +382,11 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   });
   const dayTile=page.locator('#heat .cell[title^="2026-11-17"]');
   const lit=await dayTile.locator(".cell-quadrant.active").evaluateAll(
-    items=>items.map(el=>({region:el.dataset.region,color:getComputedStyle(el).backgroundColor})));
-  if(lit.length!==4||new Set(lit.map(x=>x.region)).size!==4||
-     new Set(lit.map(x=>x.color)).size!==4)
-   throw Error("The same calendar day must illuminate all four unique region colors: "+JSON.stringify(lit));
+    items=>items.map(el=>({intensity:el.dataset.intensity,color:getComputedStyle(el).backgroundColor})));
+  const dayLabel=await dayTile.getAttribute("aria-label");
+  if(lit.length!==4||lit.some(x=>Number(x.intensity)<1)||
+     new Set(lit.map(x=>x.color)).size!==4||!["胸","肩","背","腿"].every(region=>dayLabel.includes(region+" 1")))
+   throw Error("The same calendar day must illuminate all four region colors and report each set count: "+JSON.stringify({lit,dayLabel}));
   const emptyDay=page.locator('#heat .cell[title^="2026-11-16"]');
   if(await emptyDay.locator(".cell-quadrant.active").count())
    throw Error("Rest day is unexpectedly illuminated");
@@ -384,19 +403,19 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    const date=document.getElementById("recordDate");
    const header=document.querySelector("#page-record .record-top-heading");
    return {inside:header.contains(date),visible:date.getBoundingClientRect().width>0,
-    selected:date.value,today:today,collapsed:document.getElementById("e1rmTool").hidden};
+    selected:date.value,today:today,calibrationClosed:document.getElementById("e1rmConfig").hidden};
   });
   if(!recordHeader.inside||!recordHeader.visible||
-     recordHeader.selected!==recordHeader.today||!recordHeader.collapsed)
-   throw Error("Record header must show Beijing date and hide e1RM initially: "+
+     recordHeader.selected!==recordHeader.today||!recordHeader.calibrationClosed||
+     !(await page.locator("#e1rmTool").isVisible()))
+   throw Error("Record header must show Beijing date, visible trial tool and closed calibration: "+
     JSON.stringify(recordHeader));
-  await page.locator("#e1rmToolToggle").click();
-  if(await page.locator("#e1rmTool").isHidden())
-   throw Error("e1RM ! should expand the existing prediction controls");
-  await page.locator("#e1rmToolToggle").click();
-  if(!(await page.locator("#e1rmTool").isHidden()))
-   throw Error("e1RM ! must also collapse the prediction controls");
-  await page.locator("#e1rmToolToggle").click();
+  await page.locator("#e1rmInfo").click();
+  if(!(await page.locator("#e1rmConfig").isVisible()))
+   throw Error("e1RM ! should expand calibration controls");
+  await page.locator("#e1rmInfo").click();
+  if(!(await page.locator("#e1rmConfig").isHidden())||!(await page.locator("#e1rmTool").isVisible()))
+   throw Error("e1RM ! must collapse calibration only, not hide predictions");
   const docked=await page.evaluate(()=>{
    const dock=document.querySelector(".record-save-dock"),tabs=document.querySelector(".tabs");
    const action=document.getElementById("saveRecord").getBoundingClientRect();
@@ -430,10 +449,11 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    throw Error("Quick add must focus action-name field");
   await page.click("#manageExercises");
   if(await page.$eval("#exerciseManager",x=>x.hidden))throw Error("Manager did not open");
-  await page.locator('[data-exercise-id="leg_extension"] button').first().click();
+  const legCatalog=page.locator('#exerciseManageList [data-exercise-id="leg_extension"]');
+  await legCatalog.getByRole("button",{name:"隐藏",exact:true}).click();
   const hidden=await page.locator('#recordExercise option[value="leg_extension"]').count();
   if(hidden)throw Error("Hidden action remained selectable");
-  await page.locator('[data-exercise-id="leg_extension"] button').first().click();
+  await legCatalog.getByRole("button",{name:"恢复",exact:true}).click();
   const restored=await page.locator('#recordExercise option[value="leg_extension"]').count();
   if(restored!==1)throw Error("Restored action missing");
   await page.fill("#customActionName","自定义三角肌训练");
@@ -470,8 +490,8 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   await page.click("#recordReps");
   await page.fill("#wheelValue","12");
   await page.click("#wheelDone");
-  // Newly added e1RM calculator: valid input, independent trial sliders and
-  // inverse calculation must not change the workout that is about to be saved.
+  // Trial inputs deliberately update the workout draft, never save it; verify
+  // inverse calculation, bounds, sync and explicit confirmation independently.
   const e1rmInitial=await page.locator("#e1rmValue").innerText();
   if(!e1rmInitial.includes("kg")||Number.parseFloat(e1rmInitial)<=27.5)
    throw Error("Valid 27.5kg x12 should produce a positive e1RM: "+e1rmInitial);
@@ -503,12 +523,16 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   if(manualBeyondSlider!==25||
      Number(await page.locator("#e1rmTrialRepsSlider").inputValue())!==20)
    throw Error("Manual reps above 20 must not be clamped by the slider");
-  const untouched=await page.evaluate(()=>({
+  const proposed=await page.evaluate(()=>({
    kg:document.getElementById("recordKg").value,
-   reps:document.getElementById("recordReps").value
+   reps:document.getElementById("recordReps").value,
+   trialKg:document.getElementById("e1rmTrialKg").value,
+   trialReps:document.getElementById("e1rmTrialReps").value,
+   saved:!!window.__capturedWorkout
   }));
-  if(untouched.kg!=="27.5"||untouched.reps!=="12")
-   throw Error("e1RM trial fields unexpectedly modified the workout draft: "+JSON.stringify(untouched));
+  if(Number(proposed.kg)!==Number(proposed.trialKg)||proposed.reps!==proposed.trialReps||
+     proposed.reps!=="25"||proposed.saved)
+   throw Error("e1RM trial must update only the unsaved draft: "+JSON.stringify(proposed));
   await page.evaluate(()=>{
    window.BodyTraceExerciseCatalog.refresh(state.rows);
    window.bodyTraceReceive({type:"exercise_catalog",
@@ -519,8 +543,12 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    weight:document.getElementById("recordKg").value,
    reps:document.getElementById("recordReps").value
   }));
-  if(draft.action!=="adductor"||draft.weight!=="27.5"||draft.reps!=="12")
+  if(draft.action!=="adductor"||draft.weight!==proposed.kg||draft.reps!==proposed.reps)
    throw Error("Refresh clobbered the unsaved workout: "+JSON.stringify(draft));
+  // Set the original ruler fixture explicitly before testing native save.
+  for(const [field,value] of [["#recordKg","27.5"],["#recordReps","12"]]){
+   await page.click(field);await page.fill("#wheelValue",value);await page.click("#wheelDone");
+  }
   await page.click("#recordSets");
   await page.fill("#wheelValue","3");
   await page.click("#wheelDone");
@@ -566,11 +594,17 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   });
   if((await page.evaluate(()=>window.__apkVersionChecks))!==0)
    throw Error("Settings must not automatically query GitHub version metadata");
-  if(await page.locator("#apkUpdatePanel .apk-update-actions button").count()!==3)
-   throw Error("Settings must show Check, Update and Import patch buttons");
+  if(await page.locator("#apkUpdatePanel .apk-update-actions button").count()!==1||
+     !(await page.locator("#checkApkUpdate").isVisible())||
+     await page.locator("#importApkPatch").isVisible())
+   throw Error("Settings must show one update action with uncommon controls collapsed");
   if(await page.locator("#checkApkUpdate").isDisabled())
    throw Error("Check-and-update must stay available without a prior version check");
-  await page.locator("#checkApkVersion").click();
+  await page.locator("#apkUpdatePanel .apk-update-help>summary").click();
+  if(!(await page.locator("#importApkPatch").isVisible())||
+     (await page.evaluate(()=>window.__apkVersionChecks))!==0)
+   throw Error("Opening help must expose local import without querying metadata");
+  await page.locator("#checkApkVersionHelp").click();
   if((await page.evaluate(()=>window.__apkVersionChecks))!==1)
    throw Error("Explicit Check must request version metadata once");
   await page.evaluate(()=>window.bodyTraceReceive({
@@ -583,6 +617,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    throw Error("Update must enable when a newer version is known");
   if((await page.evaluate(()=>window.__apkUpgradeClicks))!==0)
    throw Error("Checking version must never trigger an APK download");
+  await page.locator("#apkUpdatePanel .apk-update-help>summary").click();
   await page.locator("#checkApkUpdate").click();
   if((await page.evaluate(()=>window.__apkUpgradeClicks))!==1)
    throw Error("Upgrade button must invoke native APK download exactly once");
@@ -772,7 +807,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   if(!pullTitle.includes("高位下拉")||pullTitle.includes("肩拉"))
    throw Error("Corrected catalog label not shown on old lat pulldown: "+pullTitle);
   const heat=await page.locator('#heat .cell[title^="2026-11-18"]').getAttribute("title");
-  if(!heat.includes("背1组")||!heat.includes("腿1组")||heat.includes("其他2组"))
+  if(!/背\s*1组/.test(heat)||!/腿\s*1组/.test(heat)||/未归类\s*[1-9]/.test(heat))
    throw Error("Custom rows did not light correct back/leg quadrants: "+heat);
   const zones=await page.locator('#muscleLegend .muscle-legend-btn').evaluateAll(
    nodes=>nodes.filter(n=>n.textContent.includes("背阔肌")||n.textContent.includes("股四头肌"))
@@ -782,13 +817,24 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   await page.evaluate(()=>navigate("record"));
   const groupOptions=await page.locator("#recordGroup option").evaluateAll(
    nodes=>nodes.map(n=>n.value));
-  if(JSON.stringify(groupOptions)!==JSON.stringify(["","胸","肩","背","腿","其他"]))
+  if(JSON.stringify(groupOptions)!==JSON.stringify(["","胸","肩","背","腿"]))
    throw Error("Top-level region grouping mismatch: "+groupOptions);
-  await page.selectOption("#recordGroup","其他");
-  const residual=await page.locator("#recordExercise option").evaluateAll(
-   nodes=>nodes.map(n=>n.value));
-  if(!residual.includes("custom_demoarm"))
-   throw Error("Legacy arm workouts should remain accessible through Other");
+  await page.selectOption("#recordGroup","");
+  if(await page.locator('#recordExercise option[value="custom_demoarm"]').count())
+   throw Error("Unclassified legacy action should not appear in the four-region record selector");
+  if(!(await page.locator("#recordAdvancedTools").evaluate(el=>el.open)))
+   await page.locator("#recordAdvancedTools > summary").click();
+  await page.locator("#manageExercises").click();
+  const legacy=page.locator('#exerciseManageList [data-exercise-id="custom_demoarm"]');
+  if(!(await legacy.isVisible())||!(await legacy.innerText()).includes("待归类"))
+   throw Error("Unclassified legacy action must remain available in catalog management");
+  await legacy.getByRole("button",{name:"编辑",exact:true}).click();
+  await legacy.getByLabel("训练部位").selectOption("肩");
+  await legacy.getByRole("button",{name:"保存",exact:true}).click();
+  await page.locator("#closeExerciseManager").click();
+  await page.selectOption("#recordGroup","肩");
+  if(await page.locator('#recordExercise option[value="custom_demoarm"]').count()!==1)
+   throw Error("Assigning the old action to a valid region must restore it for new records");
   await page.screenshot({path:"bodytrace-four-major-regions-preview.png",fullPage:false});
   // Sleep workbench: one-screen waveform, baseline fine tuning, audio playback.
   await page.evaluate(()=>{
@@ -973,6 +1019,9 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
     window.BodyTraceNative.phoneSleepReports=()=>window.__phoneSleepProbeCalls++;
     window.BodyTraceNative.requestPhoneUsageAccess=()=>window.__phoneSleepPermission=true;
   });
+  // Optional device reports are folded by default; open through real UI.
+  if(!(await page.locator("#sleepDeviceReports").evaluate(el=>el.open)))
+   await page.locator("#sleepDeviceReports > summary").click();
   await page.locator("#phoneSleepRefresh").click();
   if((await page.evaluate(()=>window.__phoneSleepProbeCalls))!==1)
    throw Error("Phone sleep scan not routed to native bridge");
@@ -1004,10 +1053,13 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   });
   if(await page.locator(".phone-sleep-night").count()!==2)
    throw Error("Phone report should preserve all scanned / cached days");
-  if(!(await page.locator("#phoneSleepCoverage").innerText()).includes("已扫描 150"))
-   throw Error("Phone report should show actual system event coverage");
-  if(!(await page.locator(".phone-sleep-night").first().innerText()).includes("不等于睡眠时长"))
-   throw Error("Phone idle interval must never be mislabeled as actual sleep");
+  const coverage=await page.locator("#phoneSleepCoverage").innerText();
+  if(!/扫描\s*150\s*条/.test(coverage)||!coverage.includes("可读："))
+   throw Error("Phone report should show actual system event coverage: "+coverage);
+  const firstReport=page.locator(".phone-sleep-night").first();
+  if(!(await firstReport.locator("summary").innerText()).includes("未知")||
+     !/未使用不等于真实睡眠/.test(await firstReport.innerText()))
+   throw Error("Unclassified phone idle interval must never be mislabeled as actual sleep");
   // Independent Sound tab: old Sleep page must not contain the live mic UI.
   await page.locator('.tabs button[data-page="voice"]').click();
   if(!await page.locator("#page-voice").isVisible()||
@@ -1046,21 +1098,34 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
       }
     }
   });
-  if(await page.locator("#voicePitchTraces path").count()!==1)
-   throw Error("Continuous Hz mode must draw a single, unbroken pitch curve");
+  const verifyPitchCurve=async()=>{
+   const trace=await page.locator("#voicePitchTraces").evaluate(root=>{
+    const dots=[...root.querySelectorAll(".pitch-sample-dot")].map(el=>[Number(el.getAttribute("cx")),Number(el.getAttribute("cy"))]);
+    const lines=[...root.querySelectorAll(".pitch-coloured-path")].flatMap(el=>
+     [...el.getAttribute("d").matchAll(/M(-?[0-9.]+) (-?[0-9.]+)L(-?[0-9.]+) (-?[0-9.]+)/g)]
+      .map(m=>m.slice(1).map(Number))).sort((a,b)=>a[0]-b[0]);
+    return {dots,lines,labels:root.querySelectorAll(".pitch-sample-label").length};
+   });
+   if(trace.dots.length!==18||trace.labels!==18||trace.lines.length!==17||
+      trace.lines.some((edge,i)=>edge.some((v,n)=>
+       Math.abs(v-trace.dots[i+Math.floor(n/2)][n%2])>.02)))
+    throw Error("Coloured Hz paths must preserve every connected sample segment and label: "+JSON.stringify(trace));
+  };
+  await verifyPitchCurve();
   await page.locator("#voicePitchModeStaff").click();
   const staff=await page.evaluate(()=>[...document.querySelectorAll(
    "#voicePitchGrid line")].map(x=>Number(x.getAttribute("y1"))));
   if(staff.length!==5||staff.some((n,i)=>i&&Math.abs(n-staff[i-1]+26)>0.01))
    throw Error("The staff must have five exactly equally spaced lines: "+staff);
-  if(await page.locator("#voicePitchTraces ellipse").count()<3)
-   throw Error("Do-Re-Mi should produce at least three stable score noteheads");
+  const notes=await page.locator("#voicePitchTraces .pitch-segment-label").allTextContents();
+  if(!["C4","D4","E4"].every(note=>notes.includes(note))||
+     await page.locator('#voicePitchTraces line[stroke="#f17f86"]').count())
+   throw Error("Karaoke staff should show the observed segments without red until an explicit target: "+notes);
   await page.locator("#voicePitchTarget").selectOption("60");
-  const hasRed=await page.locator('#voicePitchTraces ellipse[fill="#f17f86"]').count();
+  const hasRed=await page.locator('#voicePitchTraces line[stroke="#f17f86"]').count();
   if(!hasRed)throw Error("Explicit C4 target should flag the recorded D4/E4 notes");
   await page.locator("#voicePitchModeCurve").click();
-  if(await page.locator("#voicePitchTraces path").count()!==1)
-   throw Error("Switching back must preserve the continuous Hz trace");
+  await verifyPitchCurve();
   if((await page.locator("#voicePitchNote").innerText())!=="E4")
    throw Error("Last note must remain E4");
   const before=await page.evaluate(()=>window.BodyTraceVoiceLab.state());
@@ -1091,6 +1156,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
     window.BodyTraceNative.voiceLabSpeakExample=word=>
       window.__labMock.spoken.push(word);
   });
+  await page.locator('.voice-ipa-library > summary').click();
   await page.locator('#voiceIpaGroups button[data-ipa-group="consonant"]').click();
   if(await page.locator("#voiceIpaGrid button").count()!==24)
    throw Error("IPA consonant chart must expose all 24 sounds");
@@ -1216,7 +1282,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
     window.__historyPrefWrites.push(shown);
    window.bodyTraceReceive({type:"ui_preferences",show_workout_history:true});
   });
-  if(await page.locator("#toggleHistory").innerText()!=="收起全部历史")
+  if(await page.locator("#toggleHistory").getAttribute("aria-pressed")!=="true")
    throw Error("History default must be open");
   await page.locator("#toggleHistory").click();
   if(await page.locator("#dayDetails .exercise-history").count())
@@ -1231,7 +1297,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   });
   if(await page.locator("#dayDetails .exercise-history").count())
    throw Error("Pref restored off must apply to other dates");
-  if(await page.locator("#toggleHistory").innerText()!=="展开全部历史")
+  if(await page.locator("#toggleHistory").getAttribute("aria-pressed")!=="false")
    throw Error("Persisted off preference must update toggle label");
   await page.locator("#toggleHistory").click();
   if((await page.evaluate(()=>window.__historyPrefWrites.at(-1)))!==true)
@@ -1248,8 +1314,10 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
    window.BodyTraceNative.editWorkout=raw=>window.__editPayloads.push(JSON.parse(raw));
    navigate("analytics");
   });
+  if(!await page.locator("#strengthDetailExpander").evaluate(el=>el.open))
+   await page.locator("#strengthDetailExpander > summary").click();
   const hipChart=page.locator('#strengthList [data-exercise-id="hip_thrust"]');
-  const hipRecent=hipChart.locator(".strength-recent-set");
+  const hipRecent=hipChart.locator(".strength-recent-sets:not(.strength-day-sets) .strength-recent-set");
   await hipRecent.first().click();
   await hipChart.locator(".strength-edit-action").click();
   if(await page.locator("#workoutEditOverlay").isHidden())
@@ -1288,7 +1356,7 @@ html=html.replace("</body>","<script>"+read("wheel.js")+"\n"+read("features.js")
   const afterHip=page.locator('#strengthList [data-exercise-id="hip_thrust"]');
   if(await afterHip.locator(".strength-visible-point").count()!==24)
    throw Error("Editing one group to two did not add exactly one effective workout point");
-  await afterHip.locator(".strength-recent-set").first().click();
+  await afterHip.locator(".strength-recent-sets:not(.strength-day-sets) .strength-recent-set").first().click();
   await afterHip.locator(".strength-edit-action").click();
   await page.locator("#workoutEditDelete").click();
   const armed=await page.locator("#workoutEditDelete").innerText();

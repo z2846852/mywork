@@ -19,22 +19,47 @@ class Failure(RuntimeError):
     pass
 
 
+def positive_finite(value, *, allow_zero=False):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and (value >= 0 if allow_zero else value > 0))
+
+
 def check_active(meta, previous, current, stagnant, label):
     if meta.get("status") != "recording":
         raise Failure(f"{label}: ended before manual stop ({meta.get('status', 'unknown')})")
-    if current <= previous and stagnant >= 90:
+    if not all(positive_finite(value, allow_zero=True) for value in (previous, current, stagnant)):
+        raise Failure(f"{label}: invalid file progress evidence")
+    if current < previous:
+        raise Failure(f"{label}: audio file shrank")
+    if current == previous and stagnant >= 90:
         raise Failure(f"{label}: audio file has not grown for at least 90 seconds")
 
 
 def check_final(meta, audio_sec, required_sec, require_manual=True):
     if meta.get("status") != "completed" or meta.get("duration_is_lower_bound", False):
         raise Failure(f"not finalized normally ({meta.get('status', 'unknown')})")
-    if not math.isfinite(audio_sec) or audio_sec < required_sec * MIN_CAPTURE_RATIO:
+    if not positive_finite(required_sec):
+        raise Failure("invalid observed locked recording duration")
+    if not positive_finite(audio_sec):
+        raise Failure("invalid actual audio duration")
+    if audio_sec < required_sec * MIN_CAPTURE_RATIO:
         raise Failure(f"actual audio {audio_sec:.1f}s; need at least {required_sec * MIN_CAPTURE_RATIO:.1f}s")
     if require_manual:
         dfx = meta.get("recording_end_v1") or {}
-        if dfx.get("stop_origin") not in ("app_button", "notification_button") or                 dfx.get("reason") != "user_stop" or dfx.get("audio_finalized") is not True:
+        if (not isinstance(dfx, dict) or dfx.get("stop_origin") not in ("app_button", "notification_button")
+                or dfx.get("reason") != "user_stop" or dfx.get("audio_finalized") is not True):
             raise Failure("a manual stop was not recorded as the reason for normal finalization")
+
+
+def check_interrupted(meta):
+    dfx = meta.get("recording_end_v1") or {}
+    if not isinstance(dfx, dict):
+        raise Failure("invalid interruption provenance")
+    if dfx.get("stop_origin") in ("app_button", "notification_button"):
+        raise Failure("unexpected manual-stop marker after forced process termination")
+    if (meta.get("status") != "interrupted" or meta.get("duration_is_lower_bound") is not True
+            or not positive_finite(meta.get("duration_ms"))):
+        raise Failure("Killed session was not recovered as interrupted with a checkpoint")
 
 
 class Probe:
@@ -94,11 +119,8 @@ def poll_final(probe, session, expect_interrupted=False):
         try:
             meta = probe.meta(session)
             if meta.get("status") != "recording":
-                if expect_interrupted and (meta.get("recording_end_v1") or {}).get("stop_origin") in ("app_button", "notification_button"):
-                    raise Failure("unexpected manual-stop marker after forced process termination")
-                if expect_interrupted and (meta.get("status") != "interrupted" or
-                        not meta.get("duration_is_lower_bound") or meta.get("duration_ms", 0) <= 0):
-                    raise Failure("Killed session was not recovered as interrupted with a checkpoint")
+                if expect_interrupted:
+                    check_interrupted(meta)
                 return meta
         except json.JSONDecodeError:
             pass
@@ -145,8 +167,6 @@ def run(probe, args):
             raise Failure(f"{age:.0f}s: My Body process changed before manual stop")
         current = probe.size(session)
         check_active(probe.meta(session), size, current, now - last_grow, f"{age:.0f}s")
-        if current < size:
-            raise Failure(f"{age:.0f}s: audio file shrank")
         if current > size:
             size, last_grow = current, now
         print(f"{age:.0f}s: recording; {size} bytes", flush=True)

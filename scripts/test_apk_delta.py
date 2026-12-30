@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Offline exhaustive-ish APK delta fixture suite, independent of GitHub."""
 from pathlib import Path
-import hashlib
-import os
+import struct
+import zlib
 import random
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from apk_delta import patch_bytes,apply_patch,sha
+from apk_delta import MAGIC, patch_bytes, apply_patch, sha
 
 rng=random.Random(20261122)
 def noise(n):
@@ -37,6 +37,41 @@ for index,(old,new) in enumerate(cases):
         patch=bytearray(data)
         patch[len(patch)//2]^=0xff
         (base/"bad.btpatch").write_bytes(patch)
+        (base/"missing-end.btpatch").write_bytes(data[:-1])
+        (base/"trailing.btpatch").write_bytes(data+b"junk")
+        wrong=bytearray(old)
+        wrong[0]^=1
+        (base/"wrong-base.apk").write_bytes(wrong)
     print(f"Delta test {index}: old={len(old)} new={len(new)} "
           f"patch={len(data)}",flush=True)
-print("Python APK delta fixtures: all passed")
+# Strict verification is part of the release producer, not just the Java
+# installer. A matching output hash alone must not accept malformed framing.
+def reject(old, data, reason):
+    try:
+        apply_patch(old, data)
+    except (AssertionError, zlib.error, struct.error):
+        return
+    raise AssertionError(f"Malformed patch accepted: {reason}")
+
+literal = patch_bytes(b"old", b"new")
+assert apply_patch(b"old", literal)==b"new"
+for description, invalid in (
+    ("missing END",literal[:-1]),
+    ("trailing bytes",literal+b"extra"),
+    ("bad magic",b"INVALID!"+literal[8:]),
+    ("short header",literal[:40]),
+    ("truncated record",literal[:92]),
+    ("premature END",literal[:88]+b"E"),
+    ("unknown opcode",literal[:88]+b"X"+literal[89:]),
+    ("bad target digest",literal[:56]+bytes(32)+literal[88:]),
+    ("corrupt literal",literal[:97]+bytes(len(literal)-98)+b"E"),
+):
+    reject(b"old",invalid,description)
+reject(b"bad",literal,"same-size wrong base")
+old=b"A"*8192
+copy=patch_bytes(old,old)
+assert copy[88:89]==b"C"
+reject(old,copy[:89]+struct.pack(">QI",8192,1)+copy[101:],"out-of-bounds copy")
+reject(old,copy[:89]+struct.pack(">QI",0,0)+copy[101:],"zero-length copy")
+reject(old,copy[:89]+struct.pack(">QI",0,8191)+copy[101:],"wrong reconstructed length")
+print("Python APK delta fixtures: all passed (8 roundtrip + 13 malformed/base negative cases)")

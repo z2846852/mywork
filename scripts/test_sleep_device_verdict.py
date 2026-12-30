@@ -1,6 +1,6 @@
 """Host-side assertions only. These are not a device recording result."""
 import unittest
-from test_sleep_device import Failure, check_active, check_final
+from test_sleep_device import Failure, check_active, check_final, check_interrupted
 
 
 MANUAL = {"status": "completed", "recording_end_v1": {
@@ -54,6 +54,39 @@ class RecordingVerdict(unittest.TestCase):
     def test_missing_duration_cannot_pass(self):
         with self.assertRaisesRegex(Failure, "actual audio"):
             check_final({"status": "completed"}, float("nan"), 6000)
+
+    def test_file_shrink_and_invalid_progress_are_immediately_invalid(self):
+        with self.assertRaisesRegex(Failure, "shrank"):
+            check_active({"status": "recording"}, 1024, 1000, 1, "locked")
+        for invalid in (float("inf"), float("nan"), -1, None, True):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(Failure, "invalid"):
+                check_active({"status": "recording"}, 1000, invalid, 0, "locked")
+        check_active({"status": "recording"}, 100, 100, 89.999, "locked")
+        with self.assertRaises(Failure):
+            check_active({"status": "recording"}, 100, 100, 90, "locked")
+
+    def test_invalid_or_unobserved_capture_duration_cannot_pass(self):
+        for invalid in (float("nan"), float("inf"), -1, 0, None, True):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(Failure, "observed"):
+                check_final(MANUAL, 6000, invalid)
+        for invalid in (float("nan"), float("inf"), -1, 0, None, True):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(Failure, "actual"):
+                check_final(MANUAL, invalid, 6000)
+        check_final(MANUAL, 5700, 6000)
+        with self.assertRaises(Failure):
+            check_final(MANUAL, 5699.99, 6000)
+
+    def test_forced_interruption_requires_finite_checkpoint_and_no_manual_stop(self):
+        valid = {"status": "interrupted", "duration_is_lower_bound": True, "duration_ms": 60_000}
+        check_interrupted(valid)
+        for override in (
+            {"status": "completed"}, {"duration_is_lower_bound": "yes"},
+            {"duration_ms": float("nan")}, {"duration_ms": float("inf")},
+            {"duration_ms": 0}, {"duration_ms": None}, {"duration_ms": True},
+            {"recording_end_v1": {"stop_origin": "app_button"}},
+        ):
+            with self.subTest(override=override), self.assertRaises(Failure):
+                check_interrupted({**valid, **override})
 
 
 if __name__ == "__main__":

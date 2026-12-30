@@ -7,13 +7,13 @@ public final class SleepRecordingDfxTest {
     private static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
     public static void main(String[] args)throws Exception{
         SleepRecordingDfx.Heartbeat h=new SleepRecordingDfx.Heartbeat(100);
-        check(!h.noProgress(10099)&&h.noProgress(10100),"no frames timeout is diagnostic only");
+        check(!h.noProgress(10099)&&h.noProgress(10100),"no frames timeout is a diagnostic status");
         short[] quiet={0,1,0,-1};
         for(int i=0;i<60;i++)check(!h.accept(20000+i*1000,quiet,4,4),"quiet is valid");
         short[] zeros=new short[4];
         for(int i=0;i<29;i++)check(!h.accept(400000+i*1000,zeros,4,4),"short silence");
-        for(int i=0;i<1800;i++)check(h.accept(429000+i*1000,zeros,4,4),"digital silence remains observable without reopen");
-        check(h.attempts==0&&h.longestZero==1829*4,"digital silence is telemetry, not a dead object");
+        for(int i=0;i<1800;i++)check(h.accept(429000+i*1000,zeros,4,4),"virtual digital silence remains observable");
+        check(h.attempts==0&&h.longestZero==1829*4,"heartbeat does not create reopen attempts; real recorder orchestration needs device evidence");
         check(!h.accept(2230000,quiet,4,4),"signal recovered on the same handle");
         for(String origin:new String[]{SleepRecordingDfx.APP,SleepRecordingDfx.NOTIFICATION}){
             check(SleepRecordingDfx.outcome(origin,false,false).equals("user_stop"),origin);
@@ -25,6 +25,10 @@ public final class SleepRecordingDfxTest {
         check(SleepRecordingDfx.outcome("none",false,true).equals("duration_limit"),"timeout has distinct reason");
         check(!SleepRecordingDfx.completed("service_destroyed",true,33_000),"playable partial file is still interrupted");
         check(SleepRecordingDfx.completed("user_stop",true,33_000),"normal completed");
+        check(!SleepRecordingDfx.completed("user_stop",false,33_000),"no successful container finalization");
+        check(!SleepRecordingDfx.completed("user_stop",true,1024)&&SleepRecordingDfx.completed("user_stop",true,1025),
+            "minimum usable recording size boundary");
+        check(SleepRecordingDfx.completed("duration_limit",true,33_000),"limit reached with valid container is normal");
         int[] cleanup={0};
         try{
             SleepRecordingDfx.finishContainer(true,()->{throw new IllegalStateException("fake muxer.stop failure");},()->cleanup[0]++);
@@ -33,6 +37,15 @@ public final class SleepRecordingDfxTest {
             check(expected.getMessage().equals("fake muxer.stop failure"),"keep actual muxer failure");
             check(cleanup[0]==1,"release on failure");
         }
+        int[] stopped={0};
+        try{
+            SleepRecordingDfx.finishContainer(false,()->stopped[0]++,()->cleanup[0]++);
+            throw new AssertionError("missing track incorrectly finalized");
+        }catch(IllegalStateException expected){
+            check(stopped[0]==0&&cleanup[0]==2,"missing track: no invalid stop and release exactly once");
+        }
+        SleepRecordingDfx.finishContainer(true,()->stopped[0]++,()->cleanup[0]++);
+        check(stopped[0]==1&&cleanup[0]==3,"valid track finalizes then releases exactly once");
         JSONObject local=new JSONObject().put("pid",123).put("android_exit_ms",12345)
             .put("battery_exempt",false).put("wake_lock_held",true).put("app_version_code",492);
         JSONObject exit=SleepRecordingDfx.end("none","process_exit",4_770_000,false)
@@ -46,6 +59,11 @@ public final class SleepRecordingDfxTest {
         check(!safe.has("pid")&&!safe.has("android_exit_ms")&&!safe.has("raw_log"),"only allowlisted fields");
         check(safe.toString().getBytes(StandardCharsets.UTF_8).length<1024,"sub-KB diagnostic budget");
         check(SleepRecordingDfx.publicSummary(new JSONObject())==null,"legacy data remains unknown");
+        check(SleepRecordingDfx.publicSummary(new JSONObject().put(SleepRecordingDfx.KEY,new JSONObject().put("v",2)))==null,
+            "unknown diagnostic schema must not be interpreted as v1");
+        JSONObject unknown=SleepRecordingDfx.end("fixture-origin","fixture-error",-99,false);
+        check(unknown.getString("stop_origin").equals("none")&&unknown.getString("reason").equals("unknown")
+            &&unknown.getLong("pcm_ms")==0&&!unknown.getBoolean("user_stop_requested"),"arbitrary origin/reason never leaks or asserts manual stop");
         System.out.println("SleepRecordingDfxTest passed (stop origin, muxer error, bounded export)");
     }
 }

@@ -42,17 +42,43 @@ jobs:
     timeout-minutes: 30
     outputs:
       sleep_report: ${{ steps.sleep_report.outcome }}
+      live_sleep_trace: ${{ steps.live_sleep_trace.outcome }}
+      sleep_recording_dfx: ${{ steps.sleep_recording_dfx.outcome }}
       phone_sleep: ${{ steps.phone_sleep.outcome }}
+      phone_usage: ${{ steps.phone_usage.outcome }}
       rest_timer: ${{ steps.rest_timer.outcome }}
       workout_heat: ${{ steps.workout_heat.outcome }}
       trend_dates: ${{ steps.trend_dates.outcome }}
       voice_dsp: ${{ steps.voice_dsp.outcome }}
       github_sync: ${{ steps.github_sync.outcome }}
+      sleep_cleanup: ${{ steps.sleep_cleanup.outcome }}
       apk_delta: ${{ steps.apk_delta.outcome }}
+      apk_delta_java: ${{ steps.apk_delta_java.outcome }}
       apk_update_contract: ${{ steps.apk_update_contract.outcome }}
       sleep_recording: ${{ steps.sleep_recording.outcome }}
+      sleep_startup: ${{ steps.sleep_startup.outcome }}
+      sleep_device_verdict: ${{ steps.sleep_device_verdict.outcome }}
+      sleep_flip: ${{ steps.sleep_flip.outcome }}
       ui: ${{ steps.ui.outcome }}
+      lexicon_python: ${{ steps.lexicon_python.outcome }}
+      lexicon_java: ${{ steps.lexicon_java.outcome }}
+      ui_bundle: ${{ steps.ui_bundle.outcome }}
+      report_tests: ${{ steps.report_tests.outcome }}
+      archive_assets: ${{ steps.archive_assets.outcome }}
       startup_contract: ${{ steps.startup_contract.outcome }}
+      startup_recovery: ${{ steps.startup_recovery.outcome }}
+      feedback_policy: ${{ steps.feedback_policy.outcome }}
+      ai_snore_counter: ${{ steps.ai_snore_counter.outcome }}
+      legacy_replay: ${{ steps.legacy_replay.outcome }}
+      cue_pcm: ${{ steps.cue_pcm.outcome }}
+      snore_metrics: ${{ steps.snore_metrics.outcome }}
+      v5_state: ${{ steps.v5_state.outcome }}
+      v5_replay: ${{ steps.v5_replay.outcome }}
+      recording_time: ${{ steps.recording_time.outcome }}
+      yamnet_model: ${{ steps.yamnet_model.outcome }}
+      yamnet_scores: ${{ steps.yamnet_scores.outcome }}
+      exercise_catalog: ${{ steps.exercise_catalog.outcome }}
+      durable_files: ${{ steps.durable_files.outcome }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve pinned MyKit SDK
@@ -100,34 +126,53 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/test_android_startup_contract.py
+      - name: Exercise native recovery decision policy (host Java)
+        id: startup_recovery
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sleep-auto-recovery"
           javac -d "$RUNNER_TEMP/sleep-auto-recovery" app/src/main/java/com/z2846852/bodytrace/SleepRecoveryPolicy.java scripts/java_tests/com/z2846852/bodytrace/SleepRecoveryPolicyTest.java
           java -cp "$RUNNER_TEMP/sleep-auto-recovery" com.z2846852.bodytrace.SleepRecoveryPolicyTest
-      - name: Validate feedback policy, legacy V4 replay and JavaScript syntax
+      - name: Validate JavaScript syntax
+        if: ${{ !cancelled() }}
+        run: node --check app/src/main/assets/sleep.js
+      - name: Validate feedback policy
+        id: feedback_policy
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          node --check app/src/main/assets/sleep.js
-          mkdir -p /tmp/feedback-tests
-          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/FeedbackPolicy.java scripts/FeedbackPolicyTest.java
-          java -cp /tmp/feedback-tests com.z2846852.bodytrace.FeedbackPolicyTest
-          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/AiSnoreCounter.java scripts/AiSnoreCounterTest.java
-          java -cp /tmp/feedback-tests com.z2846852.bodytrace.AiSnoreCounterTest
-          javac -cp /tmp/feedback-tests -d /tmp/feedback-tests scripts/SnoreReplayGate.java
-          seq 0 6 | awk '{print $1, 1, ($1 % 2 == 0 ? 0.9 : 0.01)}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-replay.jsonl
-          grep -F '"second":6,"path":"peaks"' /tmp/snore-replay.jsonl
-          grep -F '"would_trigger":1' /tmp/snore-replay.jsonl
-          seq 0 3 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-continuous.jsonl
-          grep -F '"second":3,"path":"sustained"' /tmp/snore-continuous.jsonl
-          grep -F '"would_trigger":1' /tmp/snore-continuous.jsonl
-          seq 0 2 | awk '{print $1, 1, 0.9}' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-short.jsonl
-          grep -F '"would_trigger":0' /tmp/snore-short.jsonl
-          printf '0 1 0.9\n1 1 0.9\n2 1 0.9\n3 0 0.9\n4 1 0.9\n5 1 0.9\n6 1 0.9\n7 1 0.9\n' | java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreReplayGate 0.5 4 20 5 | tee /tmp/snore-gap.jsonl
-          grep -F '"second":7,"path":"sustained"' /tmp/snore-gap.jsonl
-          grep -F '"would_trigger":1' /tmp/snore-gap.jsonl
-          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/CuePcm.java scripts/CuePcmTest.java
-          java -cp /tmp/feedback-tests com.z2846852.bodytrace.CuePcmTest
-          javac -d /tmp/feedback-tests app/src/main/java/com/z2846852/bodytrace/SnoreMetrics.java scripts/SnoreMetricsTest.java
-          java -cp /tmp/feedback-tests com.z2846852.bodytrace.SnoreMetricsTest
+          mkdir -p "$RUNNER_TEMP/feedback-policy"
+          javac -d "$RUNNER_TEMP/feedback-policy" app/src/main/java/com/z2846852/bodytrace/FeedbackPolicy.java scripts/FeedbackPolicyTest.java
+          java -cp "$RUNNER_TEMP/feedback-policy" com.z2846852.bodytrace.FeedbackPolicyTest
+      - name: Validate legacy score counter behavior
+        id: ai_snore_counter
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/snore-counter"
+          javac -d "$RUNNER_TEMP/snore-counter" app/src/main/java/com/z2846852/bodytrace/AiSnoreCounter.java scripts/AiSnoreCounterTest.java
+          java -cp "$RUNNER_TEMP/snore-counter" com.z2846852.bodytrace.AiSnoreCounterTest
+      - name: Replay legacy V4 CLI with semantic JSON assertions
+        id: legacy_replay
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_snore_replay_gate.py
+      - name: Validate cue PCM generation
+        id: cue_pcm
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cue-pcm"
+          javac -d "$RUNNER_TEMP/cue-pcm" app/src/main/java/com/z2846852/bodytrace/CuePcm.java scripts/CuePcmTest.java
+          java -cp "$RUNNER_TEMP/cue-pcm" com.z2846852.bodytrace.CuePcmTest
+      - name: Validate snore metrics
+        id: snore_metrics
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/snore-metrics"
+          javac -d "$RUNNER_TEMP/snore-metrics" app/src/main/java/com/z2846852/bodytrace/SnoreMetrics.java scripts/SnoreMetricsTest.java
+          java -cp "$RUNNER_TEMP/snore-metrics" com.z2846852.bodytrace.SnoreMetricsTest
       - name: Validate elapsed-calendar training chart coordinates
         id: trend_dates
         if: ${{ !cancelled() }}
@@ -137,6 +182,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/test_workout_date_heat.js
       - name: Validate V5 feedback lifecycle and state transitions
+        id: v5_state
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
@@ -144,6 +190,7 @@ jobs:
           javac -d "$RUNNER_TEMP/v5-state" app/src/main/java/com/z2846852/bodytrace/FeedbackPolicy.java scripts/SnoreV5StateTest.java
           java -cp "$RUNNER_TEMP/v5-state" com.z2846852.bodytrace.SnoreV5StateTest
       - name: Replay V5 qualified evidence with production duration gate
+        id: v5_replay
         if: ${{ !cancelled() }}
         run: python3 scripts/replay_snore_v5.py --self-test
       - name: Validate inferred recording start timestamps (plain Java)
@@ -165,7 +212,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/test_apk_delta.py
       - name: Validate APK binary delta Java consumer
-        if: ${{ !cancelled() }}
+        id: apk_delta_java
+        if: ${{ !cancelled() && steps.apk_delta.outcome == 'success' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bodytrace-delta-test"
@@ -179,16 +227,22 @@ jobs:
         id: rest_timer
         if: ${{ !cancelled() }}
         run: node scripts/test_rest_timer.js
-      - name: Validate sleep status UI and startup recovery integration
+      - name: Validate sleep status UI behavior
         id: sleep_recording
         if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          node --check app/src/main/assets/sleep.js
-          node scripts/test_sleep_startup.js
-          node scripts/test_sleep_recording.js
-          python3 scripts/test_sleep_device_verdict.py
-          bash scripts/test_sleep_flip.sh
+        run: node scripts/test_sleep_recording.js
+      - name: Validate sleep startup UI integration
+        id: sleep_startup
+        if: ${{ !cancelled() }}
+        run: node scripts/test_sleep_startup.js
+      - name: Validate device verdict logic (host only)
+        id: sleep_device_verdict
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_sleep_device_verdict.py
+      - name: Validate phone flip decision (host Java)
+        id: sleep_flip
+        if: ${{ !cancelled() }}
+        run: bash scripts/test_sleep_flip.sh
       - name: Validate phone activity sleep inference (all retained event dates)
         id: phone_sleep
         if: ${{ !cancelled() }}
@@ -197,12 +251,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bodytrace-phone-sleep"
           javac -d "$RUNNER_TEMP/bodytrace-phone-sleep" \
             app/src/main/java/com/z2846852/bodytrace/PhoneSleepInference.java \
-            scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java \
-            app/src/main/java/com/z2846852/bodytrace/PhoneUsageTotals.java \
-            scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java
+            scripts/java_tests/com/z2846852/bodytrace/PhoneSleepInferenceTest.java
           java -cp "$RUNNER_TEMP/bodytrace-phone-sleep" \
             com.z2846852.bodytrace.PhoneSleepInferenceTest
-          java -cp "$RUNNER_TEMP/bodytrace-phone-sleep" com.z2846852.bodytrace.PhoneUsageTotalsTest
+      - name: Validate phone activity totals
+        id: phone_usage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bodytrace-phone-usage"
+          javac -d "$RUNNER_TEMP/bodytrace-phone-usage" \
+            app/src/main/java/com/z2846852/bodytrace/PhoneUsageTotals.java \
+            scripts/java_tests/com/z2846852/bodytrace/PhoneUsageTotalsTest.java
+          java -cp "$RUNNER_TEMP/bodytrace-phone-usage" com.z2846852.bodytrace.PhoneUsageTotalsTest
       - name: Validate live pitch and phonetic acoustic probes (plain Java)
         id: voice_dsp
         if: ${{ !cancelled() }}
@@ -216,11 +277,15 @@ jobs:
             scripts/java_tests/com/z2846852/bodytrace/VoiceLabDspTest.java
           java -cp "$RUNNER_TEMP/bodytrace-voice-lab" \
             com.z2846852.bodytrace.VoiceLabDspTest
+      - name: Validate IPA dictionary compiler (offline fixtures)
+        id: lexicon_python
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_pronunciation_lexicon.py
       - name: Validate English IPA-to-word and Chinese meaning lookup (offline fixtures)
+        id: lexicon_java
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          python3 scripts/test_pronunciation_lexicon.py
           mkdir -p "$RUNNER_TEMP/bodytrace-lexicon"
           javac -d "$RUNNER_TEMP/bodytrace-lexicon" \
             app/src/main/java/com/z2846852/bodytrace/PhoneticLexicon.java \
@@ -232,6 +297,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/test_ui.js
       - name: Inspect actual YAMNet model tensor shapes
+        id: yamnet_model
         if: ${{ !cancelled() }}
         run: |
           bash scripts/fetch_yamnet.sh
@@ -244,15 +310,24 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           mkdir -p "$d"
           curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
-      - name: Exercise model score routing and catalog wire contracts
+      - name: Exercise model score routing
+        id: yamnet_scores
         if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/bodytrace-sync-tests"
-          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{YamnetScores,ExerciseCatalog}.java scripts/java_tests/com/z2846852/bodytrace/{YamnetScoresTest,ExerciseCatalogTest}.java
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/YamnetScores.java scripts/java_tests/com/z2846852/bodytrace/YamnetScoresTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.YamnetScoresTest
+      - name: Exercise catalog wire contracts
+        id: exercise_catalog
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
+          javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/ExerciseCatalog.java scripts/java_tests/com/z2846852/bodytrace/ExerciseCatalogTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.ExerciseCatalogTest
       - name: Validate durable JSON recovery
+        id: durable_files
         if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -267,6 +342,12 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{DurableJsonFiles,GitHubApi,ViewProjector,WorkoutEdits}.java scripts/host_stubs/android/util/Base64.java scripts/host_stubs/com/z2846852/bodytrace/*.java scripts/java_tests/com/z2846852/bodytrace/GitHubApiSyncTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.GitHubApiSyncTest
+      - name: Validate sleep cleanup journal
+        id: sleep_cleanup
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepCleanupJournal.java scripts/java_tests/com/z2846852/bodytrace/SleepCleanupJournalTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepCleanupJournalTest
       - name: Validate bounded sleep report
@@ -277,15 +358,36 @@ jobs:
           d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepReport.java scripts/java_tests/com/z2846852/bodytrace/SleepReportTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepReportTest
+      - name: Validate live sleep trace and archive revision
+        id: live_sleep_trace
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/LiveSleepTrace.java app/src/main/java/com/z2846852/bodytrace/SleepArchiveRevision.java scripts/host_sleep_trace/com/z2846852/bodytrace/SleepYamnetClassifier.java scripts/java_tests/com/z2846852/bodytrace/LiveSleepTraceTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.LiveSleepTraceTest
+      - name: Validate recording diagnostic evidence
+        id: sleep_recording_dfx
+        if: ${{ !cancelled() && steps.host_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-sync-tests"
           javac -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/SleepRecordingDfx.java scripts/java_tests/com/z2846852/bodytrace/SleepRecordingDfxTest.java
           java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepRecordingDfxTest
       - name: Verify optional UI-only update bundle
+        id: ui_bundle
         if: ${{ !cancelled() }}
         run: |
           python3 scripts/build_ui_bundle.py --version "$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
           python3 scripts/test_ui_bundle.py
+      - name: Validate archived free GLB model assets (not production renderer)
+        id: archive_assets
+        if: ${{ !cancelled() }}
+        run: node scripts/test_makehuman_assets.js
+      - name: Validate acceptance-report evidence semantics
+        id: report_tests
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_requirements_report.py
 
 
   browser-smoke:
@@ -347,7 +449,10 @@ jobs:
 
   pcm-replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      pcm_outcome: ${{ steps.pcm_inference.outcome }}
+      recovery_outcome: ${{ steps.aac_recovery.outcome }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve pinned MyKit SDK
@@ -391,19 +496,37 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install PCM decoder
+        id: ffmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
       - name: Install pinned host inference runtime
         run: python -m pip install numpy==1.26.4 tflite-runtime==2.14.0
       - name: Replay actual PCM through YAMNet and production V5 acoustic gates
+        id: pcm_inference
         run: |
           bash scripts/fetch_yamnet.sh
           python scripts/replay_snore_pcm_v5.py --self-test
+      - name: Prepare independent recovery host JSON dependency
+        id: recovery_json
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-recovery"
+          mkdir -p "$d"
+          curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$d/json.jar"
+      - name: Replay forced-process interruption and recover synthetic AAC journal (host only)
+        id: aac_recovery
+        if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' && steps.recovery_json.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/bodytrace-recovery"
+          javac -encoding UTF-8 -cp "$d/json.jar" -d "$d" app/src/main/java/com/z2846852/bodytrace/{AacJournal,RecordingBreaks,SleepRecordingDfx,LiveSleepTrace,SleepArchiveRevision}.java scripts/host_sleep_trace/com/z2846852/bodytrace/SleepYamnetClassifier.java scripts/java_tests/com/z2846852/bodytrace/SleepRecoveryTest.java
+          java -cp "$d:$d/json.jar" com.z2846852.bodytrace.SleepRecoveryTest
 
   acceptance-report:
     # Only the report waits for its evidence. APK publication is a separate workflow.
-    needs: [test, browser-smoke]
+    needs: [test, browser-smoke, pcm-replay]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -423,13 +546,37 @@ jobs:
             --step GitHubApiSyncTest.java=${{ needs.test.outputs.github_sync }} \
             --step test_apk_update_contract.js=${{ needs.test.outputs.apk_update_contract }} \
             --step test_apk_delta.py=${{ needs.test.outputs.apk_delta }} \
-            --step PhoneUsageTotalsTest.java=${{ needs.test.outputs.phone_sleep }} \
-            --step LiveSleepTraceTest.java=${{ needs.test.outputs.sleep_report }} \
+            --step PhoneUsageTotalsTest.java=${{ needs.test.outputs.phone_usage }} \
+            --step LiveSleepTraceTest.java=${{ needs.test.outputs.live_sleep_trace }} \
             --step test_sleep_recording.js=${{ needs.test.outputs.sleep_recording }} \
-            --step test_sleep_flip.sh=${{ needs.test.outputs.sleep_recording }} \
-            --step test_sleep_startup.js=${{ needs.test.outputs.sleep_recording }} \
+            --step test_sleep_flip.sh=${{ needs.test.outputs.sleep_flip }} \
+            --step test_sleep_startup.js=${{ needs.test.outputs.sleep_startup }} \
             --step test_ui.js=${{ needs.test.outputs.ui }} \
             --step test_android_startup_contract.py=${{ needs.test.outputs.startup_contract }} \
+            --step SleepRecoveryPolicyTest.java=${{ needs.test.outputs.startup_recovery }} \
+            --step test_sleep_device_verdict.py=${{ needs.test.outputs.sleep_device_verdict }} \
+            --step SleepRecordingDfxTest.java=${{ needs.test.outputs.sleep_recording_dfx }} \
+            --step SleepCleanupJournalTest.java=${{ needs.test.outputs.sleep_cleanup }} \
+            --step ApkDeltaPatchTest.java=${{ needs.test.outputs.apk_delta_java }} \
+            --step test_pronunciation_lexicon.py=${{ needs.test.outputs.lexicon_python }} \
+            --step PhoneticLexiconTest.java=${{ needs.test.outputs.lexicon_java }} \
+            --step test_ui_bundle.py=${{ needs.test.outputs.ui_bundle }} \
+            --step test_makehuman_assets.js=${{ needs.test.outputs.archive_assets }} \
+            --step test_requirements_report.py=${{ needs.test.outputs.report_tests }} \
+            --step SleepRecoveryTest.java=${{ needs.pcm-replay.outputs.recovery_outcome }} \
+            --step replay_snore_pcm_v5.py=${{ needs.pcm-replay.outputs.pcm_outcome }} \
+            --step FeedbackPolicyTest.java=${{ needs.test.outputs.feedback_policy }} \
+            --step AiSnoreCounterTest.java=${{ needs.test.outputs.ai_snore_counter }} \
+            --step test_snore_replay_gate.py=${{ needs.test.outputs.legacy_replay }} \
+            --step CuePcmTest.java=${{ needs.test.outputs.cue_pcm }} \
+            --step SnoreMetricsTest.java=${{ needs.test.outputs.snore_metrics }} \
+            --step SnoreV5StateTest.java=${{ needs.test.outputs.v5_state }} \
+            --step replay_snore_v5.py=${{ needs.test.outputs.v5_replay }} \
+            --step SleepRecordingTimeTest.java=${{ needs.test.outputs.recording_time }} \
+            --step inspect_yamnet.py=${{ needs.test.outputs.yamnet_model }} \
+            --step YamnetScoresTest.java=${{ needs.test.outputs.yamnet_scores }} \
+            --step ExerciseCatalogTest.java=${{ needs.test.outputs.exercise_catalog }} \
+            --step DurableJsonFilesTest.java=${{ needs.test.outputs.durable_files }} \
             --step test_browser_smoke.cjs=${{ needs.browser-smoke.outputs.browser_outcome }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

@@ -609,6 +609,10 @@
   const width=Math.max(240,Math.round(bounds.width||320));
   const replay=activeReplay(),actual=actualVisible(),simulation=simulationVisible(),
    compare=actual||simulation,showAi=aiVisible(),extra=chartExtra(),density=densityVisible();
+  // Missing history is not measured zero; keep the caption without adding
+  // an empty stimulus lane or implying that recording captured no reminders.
+  const actualMissing=layer("actual")&&!actual;
+  const actualMissingLabel=result.feedback_journal_error?"实际 日志读取失败":"实际 无日志，无法判断";
   canvas.style.height=(208+extra)+"px";
   if($("sleepEmptyLayers"))$("sleepEmptyLayers").hidden=Object.keys(layers).some(k=>layer(k)&&(k!=="review"||review?.rows.length));
   if($("sleepFeedbackTimelineLegend"))$("sleepFeedbackTimelineLegend").hidden=false;
@@ -616,14 +620,18 @@
   if($("sleepCueDetails"))$("sleepCueDetails").hidden=!selectedCue;
   if($("sleepChartLayers"))$("sleepChartLayers").hidden=false;
   if($("sleepReplayLegend"))$("sleepReplayLegend").hidden=!simulation;
-  if($("sleepReplaySummary"))$("sleepReplaySummary").hidden=!compare;
+  const summaryNode=$("sleepReplaySummary");
+  if(summaryNode){
+   summaryNode.hidden=!compare&&!actualMissing;
+   summaryNode.textContent=actualMissing?actualMissingLabel:"";
+  }
   if($("sleepActualMarkerLegend"))$("sleepActualMarkerLegend").hidden=!layer("actual")||!(result.feedback_events||[]).length;
   const exactShort=Array.isArray(result.short_levels_dbfs)&&result.short_levels_dbfs.length===total();
   const loudnessLabel=$("sleepLoudnessColumnsLegend");
   if(loudnessLabel){loudnessLabel.hidden=!layer("level");loudnessLabel.textContent=exactShort?"▮ 实测响度":"▮ 平均电平";}
   const recordedLabel=$("sleepRecordedLoudnessLegend");
   if(recordedLabel){
-   recordedLabel.hidden=!layer("gate")||!recordingThreshold;
+   recordedLabel.hidden=!layer("gate");
    recordedLabel.textContent=recordingThreshold?(recordingThreshold.actual?"━ 当晚实记门槛":"┄ 当晚门槛（按当晚设置回算）"):"当晚门槛未保存，无法回算";
   }
   if($("sleepReplayThresholdLegend"))$("sleepReplayThresholdLegend").hidden=!showAi;
@@ -718,9 +726,9 @@
        return "模拟 "+summarise(grouped[i])+(replay.through?"（至 "+stamp(replay.through)+"）":"");
       }
       return "实际 "+(result.feedback_journal_error?"日志不完整":summarise(grouped[i]));
-     }).join(" · ");
-     const summaryNode=$("sleepReplaySummary");
-     if(summaryNode)summaryNode.textContent=summary;
+     });
+     if(actualMissing)summary.push(actualMissingLabel);
+     if(summaryNode)summaryNode.textContent=summary.join(" · ");
     }
     if(showAi){
    for(const score of [0,.25,.5,.75,1]){
@@ -738,7 +746,10 @@
     line(i=>get(i)?.db,dy,"#efb36d",1.2);
     ctx.setLineDash([4,3]);ctx.lineWidth=.9;
     ctx.strokeStyle="#72b9ff";ctx.beginPath();ctx.moveTo(left,ay(replay.ai));ctx.lineTo(right,ay(replay.ai));ctx.stroke();
-    ctx.strokeStyle="#efb36d";ctx.beginPath();ctx.moveTo(left,dy(replay.rise));ctx.lineTo(right,dy(replay.rise));ctx.stroke();ctx.setLineDash([]);
+    if(layer("gate")){
+     ctx.strokeStyle="#efb36d";ctx.beginPath();ctx.moveTo(left,dy(replay.rise));ctx.lineTo(right,dy(replay.rise));ctx.stroke();
+    }
+    ctx.setLineDash([]);
     line(i=>get(i)?.combined,ay,"#42d9ad",1.55);
    }
    }

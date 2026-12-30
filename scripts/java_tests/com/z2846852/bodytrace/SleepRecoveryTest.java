@@ -11,17 +11,29 @@ public final class SleepRecoveryTest {
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     private static void run(String... args)throws Exception {
         Process p=new ProcessBuilder(args).inheritIO().start();
-        check(p.waitFor(45,TimeUnit.SECONDS)&&p.exitValue()==0,"media command failed");
+        try{
+            check(p.waitFor(120,TimeUnit.SECONDS)&&p.exitValue()==0,"media command failed or timed out");
+        }finally{
+            if(p.isAlive()){p.destroyForcibly();p.waitFor(10,TimeUnit.SECONDS);}
+        }
     }
 
     private static void killWriter(Path file,Path fixture,int frames)throws Exception {
-        Process p=new ProcessBuilder("java","-cp",System.getProperty("java.class.path"),
+        String java=Paths.get(System.getProperty("java.home"),"bin",
+            System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString();
+        Process p=new ProcessBuilder(java,"-cp",System.getProperty("java.class.path"),
             SleepRecoveryTest.class.getName(),file.toString(),fixture.toString(),String.valueOf(frames))
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try{
-            check(p.getInputStream().read()==1,"writer failed before crash point");
-        }finally{p.destroyForcibly();}
-        check(p.waitFor(10,TimeUnit.SECONDS)&&p.exitValue()!=0,"expected a killed process");
+            InputStream ready=p.getInputStream();
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(150);
+            while(ready.available()==0&&p.isAlive()&&System.nanoTime()<deadline)Thread.sleep(20);
+            check(ready.available()>0&&ready.read()==1,"writer failed or timed out before crash point");
+            check(p.isAlive(),"writer exited normally before forced-stop injection");
+        }finally{
+            p.destroyForcibly();
+            check(p.waitFor(10,TimeUnit.SECONDS)&&p.exitValue()!=0,"expected a killed process");
+        }
     }
 
     private static void runAudio(Path dir)throws Exception {
@@ -38,7 +50,20 @@ public final class SleepRecoveryTest {
         }
         AacJournal.Scan partial=AacJournal.scan(file.toFile(),null);
         check(partial.torn&&partial.frames==112625,"only incomplete last frame excluded");
+        // A stale scan must not truncate a file if another writer has appended.
+        long partialLength=Files.size(file);
+        try(RandomAccessFile changed=new RandomAccessFile(file.toFile(),"rw")){
+            changed.seek(partialLength);changed.write(0);
+            try{
+                AacJournal.repairTail(file.toFile(),partial);
+                throw new AssertionError("stale recovery scan accepted");
+            }catch(IOException expected){
+                check(changed.length()==partialLength+1,"stale recovery scan must preserve appended bytes");
+            }
+            changed.setLength(partialLength);
+        }
         AacJournal.repairTail(file.toFile(),partial);
+        check(Files.size(file)==partial.bytes,"repair truncates only the incomplete tail");
         killWriter(file,fixture,125);
         try(OutputStream out=new BufferedOutputStream(Files.newOutputStream(restored))){
             long[] index={0};
@@ -74,6 +99,22 @@ public final class SleepRecoveryTest {
         s.put("status","interrupted").put(SleepRecordingDfx.KEY,SleepRecordingDfx.end("none","mic_read_failed",7220000,false));
         RecordingBreaks.resume(s,7220000,1_000_000L+7220000+910000);
         check(RecordingBreaks.gapTotal(s)==910000,"breaks must not double-count wall time");
+        org.json.JSONArray breaks=s.getJSONArray(RecordingBreaks.KEY);
+        check(breaks.length()==2&&breaks.getJSONObject(0).getLong("offset_ms")==7200000
+            &&breaks.getJSONObject(1).getLong("offset_ms")==7220000
+            &&breaks.getJSONObject(1).getLong("gap_ms")==10000,"each original gap retained, in media order");
+        // Clock can move backwards, which is uncertainty rather than negative
+        // missing audio. A further process interruption must retain both earlier gaps.
+        s.put("status","interrupted").put(SleepRecordingDfx.KEY,SleepRecordingDfx.end("none","process_exit",7230000,false));
+        RecordingBreaks.resume(s,7230000,1_000_000L+7230000+905000);
+        check(RecordingBreaks.gapTotal(s)==910000&&breaks.length()==3
+            &&breaks.getJSONObject(2).getBoolean("clock_changed")
+            &&breaks.getJSONObject(2).getLong("gap_ms")==0,"clock rollback is not invented missing audio");
+        s.put("status","interrupted").put(SleepRecordingDfx.KEY,SleepRecordingDfx.end("none","process_exit",7230000,false));
+        check(!RecordingBreaks.canResume(s,0)&&!RecordingBreaks.canResume(s,12*3600_000L),"missing/maximum media must not be resumed");
+        s.put("recovery_save_requested",true);
+        check(!RecordingBreaks.canResume(s,7230000),"pending save must not start microphone");
+        s.remove("recovery_save_requested");
         for(String origin:new String[]{"notification_button","app_button"}){
             s.put("status","interrupted").put(SleepRecordingDfx.KEY,SleepRecordingDfx.end(origin,"audio_finalize_failed",7220000,false));
             check(!RecordingBreaks.canResume(s,7220000),"manual stop permits saving only");

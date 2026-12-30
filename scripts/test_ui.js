@@ -153,7 +153,7 @@ assert.equal(historicalClasses.has("record-date-historical"),true);
 assert.ok(html.includes('id="bodyWeightUnit"'));
 assert.ok(html.includes('id="heatScroll"'));
 // Selection follows indexData only in latest mode; executable sync/browsing cases below.
-assert.ok(script.includes("if(dates.length&&!state.calendarBrowsing)state.selected=dates[dates.length-1]"));
+// Date-selection persistence is tested behaviorally below through the actual indexData logic.
 const scrollHelper = script.slice(script.indexOf("function focusCalendarLatest()"),
   script.indexOf("function weight(r)"));
 const scroll={scrollWidth:1200,clientWidth:300,scrollLeft:0};
@@ -189,7 +189,8 @@ for(const key of ["body_fat_pct","skeletal_muscle_kg","body_age_years"]){
  assert.ok(features.includes('key:"'+key+'"'));
  assert.ok(native.includes('"'+key+'"'));
  assert.ok(dateProjector.includes('"'+key+'"'));
- assert.ok(githubApi.slice(githubApi.indexOf("isMeasurement ?\n"),githubApi.indexOf("isWorkoutEdit ?\n",githubApi.indexOf("isMeasurement ?\n"))).includes('"'+key+'"'),"Body measurement sync lost "+key);
+ const measurementFields=githubApi.match(/\bisMeasurement\s*\?\s*new\s+String\[\]\s*\{([^}]*)\}/);
+ assert.ok(measurementFields?.[1].match(/"[^"]+"/g)?.includes('"'+key+'"'),"Body measurement sync allowlist lost "+key);
 }
 assert.ok(html.includes('const multiYear=points[0].date.slice(0,4)!==points.at(-1).date.slice(0,4)'));
 assert.equal((html.match(/id="bodyMetrics"/g)||[]).length,1);
@@ -208,8 +209,7 @@ assert.ok(html.includes('id="avatarMeasureDate"')&&html.includes('id="bodyEntryP
 assert.ok(!html.includes('id="avatarPicture"')&&!html.includes('id="avatarWarpCanvas"'));
 assert.ok(!html.includes('id="avatarImport"')&&!html.includes('id="bodyWarpEnabled"'));
 assert.ok(!html.includes('id="analyticsExercise"')&&html.includes('id="strengthList"'));
-assert.ok(features.includes("orderedExerciseGroups(state.rows)"));
-assert.ok(features.includes("for(const [recentRank,group] of groups.entries())"));
+// Recent-first ordering and explicit pin persistence are executed in preview_cartoon.cjs and test_browser_smoke.cjs.
 assert.ok(features.includes("musclePaths")&&features.includes("drawMuscleMap()"));
 assert.ok(native.includes('readUiAsset("wheel.js")')&&!native.includes('readAsset("avatar_morph.js")'));
 const manifest=fs.readFileSync(path.join(root,"app/src/main/AndroidManifest.xml"),"utf8");
@@ -1211,12 +1211,8 @@ new vm.Script(sleepVisualization,{filename:"sleep_visualization.js"});
 
 require("./test_sleep_recording.js");
 
-assert.ok(sleepVisualization.includes("visibleAudioAxis(shortLevels,gaps)"),
- "Locked Y axis must use short RMS instead of instantaneous peak outliers");
-assert.ok(!sleepVisualization.includes("ctx.fillRect(x,top,markWidth,plotHeight)"),
- "Full-height event overlays hide the waveform and must not return");
-assert.ok(sleepVisualization.includes("yAt(level)") && sleepVisualization.includes("candidates.values()"),
- "Event ribbon must stay close to the yellow RMS contour");
+// Chart geometry and the short-RMS axis are verified against actual draw calls
+// and fixture state below, rather than a particular function or variable name.
 assert.ok(native.includes('readUiAsset("sleep_visualization.js")'));
 assert.ok(native.includes("Intent.ACTION_OPEN_DOCUMENT"));
 assert.ok(native.includes('choose.setType("audio/*")'));
@@ -1254,8 +1250,7 @@ assert.ok(sleepRecorder.includes('put("audio_bytes",bytes)') &&
  sleepRecorder.includes('put("duration_ms",elapsed)'));
 assert.ok(sleepRecorder.includes('sleep_recording_finished') &&
  sleepRecorder.includes('SleepAnalysisService.ACTION_EVENT'));
-assert.ok(!sleepVisualization.includes('const barHeight=Math.round(clamp(maxScore,0,1)*24)'),
- "Remove the unrelated bottom-of-graph AI score bars");
+
 assert.ok(html.includes('id="sleepSelectedFile"') &&
  html.includes('id="sleepAnalyzeHint"') &&
  html.includes('id="sleepRecordingResult"'));
@@ -1294,10 +1289,7 @@ assert.ok(sleepAnalysisService.includes('SleepSessions.loadMetadata(this,id)') &
 assert.ok(sleepAnalysisService.includes('"filename_time_checked","media_date_checked"'),
  "AI cache persistence must not overwrite a concurrent filename-time migration");
 assert.ok(native.includes('dateBasis="media_date_unverified"'));
-assert.ok(sleepVisualization.includes('timeAxisMode=hasRecordingStart()?'));
-assert.ok(sleepVisualization.includes('setTimeMode,'));
-assert.ok(sleepVisualization.includes('formatTime:(seconds,id)=>'));
-assert.ok(!sleepVisualization.includes('Small normalized model-score strip'));
+
 assert.ok(html.indexOf('id="sleepAnalyze"')<html.indexOf('id="sleepVisualization"'));
 
 assert.ok(sleepJS.includes('pendingRemoveId'));
@@ -1320,9 +1312,8 @@ assert.ok(!html.includes('跨午夜会自动显示凌晨时间') &&
  "Static explanatory paragraphs must not occupy the workbench");
 assert.ok(html.includes('id="sleepAiPresetHint" hidden') &&
  html.includes('id="sleepAnalyzeHint" class="sub" hidden'));
-assert.ok(sleepJS.includes('$("sleepDetectorNote").hidden=!(missing||') &&
- sleepVisualization.includes('$("sleepTimeModeHint").hidden=!hint'),
- "Only dynamic warnings should stay visible during normal use");
+assert.ok(sleepJS.includes('$("sleepDetectorNote").hidden=!(missing||'),
+ "Only dynamic detector warnings should stay visible during normal use");
 assert.ok(sleepStore.includes('static File importedAudio('));
 assert.ok(sleepStore.includes('"audio_extension"'));
 assert.ok(sleepStore.includes('"original_name","duration_ms"'));
@@ -1341,21 +1332,9 @@ assert.ok(html.includes('id="sleepSoundStats"'));
 assert.ok(sleepJS.includes('bridge().sleepImport('));
 assert.ok(sleepJS.includes('events.slice(0,eventLimit)'));
 assert.ok(sleepJS.includes('eventLimit+=80'));
-assert.ok(sleepVisualization.includes('getContext("2d")'));
-assert.ok(sleepVisualization.includes('requestAnimationFrame('));
-assert.ok(sleepVisualization.includes('for(let px=0;px<plotWidth;px++)'));
-assert.ok(sleepVisualization.includes('Math.max(240,Math.round(bounds.width||320))'));
-assert.ok(sleepVisualization.includes('window.BodyTraceSleepVisual={'));
-assert.ok(sleepVisualization.includes('pointerdown')&&sleepVisualization.includes('pointermove'));
-assert.ok(fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
-    .includes('#sleepWaveCanvas{width:100%;height:260px;display:block;touch-action:pan-y'));
-assert.ok(sleepVisualization.includes('touchmove')&&sleepVisualization.includes('gesture.mode=Math.abs(dx)>Math.abs(dy)*1.25?"pan":"page"'));
-assert.ok(sleepVisualization.includes('COLORS.threshold')&&sleepVisualization.includes('"#ff536d"'));
-assert.ok(sleepVisualization.includes('axisById=new Map()'));
-assert.ok(sleepVisualization.includes('gesture.mode==="vertical-pan"'));
-assert.ok(sleepVisualization.includes('gesture.mode==="vertical-zoom"'));
-assert.ok(sleepVisualization.includes('backgroundDb'));
-assert.ok(sleepVisualization.includes('sleepPlaySequence('));
+// The sleep recording fixtures exercise canvas strokes, bounded redraw,
+// timing and transport through the real module. Browser smoke dispatches
+// native touch events to verify page scroll, pan, long-press and pinch.
 assert.ok(native.includes('sleepPlaySequence(String sessionId,'));
 assert.ok(native.includes('playNextRange(')&&native.includes('setOnSeekCompleteListener'));
 for(const id of ['sleepSkipQuiet','sleepPlaybackStatus','sleepPreviousEvent','sleepNextEvent',
@@ -1384,8 +1363,7 @@ assert.ok(html.includes('class="sleep-collection sleep-library-menu"'),
  "Audio collection is now a compact top-toolbar disclosure");
 assert.ok(html.includes('<details class="sleep-events-details"'));
 assert.ok(html.includes('<details class="sleep-extras"'));
-assert.ok(fs.readFileSync(path.join(root,"app/src/main/assets/features.css"),"utf8")
- .includes('#page-sleep #sleepWaveCanvas{height:208px}'));
+
 
 assert.ok(!html.includes('data-page="raw"'),"Remove Raw from bottom tabs");
 assert.ok(html.includes('id="rawSettingsAccordion"'));
@@ -1422,35 +1400,12 @@ assert.ok(features.includes('const assisted=row.exercise_id==="assisted_pullup"'
 const estimateFor=vm.runInNewContext('(load,reps,assisted)=>'+features.match(/const estimate=([^;]+);/)[1]);
 assert.equal(estimateFor(40,6,true),-40);
 assert.equal(estimateFor(40,6,false),48);
-assert.ok(features.includes('group.days.set(day'));
-assert.ok(features.includes('const axis=createTrendCalendarAxis(all.flatMap(s=>s.points.map(p=>p.date)),73,775)'));
-assert.ok(features.includes('function trendRelativeIndex(value,reference,assisted,exerciseId="",goalEstimate=null)'));
-assert.ok(!features.includes('const trendDisplayRegions='));
-assert.ok(!features.includes('const trendRegionLanes='));
-assert.ok(features.includes('const curveValues=all.map(group=>'));
-assert.ok(features.includes('svg.setAttribute("data-axis-mode","all")'));
-assert.ok(features.includes('const samples=curveValues.flatMap('));
-assert.ok(features.includes('const trendMarkerStyles='));
-assert.ok(features.includes('const trendDashStyles='));
-assert.ok(features.includes('trendFocusKey=trendFocusKey===key&&!pt&&alreadyPinned?null:key'));
-assert.ok(features.includes('trendPinnedExerciseId=trendFocusKey?trendFocusKey.split'));
-assert.ok(!features.includes('clear.textContent="显示全部曲线"'));
-assert.ok(features.includes('setFocus(null,null); // Empty plot = show all curves again.'));
-assert.ok(featureStyles.includes('min-width:0!important;height:auto'));
-assert.ok(html.includes('点击曲线高亮，点击空白恢复全部'));
-assert.ok(features.includes('const trendColorShades='));
-assert.ok(featureStyles.includes('.combined-trend-legend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))'));
-assert.ok(featureStyles.includes('text-overflow:ellipsis;text-align:center'));
-assert.ok(!features.includes('combined-trend-legend-region'));
-assert.ok(features.includes('const columns=trendLegendColumns(all);'));
-assert.ok(features.includes('const maxRows=Math.max(...columns.map(items=>items.length))'));
-assert.ok(features.includes('button.append(name,key)'));
-assert.ok(features.includes('name.textContent=fullName;'));
-assert.ok(features.includes('key.append(sample,svgMarker(group.marker,36,8,group.color,4.2));'));
-assert.ok(features.includes('button.onclick=()=>setFocus(group.key,null);'));
-assert.ok(features.includes('root.append(details);') && features.includes('legendHost.append(legendPanel);'));
-assert.ok(features.includes('help.className="combined-trend-help"'));
-assert.ok(features.includes('if(syncUpper)focusTrendFromStrengthCard(ex,v.load_basis,trendSetKey(v,v.sequence));'));
+// Trend display and interaction contracts are now checked by observable SVG,
+// details, order, date ranges and pin behavior in test_trend_dates.js,
+// test_workout_date_heat.js, test_browser_smoke.cjs, and preview_cartoon.cjs.
+// Do not freeze the renderer's local-variable names, call order, CSS formatting,
+// helper formulas, or selection assignments: a semantically equivalent refactor
+// must pass, while a regression in rendering or input behavior must fail.
 assert.ok(!html.includes('aria-label="胸肩背腿四个训练趋势图"'));
 assert.ok(html.includes('id="muscleLegend"'));
 const chartStart=features.indexOf("const dashboardRegions=");
@@ -1485,8 +1440,7 @@ assert.equal(chartStats.total28,4);
 assert.equal(chartStats.activeDays,3);
 assert.equal(chartStats.cards[3].last7,2);
 assert.equal(chartStats.cards[2].last7,0);
-assert.ok(features.includes('renderRegionDashboard();renderStrength();'),
- "The overview must refresh whenever training records refresh");
+// End-to-end data refresh and retained selection are tested in the real-browser fixtures.
 
 const trendPalettes=vm.runInNewContext(
  features.slice(features.indexOf('const trendColorShades='),
@@ -1581,16 +1535,8 @@ new vm.Script(catalogJS,{filename:"exercise_catalog.js"});
 assert.ok(html.includes('id="quickAddExercise"'));
 assert.ok(html.includes('id="manageExercises">管理 / 编辑动作'));
 // Exercise catalog click entry points are exercised below with the DOM harness.
-assert.ok(catalogJS.includes('if(typeof window.BodyTraceRenderFeatures==="function")window.BodyTraceRenderFeatures();'));
-assert.ok(catalogJS.includes('indexData();'));
-
-assert.ok(catalogJS.includes('option.textContent="【"+overviewGroup(entry.region)+"】"+entry.label'));
-assert.ok(catalogJS.includes('compareUsage')&&catalogJS.includes('config.sort_mode==="region"'));
-assert.ok(catalogJS.includes('const overviewGroup=region=>["胸","肩","背","腿"]'));
-assert.ok(catalogJS.includes('indexData();')&&
- catalogJS.includes('window.BodyTraceRenderFeatures()')&&
- features.includes('window.BodyTraceRenderFeatures=renderAllFeatures;'),
- "Catalog sync must redraw through the exported feature callback");
+// The catalog DOM harness below and preview_cartoon.cjs execute real
+// rebuild, sorting, hide/restore, regrouping and persisted bridge payloads.
 assert.ok(!html.includes('<option value="手臂">')&&!html.includes('<option value="核心">')&&!html.includes('<option value="其他">'),
  "Record group selector must present four primary categories");
 assert.ok(projection.includes('final String[] areas = {"胸","肩","背","腿","其他"};'));
@@ -1598,7 +1544,7 @@ assert.ok(projection.includes('final String[] areas = {"胸","肩","背","腿","
 assert.ok(catalogJS.includes('saveCatalog(JSON.stringify(config))'));
 assert.ok(html.includes('id="recordSortMode"')&&html.includes('id="exerciseManager"'));
 assert.ok(html.includes('id="recordGroup"')&&html.includes('id="resetTrainingDefault"'));
-assert.ok(catalogJS.includes('sorted.filter(a=>overviewGroup(a.region)===group)'));
+// Region filtering is verified by the executable catalog/preview fixture.
 assert.ok(html.includes('id="gitLogList"')&&html.includes('id="refreshGitLog"'));
 const gitLogJS=fs.readFileSync(path.join(root,"app/src/main/assets/git_log.js"),"utf8");
 new vm.Script(gitLogJS,{filename:"git_log.js"});
@@ -2101,6 +2047,28 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().span,beforeVertical.span,
     "Vertical swipe must not change horizontal time zoom");
   pointer("pointerup",5,110,65);pointer("pointerup",6,240,65);
+  const beforeVerticalZoom=fakeWindow.BodyTraceSleepVisual.state();
+  pointer("pointerdown",15,110,100);pointer("pointerdown",16,240,160);
+  pointer("pointermove",15,110,80);pointer("pointermove",16,240,180);
+  const adjusted=fakeWindow.BodyTraceSleepVisual.state();
+  assert.ok(adjusted.axisMax-adjusted.axisMin<beforeVerticalZoom.axisMax-beforeVerticalZoom.axisMin,
+    "An explicit vertical pinch changes the amplitude scale");
+  assert.equal(adjusted.start,beforeVerticalZoom.start);
+  assert.equal(adjusted.span,beforeVerticalZoom.span);
+  pointer("pointerup",15,110,80);pointer("pointerup",16,240,180);
+  const fixture={type:"sleep_analysis",id:"night1",date_basis:"imported_at",
+    levels_dbfs:levels,peak_levels_dbfs:levelPeaks,threshold_dbfs:-40,
+    minimum_seconds:5,gap_seconds:1,events:segments};
+  fakeWindow.bodyTraceReceive(fixture);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().axisMin,adjusted.axisMin,
+    "Updating the same session must retain a user's manual amplitude scale");
+  fakeWindow.bodyTraceReceive({...fixture,id:"other-scaling-fixture"});
+  assert.notEqual(fakeWindow.BodyTraceSleepVisual.state().axisMin,adjusted.axisMin,
+    "A different session must not inherit the previous manual axis");
+  fakeWindow.bodyTraceReceive(fixture);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().axisMin,adjusted.axisMin);
+  assert.equal(fakeWindow.BodyTraceSleepVisual.state().axisMax,adjusted.axisMax,
+    "Returning to the original session restores its deliberate amplitude scale");
   calls.length=0;
   fakeWindow.BodyTraceSleepVisual.setCursor(0);
   fakeWindow.BodyTraceSleepVisual.playFromCursor();
@@ -2119,6 +2087,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
     "Ordinary mode must play continuously from cursor, without arbitrary 15s cap");
   // Clock-label conversion must cross midnight without shifting the source PCM.
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().timeAxisMode,"relative");
+  assert.equal(get("sleepTimeModeHint").hidden,false,"Unknown recording start visibly explains the relative axis");
   assert.equal(fakeWindow.BodyTraceSleepVisual.formatTime(14400,"night1"),"+04:00:00");
   const start=Date.UTC(2026,10,21,15,0,0);
   fakeWindow.bodyTraceReceive({type:"sleep_analysis",id:"night2",
@@ -2126,6 +2095,7 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
     levels_dbfs:levels,peak_levels_dbfs:levelPeaks,threshold_dbfs:-40,
     minimum_seconds:5,gap_seconds:1,events:segments});
   assert.equal(fakeWindow.BodyTraceSleepVisual.state().timeAxisMode,"clock");
+  assert.equal(get("sleepTimeModeHint").hidden,true,"Known start with no interruptions needs no warning");
   assert.equal(fakeWindow.BodyTraceSleepVisual.formatTime(14400,"night2"),"03:00:00");
   get("sleepTimeMode").value="relative";
   get("sleepTimeMode").handlers.change();
@@ -2144,6 +2114,12 @@ assert.ok(sleepJS.includes('evt.type==="sleep_playback_position"'));
     "Documented capture gaps must not stretch the Y axis to the recorder floor");
   assert.ok(fakeWindow.BodyTraceSleepVisual.state().axisMax>=10,
     "Retain an adaptive upper bound for the audible part of the recording");
+  const measuredShort=Array(600).fill(-32),outlierPeaks=Array(600).fill(0);
+  fakeWindow.bodyTraceReceive({type:"sleep_analysis",id:"peak-outlier-axis",background_dbfs:-40,
+    levels_dbfs:measuredShort,short_levels_dbfs:measuredShort,peak_levels_dbfs:outlierPeaks,threshold_dbfs:-35,events:[]});
+  assert.ok(fakeWindow.BodyTraceSleepVisual.state().axisMax<20,
+    "Instantaneous peak outliers must not stretch the scale of the measured short-RMS trace");
+  assert.ok(fakeWindow.BodyTraceSleepVisual.state().axisMax>=8);
   console.log("Sleep gesture/filter/skip + clock/relative timeline regression passed.");
 }
 

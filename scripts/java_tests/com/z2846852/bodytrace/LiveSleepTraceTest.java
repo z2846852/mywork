@@ -19,11 +19,17 @@ public final class LiveSleepTraceTest {
   check(SleepArchiveRevision.matches(old,"11:100","22:200","33:300","0:0",.6,false),"no-gap history remains synced");
   JSONObject gapMeta=new JSONObject().put("ended_ms",5_000_000L).put("recording_breaks_v1",new JSONArray()
     .put(new JSONObject().put("offset_ms",60_000).put("gap_ms",1_200_000).put("resume_ms",4_000_000L).put("source","pcm_heartbeat").put("private_debug","discard"))
-    .put(new JSONObject().put("offset_ms",120_000).put("gap_ms",30_000)).put(new JSONObject().put("gap_ms",99)));
+    .put(new JSONObject().put("offset_ms",120_000).put("gap_ms",30_000))
+    .put(new JSONObject().put("offset_ms",180_000).put("gap_ms",0).put("clock_changed",true).put("resume_ms",5_001_000L)
+      .put("previous_end",new JSONObject().put("private_debug","discard")))
+    .put(new JSONObject().put("gap_ms",99)).put(new JSONObject().put("offset_ms",200_000).put("gap_ms",-1)));
   JSONObject snapshot=new JSONObject().put("duration_ms",240_000);
   SleepArchiveRevision.attachTimeline(snapshot,gapMeta);
   JSONArray breaks=snapshot.getJSONArray("recording_breaks_v1");
-  check(breaks.length()==2&&breaks.getJSONObject(0).getLong("gap_ms")==1_200_000&&breaks.getJSONObject(1).getLong("offset_ms")==120_000,"all genuine media/wall gaps preserved");
+  check(breaks.length()==3&&breaks.getJSONObject(0).getLong("gap_ms")==1_200_000&&breaks.getJSONObject(1).getLong("offset_ms")==120_000,"all genuine media/wall gaps preserved, malformed rows omitted");
+  check(breaks.getJSONObject(2).getBoolean("clock_changed")&&breaks.getJSONObject(2).getLong("gap_ms")==0
+    &&breaks.getJSONObject(2).getLong("resume_ms")==5_001_000L&&!breaks.getJSONObject(2).has("previous_end"),
+    "uncertain wall clock remains explicit, no private diagnostics exported");
   check(!breaks.getJSONObject(0).has("private_debug")&&snapshot.getLong("duration_ms")==240_000&&snapshot.getLong("ended_ms")==5_000_000,"timing metadata only; audio duration untouched");
   JSONObject noGap=new JSONObject();SleepArchiveRevision.attachTimeline(noGap,new JSONObject());
   check(!noGap.has("recording_breaks_v1"),"never synthesize missing history");
@@ -44,6 +50,11 @@ public final class LiveSleepTraceTest {
   check(partial.getJSONArray(LiveSleepTrace.LOUDNESS_LIMIT).getDouble(0)==-47.2,"Actual threshold follows the aligned archive");
   JSONObject wrong=new JSONObject().put("id","other-night");
   check(!LiveSleepTrace.applyTo(wrong,a)&&!wrong.has("levels_dbfs"),"Never attach another night's cache");
+  JSONObject truncated=new JSONObject(a.toString()).put("ai_speech_scores",new JSONArray().put(.1));
+  JSONObject untouched=new JSONObject().put("id","night-test").put("analysis_source","prior-analysis");
+  String prior=untouched.toString();
+  check(!LiveSleepTrace.applyTo(untouched,truncated)&&prior.equals(untouched.toString()),
+    "misaligned columns rejected atomically before overwriting any source data");
   t.score(2,.0,.0,false);t.score(1,.1,.2,false);
   JSONObject b=t.snapshot(true);
   check(b.getBoolean("complete")&&b.getBoolean("finalized"),"clean complete trace usable");

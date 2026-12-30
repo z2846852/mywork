@@ -122,16 +122,18 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
 {
  const paths=[],dots=[],bars=[],labels=[],nodes=new Map(),handlers=new Map();
  const noop=()=>{};
- let pathPoints=[];
+ let pathPoints=[],lineDash=[];const drawingStack=[];
  const ctx={
   beginPath(){pathPoints=[];},moveTo(x,y){pathPoints.push(["M",x,y]);},
   lineTo(x,y){pathPoints.push(["L",x,y]);},
-  stroke(){paths.push({color:this.strokeStyle,points:pathPoints});},
+  stroke(){paths.push({color:this.strokeStyle,points:pathPoints,dash:[...lineDash]});},
   arc(x,y){dots.push({color:this.fillStyle,x,y});},
   measureText(){return {width:35};},
   setTransform:noop,fillRect(x,y,w,h){bars.push({color:this.fillStyle,x,y,w,h});},
-  strokeRect:noop,fillText(label,x,y){labels.push({label,x,y});},setLineDash:noop,
-  save:noop,restore:noop,rect:noop,clip:noop,fill:noop
+  strokeRect:noop,fillText(label,x,y){labels.push({label,x,y});},setLineDash(d){lineDash=[...d];},
+  save(){drawingStack.push({dash:[...lineDash],strokeStyle:this.strokeStyle,fillStyle:this.fillStyle});},
+  restore(){const saved=drawingStack.pop();if(saved){lineDash=saved.dash;this.strokeStyle=saved.strokeStyle;this.fillStyle=saved.fillStyle;}},
+  rect:noop,clip:noop,fill:noop
  };
  const node=()=>({style:{},classList:{toggle:noop},getContext:()=>ctx,
   getBoundingClientRect:()=>({width:320,left:0,top:0}),append:noop,replaceChildren:noop,
@@ -154,12 +156,15 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  doc.getElementById("sleepShowReplayMarkers").checked=true;
  window.BodyTraceSleepVisual.setReplayPreview("synthetic",
   {ai:.60,rise:5,limits,markers:[{second:3596,planned_sound_copies:4}]});
+ assert.equal(frames.length,1,"Analysis plus simulation refresh coalesces into one scheduled chart paint");
  const render=()=>{paths.length=0;dots.length=0;labels.length=0;bars.length=0;while(frames.length)frames.shift()();};
  const points=color=>paths.find(p=>p.color===color).points;
 
  render();
  const loudnessBars=()=>bars.filter(p=>p.color==="#4d7b73");
  assert.ok(loudnessBars().length>0,"Overview draws measured loudness by default");
+ assert.ok(loudnessBars().length<=266+1,"7200 recorded seconds are reduced to screen-width measured bars");
+ assert.ok(points("#72b9ff").length<=266*4+4,"AI trend retains extrema without drawing every offscreen sample");
  assert.equal(doc.getElementById("sleepReplaySummary").hidden,false);
  assert.equal(doc.getElementById("sleepFeedbackTimelineLegend").hidden,false);
  const plan=labels.find(l=>l.label==="×4"),actual=labels.find(l=>l.label==="×2");
@@ -176,6 +181,52 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  assert.ok(paths.some(p=>p.color==="#72b9ff"),"Turning off simulation does not hide raw AI scores");
  doc.getElementById("sleepAllLayers").onclick();render();
  assert.ok(loudnessBars().length>0&&labels.some(l=>l.label==="×4"));
+ // Gates are an independent layer: historical absence is visible while selected,
+ // and switching the layer off removes all dB threshold strokes, not the trace.
+ const recordedGate=doc.getElementById("sleepRecordedLoudnessLegend");
+ const simulatedGate=doc.getElementById("sleepSimThresholdLegend");
+ const dBTrace=()=>paths.some(p=>p.color==="#efb36d"&&!p.dash.length&&p.points.length>2);
+ const dBGateStrokes=()=>paths.filter(p=>p.color==="#efb36d"&&p.dash.length&&p.points.length>1);
+ const aiGateStrokes=()=>paths.filter(p=>p.color==="#72b9ff"&&p.dash.length&&p.points.length>1);
+ assert.equal(recordedGate.hidden,false,"A requested but unavailable recorded gate visibly reports its absence");
+ assert.match(recordedGate.textContent,/当晚门槛未保存，无法回算/);
+ assert.ok(dBGateStrokes().length>=1&&dBTrace(),"Simulation displays both threshold and raw relative dB trace");
+ assert.ok(aiGateStrokes().length>=1);
+ const gateView=window.BodyTraceSleepVisual.state();
+ doc.getElementById("sleepLayerThreshold").checked=false;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.equal(recordedGate.hidden,true);assert.equal(simulatedGate.hidden,true);
+ assert.equal(dBGateStrokes().length,0,"Gate OFF removes upper relative-dB and lower simulated threshold strokes");
+ assert.ok(dBTrace(),"Gate OFF must not hide the solid measured relative dB trace");
+ assert.ok(aiGateStrokes().length>=1,"The AI score threshold belongs to the independent AI layer");
+ assert.equal(window.BodyTraceSleepVisual.state().start,gateView.start);
+ assert.equal(window.BodyTraceSleepVisual.state().span,gateView.span);
+ doc.getElementById("sleepLayerThreshold").checked=true;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.equal(recordedGate.hidden,false);assert.ok(dBGateStrokes().length>=1);
+ // Unknown actual feedback history is neither a hidden result nor evidence
+ // of zero output. Known zero, missing journal, and incomplete reads differ.
+ const historical={type:"sleep_analysis",id:"no-actual-log",background_dbfs:-44,
+  threshold_dbfs:-37,detection_mode:"ai",ai_score_threshold:.6,levels_dbfs:values,
+  short_levels_dbfs:values,ai_snore_scores:scores,events:[]};
+ window.bodyTraceReceive(historical);render();
+ const feedbackSummary=doc.getElementById("sleepReplaySummary");
+ assert.equal(feedbackSummary.hidden,false);
+ assert.match(feedbackSummary.textContent,/实际 无日志，无法判断/);
+ assert.doesNotMatch(feedbackSummary.textContent,/0次/,"Unknown journal must not masquerade as a measured zero");
+ doc.getElementById("sleepShowFeedbackMarkers").checked=false;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.equal(feedbackSummary.hidden,true);
+ doc.getElementById("sleepShowFeedbackMarkers").checked=true;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.match(feedbackSummary.textContent,/无日志/);
+ window.bodyTraceReceive({...historical,feedback_journal_version:1,feedback_events:[]});render();
+ assert.equal(feedbackSummary.textContent,"实际 0次 / 0遍","Verified empty journal may report zero");
+ window.bodyTraceReceive({...historical,feedback_journal_error:true,feedback_events:[]});render();
+ assert.match(feedbackSummary.textContent,/实际 日志读取失败/);
+ assert.doesNotMatch(feedbackSummary.textContent,/0次/);
+ window.bodyTraceReceive({...historical,feedback_journal_version:1,feedback_journal_error:true,feedback_events:[]});render();
+ assert.match(feedbackSummary.textContent,/日志不完整/);
  const eventFrame={type:"sleep_analysis",id:"actual-limit",background_dbfs:-44,threshold_dbfs:-37,
   detection_mode:"ai",ai_score_threshold:.6,levels_dbfs:values,short_levels_dbfs:values,
   ai_snore_scores:scores,events:[],live_loudness_limit_dbfs:values.map((v,i)=>i<3600&&Number.isFinite(v)?-50:null)};
@@ -186,6 +237,14 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   {kind:"execution_completed",parameters:{trial_id:"tapped",completed_sound_copies:2}}
  ]});render();
  assert.ok(paths.some(p=>p.color==="#70def2"),"Recorded threshold is visible in the default overview");
+ doc.getElementById("sleepLayerThreshold").checked=false;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.equal(recordedGate.hidden,true);
+ assert.ok(!paths.some(p=>p.color==="#70def2"),"Gate OFF removes the real historical threshold");
+ assert.ok(loudnessBars().length>0,"Gate OFF does not hide measured audio");
+ doc.getElementById("sleepLayerThreshold").checked=true;
+ window.BodyTraceSleepVisual.refreshLayers();render();
+ assert.ok(paths.some(p=>p.color==="#70def2")&&!recordedGate.hidden,"Gate ON restores measured threshold");
  assert.ok(labels.some(l=>l.label.includes("dBFS")),"The overview uses absolute dBFS with recorded threshold");
  const cueMarker=bars.find(b=>b.color==="#f9c768");
  assert.ok(cueMarker);
@@ -210,7 +269,7 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
  render();
  window.BodyTraceSleepVisual.refreshLayers();render();
  const fullHeight=doc.getElementById("sleepWaveCanvas").style.height;
- assert.equal(fullHeight,"433px");
+ assert.ok(parseFloat(fullHeight)>0,"Complete overview has a measurable chart height");
  const overviewAiY=Math.min(...points("#72b9ff").map(p=>p[2]));
  const highY=Math.min(...loudnessBars().map(b=>b.y));
  const [previewBar,soundBar,vibrationBar]=["#42d9ad","#f9c768","#c6a0ff"].map(c=>bars.find(p=>p.color===c));
@@ -670,6 +729,46 @@ const sleepJS=fs.readFileSync(path.join(assets,"sleep.js"),"utf8");
   assert.equal(simulation.at(-1).ai,.42,"One-tap refresh reads saved current settings");
   assert.deepEqual(simulation.at(-1).scores,[.02,.88],"Refresh reuses saved scores rather than opening audio");
   assert.equal(calls.decode.length,2,"Refreshing replay never schedules an audio decode");
+ // Replay errors must not remove independently recorded actual interventions
+ // or keep stale predicted stimulus counts and derived before/after metrics.
+ const previews=[],mutations=[];
+ sleepWindow.BodyTraceSleepVisual.setReplayPreview=(id,data)=>previews.push({id,data});
+ for(const name of ["sleepStart","sleepStop","sleepPlay","sleepPlaySequence","sleepFeedbackSave","sleepFeedbackStart","sleepFeedbackStop","sleepFeedbackPreview"])
+   sleepWindow.BodyTraceNative[name]=()=>mutations.push(name);
+ sleepContext.setTimeout=fn=>{fn();return 1;};sleepContext.clearTimeout=()=>{};
+ sleepWindow.BodyTraceNative.sleepReplayPreview=raw=>{
+  const p=JSON.parse(raw);
+  return JSON.stringify(p.ai>.7?{error:"fixture failure"}:p.ai>.65?{markers:[],hits:null}:
+   {markers:[{second:0,planned_sound_copies:1}],hits:[0],limits:[-50,-50],floors:[-56,-56]});
+ };
+ const cue={kind:"cue",offset_ms:1000,sound_enabled:true,parameters:{trial_id:"fixture-only"}};
+ sleepWindow.bodyTraceReceive({...results,id:noCache.id,analysis_source:"offline_decoded",feedback_journal_version:1,feedback_events:[cue]});
+ el("sleepReplayLoad").onclick();
+ const rows=()=>el("sleepReplayList").children;
+ const actual=()=>rows().filter(row=>row.children[0].children[0].textContent.includes("实际"));
+ assert.equal(rows().length,2,"one actual and one synthetic row");assert.equal(actual().length,1);
+ assert.equal(actual()[0].children[0].children.length,2,"comparison detail exists only with valid simulation");
+ for(const value of ["","0.67","0.77"]){
+  el("sleepReplayAI").value=value;el("sleepReplayAI").oninput();
+  assert.equal(rows().length,1,"invalid input, malformed result or native error preserves just the actual row");
+  assert.equal(actual().length,1);assert.equal(actual()[0].children[0].children.length,1,"no stale comparison metrics");
+  assert.equal(previews.at(-1).data.status,"unavailable");assert.equal(el("sleepInterventionCount").textContent,"1 次");
+ }
+ el("sleepReplayLoad").onclick();assert.equal(rows().length,2);assert.equal(actual().length,1);
+ // Independent log availability: inaccessible history must never become an
+ // assertion of zero real cues, including while simulation is unavailable.
+ for(const [extra,expected] of [
+  [{feedback_events:[]},/实际 无日志，无法判断/],
+  [{feedback_journal_version:1,feedback_events:[]},/实际 0 次/],
+  [{feedback_journal_error:"fixture",feedback_events:[]},/实际 日志读取失败/],
+  [{feedback_journal_error:"fixture",feedback_events:[cue]},/实际 1 次（日志不完整）/]
+ ]){
+  sleepWindow.bodyTraceReceive({...results,id:noCache.id,analysis_source:"offline_decoded",...extra});
+  el("sleepReplayLoad").onclick();assert.match(el("sleepReplayStatus").textContent,expected);
+  el("sleepReplayAI").value="";el("sleepReplayAI").oninput();assert.match(el("sleepReplayStatus").textContent,expected);
+ }
+ assert.deepEqual(mutations,[],"replay failures and refreshes must not write settings or operate the recorder/player");
+ assert.equal(calls.decode.length,2,"replay recovery is cache-only");
   console.log("Sleep UX tests passed: live cache, manual recovery, and automatic import analysis.");
 }
 

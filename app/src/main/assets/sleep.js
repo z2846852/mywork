@@ -767,10 +767,61 @@
    ["window","count","ai","rise","repeat"].forEach((k,i)=>{if(Number.isFinite(saved[k]))$(replayIds[i]).value=String(saved[k]);});
   }catch(_){}
  }
+ // Real cues are independent of the simulator. Filter only to known media offsets
+ // for this chronological comparison list; the recorded intervention list
+ // retains entries even when an old log lacks a usable offset.
+ function replayActualRows(){
+  return (Array.isArray(analysis?.feedback_events)?analysis.feedback_events:[])
+   .filter(e=>e?.kind==="cue"&&(e.sound_enabled!==false||e.vibration!==false)&&Number.isFinite(e.offset_ms)&&e.offset_ms>=0)
+   .map(e=>({second:e.offset_ms/1000,actual:true,event:e}));
+ }
+ // A missing/corrupt journal is not a measured zero even when the simulator is ready.
+ function replayActualSummary(actual){
+  if(analysis?.feedback_journal_error)return actual.length?"实际 "+actual.length+" 次（日志不完整）":"实际 日志读取失败";
+  if(!analysis?.feedback_journal_version&&!actual.length)return "实际 无日志，无法判断";
+  return "实际 "+actual.length+" 次";
+ }
+ function renderReplayRows(actual,simulation=null,p=null){
+  const list=$("sleepReplayList");list.replaceChildren();
+  const items=[...actual,...(simulation?.markers||[]).map(e=>({...e,actual:false}))].sort((x,y)=>x.second-y.second);
+  for(const m of items.slice(0,replayLimit)){
+   const row=document.createElement("div");row.className="sleep-recorded-feedback-row";
+   const label=document.createElement("strong");
+   const kind=m.actual?"实际 "+(m.event.sound_enabled===false?"纯振动":"×"+(window.BodyTraceSleepVisual?.cueSoundCopies?.(m.event)??"?")):
+    "模拟 ×"+(m.planned_sound_copies??"?");
+   label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+kind;
+   label.style.color=m.actual?"#9380ce":"#329875";
+   const controls=document.createElement("div");controls.className="actions";
+   for(const name of ["定位","回听"]){
+    const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;
+    btn.disabled=name==="回听"&&(recording||cleanupRunning||current()?.audio_pruned===true);
+    btn.onclick=()=>{
+     if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);
+     if(name==="回听"&&!recording){
+      window.BodyTraceSleepVisual?.prepareExternalPlayback?.();
+      const from=Math.max(0,Math.floor(m.second)-10);
+      bridge()?.sleepPlay?.(analysis.id,from,Math.min(30,analysis.levels_dbfs.length-from));
+     }
+    };controls.append(btn);
+   }
+   const info=document.createElement("div");info.append(label);
+   if(m.actual&&!analysis.live&&simulation&&p){
+    const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;
+    const before=simulation.hits.filter(t=>t>=m.second-p.window&&t<m.second).length,
+     after=simulation.hits.filter(t=>t>=end&&t<end+p.window).length;
+    detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);
+   }
+   row.append(info,controls);list.append(row);
+  }
+  if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplayRows(actual,simulation,p);};list.append(btn);}
+ }
  function setReplayIssue(message){
   const summary=$("sleepReplayStatus");
-  summary.hidden=false;summary.textContent="模拟："+message;
-  $("sleepReplayList").replaceChildren();
+  const actual=replayActualRows();
+  summary.hidden=false;summary.textContent=replayActualSummary(actual)+" · 模拟："+message;
+  // Invalidate the old simulation only. Do not erase real cues or keep
+  // stale simulated before/after metrics after editing, waiting or error.
+  renderReplayRows(actual);
   window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{status:"unavailable",message});
  }
  let pendingReplay=null,liveReplaySeq=0,lastReplayKey="",lastReplayAt=0,liveReplayIssue="";
@@ -823,20 +874,9 @@
     if(result.error||!Array.isArray(result.markers)||!Array.isArray(result.hits))throw Error("模拟结果不完整");replayResult={...result,key,source:analysis.ai_snore_scores};replayLimit=60;
    }catch(e){setReplayIssue("重算失败，请重试");return;}
   }
-  const actual=(analysis.feedback_events||[]).filter(e=>e.kind==="cue").map(e=>({second:Number(e.offset_ms)/1000,actual:true,event:e})).filter(e=>Number.isFinite(e.second));
-  const simulated=replayResult.markers.map(e=>({...e,actual:false}));
-  $("sleepReplayStatus").textContent="实际 "+actual.length+" 次 · 模拟 "+simulated.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次"+(analysis.live?" · 模拟截至 "+duration(replayResult.through):"");
-  const list=$("sleepReplayList");list.replaceChildren();
-  const items=[...actual,...simulated].sort((x,y)=>x.second-y.second);
-  for(const m of items.slice(0,replayLimit)){
-   const row=document.createElement("div");row.className="sleep-recorded-feedback-row";
-   const label=document.createElement("strong");label.textContent=(window.BodyTraceSleepVisual?.formatTime?.(m.second,analysis.id)||duration(m.second))+" · "+(m.actual?"实际 "+(m.event.sound_enabled===false?"纯振动":"×"+(window.BodyTraceSleepVisual?.cueSoundCopies?.(m.event)??"?")):"模拟 ×"+(m.planned_sound_copies??"?"));
-   label.style.color=m.actual?"#9380ce":"#329875";
-   const controls=document.createElement("div");controls.className="actions";
-   for(const name of ["定位","回听"]){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent=name;btn.disabled=name==="回听"&&(recording||cleanupRunning||current()?.audio_pruned===true);btn.onclick=()=>{if(m.actual)window.BodyTraceSleepVisual?.focusActualCue?.(m.event);else window.BodyTraceSleepVisual?.focusFeedback?.(m.second);if(name==="回听"&&!recording){window.BodyTraceSleepVisual?.prepareExternalPlayback?.();bridge()?.sleepPlay?.(analysis.id,Math.max(0,Math.floor(m.second)-10),Math.min(30,analysis.levels_dbfs.length-Math.max(0,Math.floor(m.second)-10)));}};controls.append(btn);}
-   const info=document.createElement("div");info.append(label);if(m.actual&&!analysis.live){const detail=document.createElement("small"),end=m.second+Math.max(0,Number(m.event.planned_duration_ms)||0)/1000+1.5;const hits=replayResult.hits;const before=hits.filter(t=>t>=m.second-p.window&&t<m.second).length,after=hits.filter(t=>t>=end&&t<end+p.window).length;detail.textContent=" · 当前参数：前"+p.window+"秒 "+before+"次 / 后"+p.window+"秒 "+after+"次";info.append(detail);}row.append(info,controls);list.append(row);
-  }
-  if(items.length>replayLimit){const btn=document.createElement("button");btn.type="button";btn.className="secondary mini";btn.textContent="更多 "+replayLimit+"/"+items.length;btn.onclick=()=>{replayLimit+=60;renderReplay();};list.append(btn);}
+  const actual=replayActualRows();
+  $("sleepReplayStatus").textContent=replayActualSummary(actual)+" · 模拟 "+replayResult.markers.length+" 次 · 有效鼾声 "+replayResult.hits.length+" 次"+(analysis.live?" · 模拟截至 "+duration(replayResult.through):"");
+  renderReplayRows(actual,replayResult,p);
   window.BodyTraceSleepVisual?.setReplayPreview?.(selectedId,{through:replayResult.through,markers:replayResult.markers,limits:replayResult.limits,floors:replayResult.floors,ai:p.ai,rise:p.rise});
  }
  for(const id of replayIds)$(id).oninput=()=>{clearTimeout(replayTimer);replayTimer=setTimeout(renderReplay,120);};

@@ -6,8 +6,10 @@ public final class AiSnoreCounterTest {
     static void quiet(AiSnoreCounter c,int from,int to,int decay){for(int i=from;i<=to;i++)c.update(i,true,.01,.5,decay);}
     public static void main(String[] args){
         AiSnoreCounter c=new AiSnoreCounter();
-        feed(c,0,0,0,0,0,0,0,0,.59,.08,.015,0,.74,.34,.055,.10,.58,.918);
-        check(c.count()==3&&!c.ready(4),"screenshot replay = 3");
+        // Independent synthetic peaks/valleys. Consecutive positive frames
+        // are one event; three events must not satisfy the four-event gate.
+        feed(c,0,.1,.2,.01,.05,0,.01,.08,.65,.13,.01,.02,.72,.29,.04,.06,.58,.87);
+        check(c.count()==3&&!c.ready(4),"three synthetic events do not trigger a four-event gate");
         c.update(18,true,.03,.5);c.update(19,true,.7,.5);
         check(c.count()==4&&c.peaksReady(4)&&c.ready(4),"fourth triggers");c.consume();
         c.update(20,true,.95,.5);check(c.count()==0&&c.secondsToDecay()==0,"consume preserves latch");

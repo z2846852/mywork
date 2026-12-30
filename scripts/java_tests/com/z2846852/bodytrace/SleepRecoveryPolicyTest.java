@@ -12,6 +12,8 @@ public final class SleepRecoveryPolicyTest {
         must(!SleepRecoveryPolicy.mayRestart(true,4,4,200,200,0),"expired");
         must(SleepRecoveryPolicy.mayRestart(true,4,4,100,200,1),"second allowed");
         must(!SleepRecoveryPolicy.mayRestart(true,4,4,100,200,2),"bounded attempts");
+        must(!SleepRecoveryPolicy.mayRestart(true,4,4,-1,200,0),"invalid clock evidence");
+        must(!SleepRecoveryPolicy.mayRestart(true,4,4,100,200,-1),"invalid recovery count");
         must(!SleepRecoveryPolicy.missed(true,false,1000,999999),"live service irrespective of audio");
         must(!SleepRecoveryPolicy.missed(false,false,1000,330999),"partial gap");
         must(SleepRecoveryPolicy.missed(false,false,1000,331000),"missed heartbeat");
@@ -21,8 +23,9 @@ public final class SleepRecoveryPolicyTest {
             must(SleepRecoveryPolicy.automaticExitAllowed(code),"recoverable "+code);
         for(int code:new int[]{1,4,5,6,7,8,10,11,12,15,16})
             must(!SleepRecoveryPolicy.automaticExitAllowed(code),"unsafe exit "+code);
-        // Replay the app-switch sequence through the decision used by every
-        // production read. The writer and mic identities stay unchanged on WAIT.
+        // Exercise 36,002 decision calls, not an Android recorder or a timed
+        // soak. The simulated adapter must not choose consume/replace/fail
+        // while the OS returns either silenced samples or no usable frames.
         int consumed=0,released=0,failed=0,skipped=0;
         for(int tick=0;tick<36_002;tick++){
             boolean available=tick==0||tick==36_001;
@@ -37,7 +40,7 @@ public final class SleepRecoveryPolicyTest {
             }
         }
         must(consumed==3200&&released==0&&failed==0&&skipped==36_000,
-            "record -> one hour of intermittent silence/no frames -> same live recorder writes again");
+            "36,000 unavailable read decisions do not request replacement or failure; actual samples consume before and after");
         for(int soft:new int[]{0,-1,-3}){
             must(SleepRecoveryPolicy.readAction(true,soft,false)==SleepRecoveryPolicy.ReadAction.WAIT,
                 "OS suppression does not kill capture: "+soft);
@@ -50,6 +53,8 @@ public final class SleepRecoveryPolicyTest {
             must(SleepRecoveryPolicy.readAction(muted,-2,true)==SleepRecoveryPolicy.ReadAction.FAIL,
                 "invalid buffer arguments are not a soft mute");
         }
+        must(SleepRecoveryPolicy.readAction(false,-7,true)==SleepRecoveryPolicy.ReadAction.FAIL,
+            "unknown error is not silently classified as suppression");
         must(SleepRecoveryPolicy.readAction(false,-3,false)==SleepRecoveryPolicy.ReadAction.FAIL,
             "broken uninitialized/stopped recorder is not live");
         must(SleepRecoveryPolicy.captureState(false,false,false,false,false,1000,1000).equals("starting"),"no phantom samples");

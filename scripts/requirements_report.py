@@ -25,6 +25,31 @@ SUITES = {
     "test_ui.js": "scripts/test_ui.js",
     "test_browser_smoke.cjs": "scripts/test_browser_smoke.cjs",
     "test_android_startup_contract.py": "scripts/test_android_startup_contract.py",
+    # Additional independently executed host suites; not all have an AR mapping.
+    "SleepRecoveryPolicyTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepRecoveryPolicyTest.java",
+    "test_sleep_device_verdict.py": "scripts/test_sleep_device_verdict.py",
+    "SleepRecordingDfxTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepRecordingDfxTest.java",
+    "SleepCleanupJournalTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepCleanupJournalTest.java",
+    "ApkDeltaPatchTest.java": "scripts/java_tests/com/z2846852/bodytrace/ApkDeltaPatchTest.java",
+    "test_pronunciation_lexicon.py": "scripts/test_pronunciation_lexicon.py",
+    "PhoneticLexiconTest.java": "scripts/java_tests/com/z2846852/bodytrace/PhoneticLexiconTest.java",
+    "test_ui_bundle.py": "scripts/test_ui_bundle.py",
+    "test_makehuman_assets.js": "scripts/test_makehuman_assets.js",
+    "FeedbackPolicyTest.java": "scripts/FeedbackPolicyTest.java",
+    "AiSnoreCounterTest.java": "scripts/AiSnoreCounterTest.java",
+    "test_snore_replay_gate.py": "scripts/test_snore_replay_gate.py",
+    "CuePcmTest.java": "scripts/CuePcmTest.java",
+    "SnoreMetricsTest.java": "scripts/SnoreMetricsTest.java",
+    "SnoreV5StateTest.java": "scripts/SnoreV5StateTest.java",
+    "replay_snore_v5.py": "scripts/replay_snore_v5.py",
+    "SleepRecordingTimeTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepRecordingTimeTest.java",
+    "inspect_yamnet.py": "scripts/inspect_yamnet.py",
+    "YamnetScoresTest.java": "scripts/java_tests/com/z2846852/bodytrace/YamnetScoresTest.java",
+    "ExerciseCatalogTest.java": "scripts/java_tests/com/z2846852/bodytrace/ExerciseCatalogTest.java",
+    "DurableJsonFilesTest.java": "scripts/java_tests/com/z2846852/bodytrace/DurableJsonFilesTest.java",
+    "test_requirements_report.py": "scripts/test_requirements_report.py",
+    "SleepRecoveryTest.java": "scripts/java_tests/com/z2846852/bodytrace/SleepRecoveryTest.java",
+    "replay_snore_pcm_v5.py": "scripts/replay_snore_pcm_v5.py",
 }
 LABELS = {"success": "通过", "failure": "失败", "skipped": "跳过",
           "cancelled": "取消", "missing": "未执行", "pending": "待自动化",
@@ -103,10 +128,11 @@ def requirement_result(entry, values):
     if not entry[5]:
         return {"真机":"manual", "待自动化":"pending", "已搁置":"pending"}[entry[4]]
     statuses = [outcome(values, s) for s in entry[5] if s != "真机"]
-    if "failure" in statuses:
-        return "failure"
-    if not all(s == "success" for s in statuses):
-        return "missing"
+    # Distinguish a failing run from missing/aborted evidence; none is success.
+    # When a requirement has several suites, preserve the most serious result.
+    for incomplete in ("failure", "cancelled", "missing", "skipped"):
+        if incomplete in statuses:
+            return incomplete
     return "manual" if "真机" in entry[5] else "success"
 
 def render(sha, values, output, root=ROOT, summary=None):

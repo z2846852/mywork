@@ -146,7 +146,9 @@ public final class FeedbackPolicyTest {
         check(!FeedbackPolicy.confirmSnore(.22,.8,.01,.15),"breathing-dominant ambiguous pulse rejected");
         check(!FeedbackPolicy.confirmSnore(.2,.1,.7,.15),"snort or speech dominant rejected");
         check(FeedbackPolicy.confirmSnore(.65,.7,.1,.15),"overlapping parent breathing label allowed");
-        check(FeedbackPolicy.confirmSnore(.586,.668,.332,.15),"user screenshot isolated score accepted");
+        check(FeedbackPolicy.confirmSnore(.61,.67,.33,.15),"synthetic isolated snore above threshold with overlapping breathing label");
+        check(!FeedbackPolicy.confirmSnore(Double.NaN,.67,.33,.15),"missing snore score must not trigger");
+        check(!FeedbackPolicy.confirmSnore(.61,Double.NaN,.33,.15),"missing competing evidence must not trigger");
         check(!FeedbackPolicy.confirmSnore(.30,.65,.1,.15),"breathing-dominant low snore rejected");
         check(!FeedbackPolicy.confirmSnore(.58,.65,.7,.15),"competing non-snore dominates");
         check(FeedbackPolicy.contextSnore(.85,.92,.2,.15),"strong contextual snore despite parent label");
