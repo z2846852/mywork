@@ -819,8 +819,11 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
    }
   });
   async function expectVisibleText(selector,pattern){
-   await page.locator(selector).waitFor({state:"visible"});
-   assert.match(await page.locator(selector).innerText(),pattern);
+   const target=page.locator(selector);
+   // A visible chart caption can still show the preceding frame. Wait for
+   // the expected rendered text, not merely for the element to exist.
+   await target.filter({hasText:pattern}).waitFor({state:"visible"});
+   assert.match(await target.innerText(),pattern);
   }
   await run("sleep-recording-summary-and-test-shortcut",async()=>{
    await page.locator('.tabs button[data-page="sleep"]').click();
@@ -1192,8 +1195,11 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.doesNotMatch(await summary.innerText(),/实际/,"Opting out of actual-feedback layer hides the missing-history caption");
     await page.locator("#sleepShowFeedbackMarkers").check();await nextPaint();
     await expectVisibleText("#sleepReplaySummary",/无日志/);
+    // An explicitly saved empty journal is measured zero, unlike the
+    // absent journal above. The caption must change after the next paint.
     await page.evaluate(()=>window.bodyTraceReceive({...window.__historicalEvidenceFixture,feedback_journal_version:1,feedback_events:[]}));
-    await expectVisibleText("#sleepReplaySummary",new RegExp("实际 0次 / 0遍"));
+    await expectVisibleText("#sleepReplaySummary",/实际 0次 \/ 0遍/);
+    assert.doesNotMatch(await summary.innerText(),/无日志|日志读取失败/);
     await page.evaluate(()=>window.bodyTraceReceive({...window.__historicalEvidenceFixture,feedback_journal_error:true,
      feedback_events:[],feedback_journal_version:undefined}));
     await expectVisibleText("#sleepReplaySummary",/实际 日志读取失败/);
