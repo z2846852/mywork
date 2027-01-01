@@ -822,9 +822,11 @@ const musclePalette=vm.runInNewContext(features.slice(paletteStart,paletteEnd)+
 for(const [muscle,region] of [["胸大肌","胸"],["三角肌中束","肩"],
  ["背阔肌","背"],["髋内收肌群","腿"],["髋外展肌群","腿"],["股四头肌","腿"]]){
  assert.equal(musclePalette.muscleMacroRegion(muscle),region);
- assert.equal(musclePalette.muscleShade(muscle,1),colorTokens[region]);
+ assert.equal(musclePalette.muscleShade(muscle,1).toLowerCase(),colorTokens[region].toLowerCase());
+ assert.notEqual(musclePalette.muscleShade(muscle,1,8),musclePalette.muscleShade(muscle,0));
 }
-assert.equal(musclePalette.muscleShade("股四头肌",0),"#28413a");
+assert.equal(musclePalette.muscleShade("股四头肌",0),musclePalette.muscleShade("胸大肌",0));
+assert.notEqual(musclePalette.muscleShade("股四头肌",1,10),musclePalette.muscleShade("股四头肌",10,10));
 assert.ok(features.includes('const dashboardColors=regionThemeColors;'));
 assert.ok(features.includes('fill:failure?"#F07780":plotColor')&&features.includes('stroke:plotColor'));
 assert.ok(features.includes('fill.style.background=regionThemeColors[key]'));

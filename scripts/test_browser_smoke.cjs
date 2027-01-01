@@ -71,6 +71,54 @@ const html=read("index.html").replace("</head>","<style>"+read("features.css")+"
     assert.equal(await page.locator("#recordDateStatus").evaluate(n=>n.hidden),true);
    }
   });
+  await run("body-anatomy-map",async()=>{
+   await page.locator('.tabs button[data-page="body"]').click();
+   await page.evaluate(()=>{
+    const row=(id,day,reps)=>({exercise_id:id,session_date:day,exercise:id,reps});
+    state.rows=[
+     row("lateral_raise",today,12),row("lateral_raise",today,8),
+     row("chest_press",today,10),row("prone_leg_curl",today,8),
+     row("adductor",today,12),row("abductor",today,8),
+     row("chest_press",today,0),row("row",plus(today,-28),8),
+     row("unknown_custom",today,8)
+    ];window.BodyTraceRenderFeatures();
+   });
+   const panel=page.locator(".body-schematic-panel");
+   assert.equal(await panel.locator(".muscle-person svg").count(),2);
+   assert.match(await panel.locator("#muscleMapSummary").innerText(),/6 组有效训练 · 5 个主要肌群/);
+   assert.equal(await panel.locator('[data-muscle="三角肌中束"][data-active="true"]').count(),4);
+   assert.equal(await panel.locator('[data-muscle="上背肌群"][data-active="true"]').count(),0);
+   assert.equal(await panel.locator('[data-muscle="髋内收肌群"][data-active="true"]').count(),2);
+   assert.equal(await panel.locator('[data-muscle="髋外展肌群"][data-active="true"]').count(),4);
+   await panel.locator(".muscle-legend-btn").filter({hasText:"髋外展肌群"}).click();
+   assert.match(await page.locator("#muscleDetail").innerText(),/髋外展肌群 · 最近28天 1 组/);
+   assert.equal(await panel.locator('[data-muscle="髋外展肌群"][aria-pressed="true"]').count(),4);
+   await panel.locator('[data-muscle="胸大肌"]').first().press("Enter");
+   assert.match(await page.locator("#muscleDetail").innerText(),/胸大肌 · 最近28天 1 组/);
+   assert.equal(await panel.locator('[data-muscle="胸大肌"][aria-pressed="true"]').count(),2);
+   for(const width of [320,390]){
+    await page.setViewportSize({width,height:844});
+    const boxes=await panel.locator(".muscle-person svg").evaluateAll(nodes=>nodes.map(n=>{
+     const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width};
+    }));
+    assert.ok(boxes[0].right<boxes[1].left&&boxes[1].right<=width&&boxes.every(b=>b.width>95),
+      "Both figures must be legible and side-by-side on a narrow phone");
+    if(width===390)await panel.screenshot({path:path.join(out,"body-anatomy-map.png")});
+   }
+   // The exercise overlay uses the exact same underlying anatomy, not a
+   // different simplified silhouette or artificially active unrelated muscles.
+   await page.evaluate(()=>openOverviewIllustration("prone_leg_curl","示例动作"));
+   const overlay=page.locator("#overviewMuscleOverlay");
+   assert.ok(await overlay.isVisible());
+   assert.equal(await overlay.locator("svg").count(),2);
+   assert.equal(await overlay.locator('[data-active="true"]:not([data-muscle="腘绳肌群"])').count(),0);
+   assert.ok(await overlay.locator('[data-muscle="腘绳肌群"][data-active="true"]').count()>0);
+   await overlay.locator("#overviewMuscleClose").click();
+   assert.ok(await overlay.isHidden());
+   await page.evaluate(()=>{state.rows=[];window.BodyTraceRenderFeatures()});
+   assert.equal(await panel.locator('[data-active="true"]').count(),0);
+   assert.match(await panel.locator("#muscleMapSummary").innerText(),/0 组有效训练/);
+  });
   await run("record-history-apply",async()=>{
    await page.setViewportSize({width:320,height:680});
    try{

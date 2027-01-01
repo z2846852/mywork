@@ -1071,43 +1071,64 @@ function muscleCounts(){
  }
  return count;
 }
-// Simple positional schematic, not a photorealistic or diagnostic anatomy atlas.
-// Particularly, abduction is located at LATERAL HIP, not on outer mid-thigh.
-const musclePaths={
+// Original, offline vector artwork. The highlighted shapes retain the existing
+// primary-target taxonomy; finer anatomical contours are neutral decoration.
+const musclePaths=(()=>{
+ const pair=(label,d)=>[[label,d,""],[label,d,"translate(150 0) scale(-1 1)"]];
+ return {
  front:[
-  ["三角肌前束","M42 54 Q50 51 56 54 L54 69 L40 77 L35 68 Z"],
-  ["三角肌前束","M94 54 Q101 51 109 54 L115 68 L110 77 L96 69 Z"],
-  ["三角肌中束","M33 57 L42 54 L39 77 L28 72 L26 66 Z"],
-  ["三角肌中束","M108 54 L117 57 L124 66 L122 72 L111 77 Z"],
-  ["胸大肌","M55 70 L73 62 L74 95 L59 96 L43 82 Z"],
-  ["胸大肌","M77 62 L95 70 L107 82 L91 96 L76 95 Z"],
-  ["肱二头肌","M27 79 L37 79 L34 108 L24 121 L19 116 Z"],
-  ["肱二头肌","M113 79 L123 79 L131 116 L126 121 L116 108 Z"],
-  ["腹部肌群","M60 98 L75 100 L90 98 L90 141 L60 141 Z"],
-  ["股四头肌","M52 160 L67 155 L69 197 L62 207 L53 195 L50 177 Z"],
-  ["股四头肌","M83 155 L98 160 L100 177 L97 195 L88 207 L81 197 Z"],
-  ["髋外展肌群","M49 144 L61 145 L61 162 L50 171 L47 157 Z"],
-  ["髋外展肌群","M89 145 L101 144 L103 157 L100 171 L89 162 Z"],
-  ["髋内收肌群","M66 149 L74 153 L74 198 L68 190 L63 162 Z"],
-  ["髋内收肌群","M76 153 L84 149 L87 162 L82 190 L76 198 Z"]
+  ...pair("三角肌前束","M49 43 Q58 43 59 47 Q53 55 46 65 Q41 62 42 55 Q44 47 49 43Z"),
+  ...pair("三角肌中束","M45 44 Q36 47 31 58 Q31 65 36 71 L45 65 Q39 59 40 54 Q42 47 45 44Z"),
+  ...pair("胸大肌","M60 47 Q68 50 73.5 48 L73.5 72 Q64 76 53 73 L46 67 Q52 55 60 47Z"),
+  ...pair("肱二头肌","M35 72 Q42 67 44 71 Q43 81 38 91 Q32 98 28 95 Q27 87 30 80Z"),
+  ...pair("腹部肌群","M65 76 L73.5 75 L73.5 87 Q68 89 64 86Z"),
+  ...pair("腹部肌群","M64 90 Q69 92 73.5 90 L73.5 101 Q69 103 64 100Z"),
+  ...pair("腹部肌群","M64 104 Q69 106 73.5 104 L73.5 116 Q71 124 66 122 Q64 113 64 104Z"),
+  ...pair("腹部肌群","M51 80 Q58 82 61 90 L61 111 Q58 116 53 117 Q53 101 48 91Z"),
+  ...pair("髋外展肌群","M52 119 Q57 117 61 121 L60 135 Q55 145 49 148 Q46 136 52 119Z"),
+  ...pair("髋内收肌群","M63 132 Q68 136 73 139 L70 165 Q68 174 64 176 Q61 154 63 132Z"),
+  ...pair("股四头肌","M49 150 Q56 146 59 138 Q62 153 59 168 Q57 181 52 187 Q47 176 49 150Z"),
+  ...pair("股四头肌","M60 144 Q64 158 63 175 Q63 185 59 188 Q55 184 57 177 Q60 163 60 144Z"),
+  ...pair("股四头肌","M67 169 Q69 179 65 187 Q63 191 60 189 Q63 181 67 169Z")
  ],
  back:[
-  ["三角肌后束","M34 55 L56 52 L54 72 L37 78 L27 70 Z"],
-  ["三角肌后束","M94 52 L116 55 L123 70 L113 78 L96 72 Z"],
-  ["上背肌群","M60 56 L75 63 L90 56 L101 73 L91 91 L75 98 L59 91 L49 73 Z"],
-  ["背阔肌","M48 78 L61 97 L73 101 L72 129 L54 123 L42 93 Z"],
-  ["背阔肌","M102 78 L108 93 L96 123 L78 129 L77 101 L89 97 Z"],
-  ["肱三头肌","M26 79 L38 81 L34 110 L23 125 L17 118 Z"],
-  ["肱三头肌","M112 81 L124 79 L133 118 L127 125 L116 110 Z"],
-  ["腹部肌群","M60 130 L75 135 L90 130 L91 142 L59 142 Z"],
-  ["臀大肌","M54 149 L74 146 L74 167 L64 175 L52 167 Z"],
-  ["臀大肌","M76 146 L96 149 L98 167 L86 175 L76 167 Z"],
-  ["髋外展肌群","M49 143 L60 143 L60 159 L51 167 L46 157 Z"],
-  ["髋外展肌群","M90 143 L101 143 L104 157 L99 167 L90 159 Z"],
-  ["腘绳肌群","M53 171 L72 175 L70 207 L62 214 L53 203 Z"],
-  ["腘绳肌群","M78 175 L97 171 L97 203 L88 214 L80 207 Z"],
-  ["小腿后群","M54 208 L65 215 L66 230 L57 236 L51 223 Z"],
-  ["小腿后群","M85 215 L96 208 L99 223 L93 236 L84 230 Z"]
+  ...pair("三角肌后束","M48 43 Q38 44 33 54 Q30 63 35 70 Q42 69 48 62 Q56 52 58 48Z"),
+  ...pair("三角肌中束","M32 56 Q30 63 32 70 L38 73 L34 65Z"),
+  ...pair("上背肌群","M65 36 L73.5 43 L73.5 82 Q69 75 63 64 L54 49 Q60 46 65 36Z"),
+  ...pair("上背肌群","M58 58 Q63 64 67 73 L63 83 Q54 79 47 70 Q52 66 58 58Z"),
+  ...pair("背阔肌","M46 74 Q54 84 63 86 Q66 97 72 114 L63 109 Q54 103 52 93 Q48 82 46 74Z"),
+  ...pair("肱三头肌","M36 73 Q42 69 45 67 Q45 80 40 91 Q35 98 31 95 Q29 88 36 73Z"),
+  ...pair("肱三头肌","M29 77 Q26 86 24 94 L28 101 Q31 92 32 81Z"),
+  ...pair("髋外展肌群","M53 119 Q62 117 67 120 L61 130 Q55 135 49 137 Q48 129 53 119Z"),
+  ...pair("臀大肌","M50 139 Q62 136 69 125 L73.5 133 L73.5 146 Q66 157 56 150 Q50 148 50 139Z"),
+  ...pair("腘绳肌群","M51 151 Q56 153 59 155 Q61 168 57 183 Q54 189 52 181 Q49 166 51 151Z"),
+  ...pair("腘绳肌群","M61 157 Q65 157 70 151 L69 171 Q66 185 60 189 Q59 176 61 157Z"),
+  ...pair("小腿后群","M53 194 Q59 191 60 199 Q60 216 55 223 Q50 215 51 205Z"),
+  ...pair("小腿后群","M62 195 Q68 194 67 202 Q65 217 59 224 Q60 208 62 195Z")
+ ]};
+})();
+const muscleSilhouette="M64 35 Q57 41 48 42 Q35 43 30 57 Q27 68 24 78 L18 99 Q15 107 12 116 L9 124 Q5 133 7 138 Q9 140 13 133 L12 142 Q13 145 15 142 L19 134 L18 145 Q20 148 22 144 L25 133 Q28 137 30 134 L28 124 Q36 111 42 93 L47 78 Q53 91 53 105 L48 127 Q45 140 46 155 L48 180 L51 191 Q47 203 49 215 L53 231 L50 235 Q43 240 44 244 Q49 247 63 244 Q68 242 65 235 L66 221 Q70 209 71 193 L73 157 L75 147 L77 157 L79 193 Q80 209 84 221 L85 235 Q82 242 87 244 Q101 247 106 244 Q107 240 100 235 L97 231 L101 215 Q103 203 99 191 L102 180 L104 155 Q105 140 102 127 L97 105 Q97 91 103 78 L108 93 Q114 111 122 124 L120 134 Q122 137 125 133 L128 144 Q130 148 132 145 L131 134 L135 142 Q137 145 138 142 L137 133 Q141 140 143 138 Q145 133 141 124 L138 116 Q135 107 132 99 L126 78 Q123 68 120 57 Q115 43 102 42 Q93 41 86 35 L85 29 L65 29Z";
+const muscleHead="M61 14 Q61 5 70 3 Q84 1 89 11 L90 23 L87 33 L80 38 L70 38 L63 33 L60 23Z";
+const muscleNeutral={
+ front:[
+  "M61 12 Q62 5 70 4 Q80 2 88 8 L90 16 Q86 14 84 10 Q73 15 64 12 L61 20Z",
+  "M64 37 Q71 40 74 45 L65 47 L58 43Z",
+  "M86 37 Q79 40 76 45 L85 47 L92 43Z",
+  "M22 100 Q30 100 34 95 Q31 111 24 120 L18 117Z",
+  "M128 100 Q120 100 116 95 Q119 111 126 120 L132 117Z",
+  "M52 193 Q55 190 58 193 L59 206 Q58 221 55 229 L52 214Z",
+  "M98 193 Q95 190 92 193 L91 206 Q92 221 95 229 L98 214Z",
+  "M62 193 Q66 190 68 193 L66 214 L61 229 L60 209Z",
+  "M88 193 Q84 190 82 193 L84 214 L89 229 L90 209Z"
+ ],
+ back:[
+  "M61 17 Q59 7 66 4 Q76 0 85 5 Q90 9 89 19 L86 27 Q81 31 75 31 Q68 31 64 26Z",
+  "M69 84 L73.5 87 L73.5 119 Q69 117 65 112 Q66 96 69 84Z",
+  "M81 84 L76.5 87 L76.5 119 Q81 117 85 112 Q84 96 81 84Z",
+  "M22 101 Q26 98 32 99 Q31 110 25 119 L18 117Z",
+  "M128 101 Q124 98 118 99 Q119 110 125 119 L132 117Z",
+  "M57 224 L62 223 L61 235 L56 234Z",
+  "M93 224 L88 223 L89 235 L94 234Z"
  ]
 };
 function muscleMacroRegion(label){
@@ -1117,40 +1138,73 @@ function muscleMacroRegion(label){
  if(["髋外展肌群","髋内收肌群","臀大肌","股四头肌","腘绳肌群","小腿后群"].includes(label))return "腿";
  return "";
 }
-function muscleShade(label,n){
- return n?(regionThemeColors[muscleMacroRegion(label)]||"#718b99"):"#28413a";
+// Blend into a neutral slate base instead of dimming the entire shape.
+// Nonzero valid sets remain clearly visible even beside a much higher count.
+const muscleIdle="#48525e";
+function muscleShade(label,n,max=1){
+ if(!n)return muscleIdle;
+ const color=regionThemeColors[muscleMacroRegion(label)]||"#d8b78c";
+ const alpha=.55+.45*Math.sqrt(Math.min(1,n/max));
+ return "#"+[1,3,5].map(i=>Math.round(
+  parseInt(muscleIdle.slice(i,i+2),16)*(1-alpha)+parseInt(color.slice(i,i+2),16)*alpha
+ ).toString(16).padStart(2,"0")).join("");
+}
+function buildMuscleFigure(orientation,{labelFor,fillFor,isSelected,activeCount,onSelect}={}){
+ const el=(tag,attrs={})=>{
+  const node=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value));
+  return node;
+ };
+ const svg=el("svg",{viewBox:"0 0 150 250",role:onSelect?"group":"img",
+  "aria-label":(orientation==="front"?"正面":"背面")+"肌群示意",class:"anatomy-figure"});
+ svg.append(el("path",{d:muscleSilhouette,fill:"#242a33",stroke:"#69717d","stroke-width":"1.1","stroke-linejoin":"round","aria-hidden":"true"}));
+ svg.append(el("path",{d:muscleHead,fill:"#353d49",stroke:"#69717d","stroke-width":".8","aria-hidden":"true"}));
+ for(const d of muscleNeutral[orientation]){
+  svg.append(el("path",{d,fill:"#404956",stroke:"#262c34","stroke-width":".8","aria-hidden":"true"}));
+ }
+ for(const [label,d,transform] of musclePaths[orientation]){
+  const selected=isSelected?.(label);
+  const path=el("path",{d,transform,fill:fillFor?.(label)||muscleIdle,
+   class:"anatomy-muscle"+(onSelect?" muscle-path":"")+(selected?" selected":""),
+   "data-muscle":label,"data-active":String(!!activeCount?.(label))});
+  if(onSelect){
+   path.setAttribute("tabindex","0");
+   path.setAttribute("role","button");
+   path.setAttribute("aria-pressed",String(!!selected));
+   path.setAttribute("aria-label",labelFor(label));
+   const title=el("title");title.textContent=labelFor(label);path.append(title);
+   path.addEventListener("click",()=>onSelect(label));
+   path.addEventListener("keydown",e=>{
+    if(e.key==="Enter"||e.key===" "){e.preventDefault();onSelect(label,true)}
+   });
+  }else path.setAttribute("aria-hidden","true");
+  svg.append(path);
+ }
+ return svg;
 }
 function drawMuscleMap(){
  const root=$("bodyMuscleView"),legend=$("muscleLegend");
  root.replaceChildren();legend.replaceChildren();
  const counts=muscleCounts(),max=Math.max(1,...Object.values(counts));
+ const select=(label,keyboard=false)=>{
+  selectedRegion=label;drawMuscleMap();$("bodyMuscleDetail").open=true;
+  if(keyboard)Array.from(root.querySelectorAll("[data-muscle]")).find(n=>n.dataset.muscle===label)?.focus();
+ };
+ const summary=$("muscleMapSummary");
+ if(summary){
+  const total=Object.values(counts).reduce((a,b)=>a+b,0);
+  summary.textContent=total+" 组有效训练 · "+Object.values(counts).filter(n=>n>0).length+" 个主要肌群";
+ }
  for(const orientation of ["front","back"]){
   const group=document.createElement("div");group.className="muscle-person";
-  const title=document.createElement("small");title.textContent=orientation==="front"?"正面":"背面";
-  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("viewBox","0 0 150 250");svg.setAttribute("role","img");
-  svg.setAttribute("aria-label",title.textContent+"细分肌群示意");
-  const bg=document.createElementNS("http://www.w3.org/2000/svg","path");
-  bg.setAttribute("d","M51 40 L43 51 L27 55 L13 91 L7 128 L25 140 L42 95 L48 145 L49 184 L53 238 L72 238 L75 181 L78 238 L97 238 L101 184 L102 145 L108 95 L125 140 L143 128 L137 91 L123 55 L107 51 L99 40 Z");
-  bg.setAttribute("fill","#172d29");bg.setAttribute("stroke","#3c6454");svg.append(bg);
-  const head=document.createElementNS("http://www.w3.org/2000/svg","ellipse");
-  head.setAttribute("cx","75");head.setAttribute("cy","23");head.setAttribute("rx","18");head.setAttribute("ry","22");
-  head.setAttribute("fill","#2a493e");head.setAttribute("stroke","#7fa994");svg.append(head);
-  for(const [label,d] of musclePaths[orientation]){
-   const path=document.createElementNS("http://www.w3.org/2000/svg","path");
-   path.setAttribute("d",d);path.setAttribute("fill",muscleShade(label,counts[label]));
-   if(counts[label])path.setAttribute("fill-opacity",String(0.62+0.38*counts[label]/max));
-   path.setAttribute("class","muscle-path"+(selectedRegion===label?" selected":""));
-   path.setAttribute("tabindex","0");path.setAttribute("role","button");
-   path.setAttribute("aria-label",label+"：最近28天"+counts[label]+"组");
-   const labelEl=document.createElementNS("http://www.w3.org/2000/svg","title");
-   labelEl.textContent=label+" · 最近28天 "+counts[label]+"组";path.append(labelEl);
-   path.addEventListener("click",()=>{selectedRegion=label;drawMuscleMap();$("bodyMuscleDetail").open=true});
-   path.addEventListener("keydown",e=>{
-    if(e.key==="Enter"||e.key===" "){e.preventDefault();selectedRegion=label;drawMuscleMap();$("bodyMuscleDetail").open=true}
-   });
-   svg.append(path);
-  }
+  const title=document.createElement("small");title.textContent=orientation==="front"?"正面 · FRONT":"背面 · BACK";
+  const svg=buildMuscleFigure(orientation,{
+   fillFor:label=>muscleShade(label,counts[label],max),
+   labelFor:label=>label+"：最近28天"+counts[label]+"组",
+   isSelected:label=>selectedRegion===label,
+   activeCount:label=>counts[label],
+   onSelect:select
+  });
   group.append(svg,title);root.append(group);
  }
  for(const label of muscleLabels){
@@ -1896,25 +1950,13 @@ window.BodyTraceDrawExerciseTarget=function(exerciseId,container){
  const target=targetForExercise(exerciseId);
  const region=exerciseRegionById[exerciseId]||"其他";
  const color=regionThemeColors[region]||"#8fb0a5";
- const ns="http://www.w3.org/2000/svg";
- const el=(tag,attrs={})=>{
-  const node=document.createElementNS(ns,tag);
-  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
-  return node;
- };
+ const isTarget=label=>target?label===target:muscleMacroRegion(label)===region;
  for(const side of ["front","back"]){
   const frame=document.createElement("div");frame.className="overview-muscle-person";
-  const svg=el("svg",{viewBox:"0 0 150 250",role:"img",
-   "aria-label":(side==="front"?"正面":"背面")+"目标肌群示意"});
-  svg.append(el("path",{d:"M51 40 L43 51 L27 55 L13 91 L7 128 L25 140 L42 95 L48 145 L49 184 L53 238 L72 238 L75 181 L78 238 L97 238 L101 184 L102 145 L108 95 L125 140 L143 128 L137 91 L123 55 L107 51 L99 40 Z",
-   fill:"#1e3c37",stroke:"#50766a","stroke-width":"1.4"}));
-  svg.append(el("ellipse",{cx:75,cy:23,rx:18,ry:22,fill:"#36564b"}));
-  for(const [label,d] of musclePaths[side]){
-   const selected=target?label===target:muscleMacroRegion(label)===region;
-   svg.append(el("path",{d,fill:selected?color:"#31534b",
-    "fill-opacity":selected?1:0.65,stroke:selected?"#f2fff6":"#47645d",
-    "stroke-width":selected?1.2:0.5}));
-  }
+  const svg=buildMuscleFigure(side,{
+   fillFor:label=>isTarget(label)?color:muscleIdle,
+   activeCount:isTarget
+  });
   const caption=document.createElement("small");
   caption.textContent=side==="front"?"正面":"背面";
   frame.append(svg,caption);container.append(frame);

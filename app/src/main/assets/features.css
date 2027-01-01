@@ -2503,3 +2503,22 @@ body[data-active-page="analytics"] .screen{padding-top:7px}
 #sleepReview .sr-focus button{flex:none;font-size:19px;min-width:36px;min-height:38px}
 #sleepReview #sleepReviewFocus{flex:1;font-size:12px;white-space:normal;line-height:1.4;padding:3px}
 #sleepReviewNote{font-size:12px}
+
+/* Anatomy atlas: graphite canvas, curved muscle contours and calm pastel highlights.
+   Shared with the exercise detail and thumbnail; no static screenshot or external assets. */
+#page-body .body-schematic-panel{background:linear-gradient(155deg,#2c3039,#232730 80%);border:1px solid #46515b;padding:12px 10px;border-radius:16px}
+.muscle-map-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 12px}
+.muscle-map-heading strong{display:block;color:#f1e8d9;font-size:15px;letter-spacing:.025em}
+.muscle-map-heading small{display:block;color:#aab1b9;font-size:10px;margin-top:4px}
+#muscleMapSummary{font-size:11px;color:#f1d4a1;text-align:right;max-width:45%;line-height:1.5;font-variant-numeric:tabular-nums}
+#page-body .body-schematic-panel .muscle-view{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 10px;align-items:start}
+#page-body .body-schematic-panel .muscle-person{min-width:0;width:100%;max-width:none}
+#page-body .body-schematic-panel .muscle-person svg{width:100%;max-width:190px;overflow:visible}
+#page-body .muscle-person small{display:inline-block;color:#b9c0c9;letter-spacing:.08em;font-size:10px;padding:5px 8px;border-radius:30px;background:#21262e;border:1px solid #474f59;margin-top:5px}
+.anatomy-muscle{stroke:#262c34;stroke-width:1.1;stroke-linejoin:round;transition:fill .14s,stroke .14s;paint-order:fill stroke}
+.anatomy-muscle[data-active=true]{stroke:#b2b2aa;stroke-width:.65}
+.anatomy-muscle.muscle-path:hover,.anatomy-muscle.muscle-path:focus-visible{stroke:#ecf0f5;stroke-width:1.8;outline:none}
+.anatomy-muscle.muscle-path.selected{stroke:#f4f5f6;stroke-width:1.7;filter:none}
+#page-body .muscle-legend-btn{background:#282d36;border-color:#464e5a;color:#d1d7df;border-left:3px solid var(--muscle-color,#97b1bd);min-height:34px}
+#page-body .muscle-legend-btn.selected{background:#3a414c;border-color:var(--muscle-color,#97b1bd);color:#fff}
+#page-body .body-schematic-panel .body-small-help{color:#bdc4cd}
